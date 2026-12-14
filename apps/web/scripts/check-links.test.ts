@@ -1,7 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { checkLinks, hostRequest } from './check-links.mjs'
+import { checkLinks, hostRequest, previewAppUrl } from './check-links.mjs'
 import { exitCode } from './check-links-graph.mjs'
 
 // 多站点链接图检查（docs/seo-internal-linking.md「多站点」）：同一服务按 Host 返回两个站点，
@@ -206,5 +209,83 @@ describe('check-links 多语言请求规则', () => {
     // 按浏览器语言跳转与默认语言前缀未 301 均为失败级，enforce 下退出码非零
     expect(exitCode(result, mode)).toBe(1)
     expect(result.failures.map((item) => item.rule)).toContain('default-locale-prefix')
+  })
+})
+
+// 站点地图写死正式域名、preview 的 APP_URL 是本地地址时（本站即如此），页面 canonical 指向 APP_URL
+// 也是本站：不能当成外站而报 canonical-self、hreflang 与「链接到不可索引页」
+describe('check-links preview 的 APP_URL', () => {
+  let siteServer: Server
+  let base = ''
+  const appUrl = 'http://localhost:3000'
+  const head = (path: string) =>
+    `<link rel="canonical" href="${appUrl}${path.split('?')[0]}"/><link rel="alternate" hreflang="en" href="${appUrl}${path.split('?')[0]}"/><link rel="alternate" hreflang="x-default" href="${appUrl}${path.split('?')[0]}"/>`
+  const pages: Record<string, string> = {
+    '/sitemap.xml':
+      '<urlset><url><loc>https://headbopcreator.com/</loc></url><url><loc>https://headbopcreator.com/about</loc></url></urlset>',
+  }
+  beforeAll(async () => {
+    for (const path of ['/', '/about', '/?preset=1'])
+      pages[path] = page('en', path === '/about' ? 'Fixture about' : 'Fixture start', [
+        '/',
+        '/about',
+        '/?preset=1',
+      ]).replace('<html lang="en">', `<html lang="en"><head>${head(path)}</head>`)
+    siteServer = createServer((request, response) => {
+      const body = pages[request.url ?? '']
+      if (body === undefined) {
+        response.writeHead(404, { 'content-type': 'text/html' }).end('<html></html>')
+        return
+      }
+      response
+        .writeHead(200, {
+          'content-type': body.startsWith('<urlset') ? 'application/xml' : 'text/html',
+        })
+        .end(body)
+    })
+    await new Promise<void>((done) => siteServer.listen(0, '127.0.0.1', done))
+    base = `http://127.0.0.1:${(siteServer.address() as AddressInfo).port}`
+  })
+  afterAll(() => {
+    siteServer.close()
+  })
+
+  const run = (previewAppUrl?: string) =>
+    checkLinks({
+      baseUrl: base,
+      mode: 'enforce',
+      localize: () => '/',
+      previewAppUrl,
+      templateConfig: {
+        app: { url: 'https://headbopcreator.com' },
+        i18n: { enabled: false, locales: ['en'], defaultLocale: 'en' },
+        seo: { linking: {} },
+      },
+    })
+
+  it('把 preview 的 APP_URL 认作本站主机', async () => {
+    const { result } = await run(appUrl)
+    expect(result.failures).toEqual([])
+  })
+
+  it('不传时与原先一样报告（证明上一条用例确实依赖它）', async () => {
+    const { result } = await run()
+    const rules = new Set(result.failures.map((item: { rule: string }) => item.rule))
+    expect(rules).toEqual(
+      new Set(['canonical-self', 'hreflang-cross-host', 'hreflang-reciprocal', 'link-to-noindex']),
+    )
+  })
+
+  it('previewAppUrl 优先读 .dev.vars，没有时读 wrangler.json 的 vars', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-links-'))
+    try {
+      expect(previewAppUrl(dir)).toBeUndefined()
+      writeFileSync(join(dir, 'wrangler.json'), JSON.stringify({ vars: { APP_URL: appUrl } }))
+      expect(previewAppUrl(dir)).toBe(appUrl)
+      writeFileSync(join(dir, '.dev.vars'), 'A=1\nAPP_URL=http://localhost:4321\n')
+      expect(previewAppUrl(dir)).toBe('http://localhost:4321')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

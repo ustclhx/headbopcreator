@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
+import templateConfig from '../../../template.config.ts'
 import {
   APP_URL,
   login,
@@ -72,6 +73,10 @@ test('login controls are 44px on touch screens and stay 36px with a mouse', asyn
   browser,
   baseURL,
 }) => {
+  test.skip(
+    !templateConfig.auth.emailPassword,
+    '关闭邮箱密码登录时登录页没有密码表单；其余控件的触控尺寸由按需的 touch-targets 截图覆盖',
+  )
   for (const [touch, height] of [
     [true, 44],
     [false, 36],

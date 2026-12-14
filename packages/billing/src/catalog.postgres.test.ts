@@ -4,6 +4,7 @@ import { DEFAULT_FREE_FEATURES } from '@headbopcreator/entitlements'
 import { eq, inArray } from 'drizzle-orm'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { seedCatalog, syncCatalog } from './catalog.ts'
+import { fixtureCatalog, removeFixtureCatalog } from './catalog-fixture.ts'
 import type { PaymentProvider, PlanSyncInput } from './provider.ts'
 
 const url = readLocalEnv('CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE')
@@ -22,7 +23,15 @@ if (
 )
   throw new Error('Catalog tests require matching isolated headbopcreator_wt_* databases')
 const db = createDb({ connectionString: url })
-afterAll(() => db.$client.end())
+// 用独立夹具目录，与本站售卖目录无关；事务外写入的夹具套餐在结束时删掉
+const catalog = fixtureCatalog()
+const seed = (target: typeof db = db) => seedCatalog(target, catalog)
+const sync = (target: typeof db, providers: PaymentProvider[]) =>
+  syncCatalog(target, providers, undefined, catalog)
+afterAll(async () => {
+  await removeFixtureCatalog(db)
+  await db.$client.end()
+})
 function provider(id: 'stripe' | 'paypal') {
   return {
     id,
@@ -34,12 +43,16 @@ function provider(id: 'stripe' | 'paypal') {
 
 describe('catalog on isolated PostgreSQL', () => {
   it('preserves admin model permissions across repeated and concurrent seeds', async () => {
-    await seedCatalog(db)
+    await seed()
     const before = await db
       .select()
       .from(plan)
-      .where(inArray(plan.key, ['free', 'pro', 'team']))
-    const grants = { free: ['text-example', 'retired-model'], pro: ['*'], team: [] }
+      .where(inArray(plan.key, ['free', 'fixture_pro', 'fixture_team']))
+    const grants = {
+      free: ['text-example', 'retired-model'],
+      fixture_pro: ['*'],
+      fixture_team: [],
+    }
     try {
       for (const row of before) {
         await db
@@ -47,12 +60,12 @@ describe('catalog on isolated PostgreSQL', () => {
           .set({ features: { ...row.features, models: grants[row.key as keyof typeof grants] } })
           .where(eq(plan.id, row.id))
       }
-      await Promise.all([seedCatalog(db), seedCatalog(db)])
-      await seedCatalog(db)
+      await Promise.all([seed(), seed()])
+      await seed()
       const after = await db
         .select()
         .from(plan)
-        .where(inArray(plan.key, ['free', 'pro', 'team']))
+        .where(inArray(plan.key, ['free', 'fixture_pro', 'fixture_team']))
       for (const row of after)
         expect(row.features.models).toEqual(grants[row.key as keyof typeof grants])
     } finally {
@@ -62,21 +75,23 @@ describe('catalog on isolated PostgreSQL', () => {
   })
 
   it('serializes concurrent seeds, preserves historical prices, and retries partial sync', async () => {
-    await Promise.all([seedCatalog(db), seedCatalog(db)])
+    await Promise.all([seed(), seed()])
     // Roll back mock mappings and historical fixture, retaining the seeded catalog.
     const rollback = new Error('rollback catalog fixture')
     await expect(
       db.transaction(async (tx) => {
         const fixture = tx as unknown as typeof db
-        await seedCatalog(fixture)
+        await seed(fixture)
         const plans = await tx
           .select()
           .from(plan)
-          .where(inArray(plan.key, ['free', 'pro', 'team', 'credit_pack']))
+          .where(inArray(plan.key, ['free', 'fixture_pro', 'fixture_team', 'fixture_pack']))
         const catalogIds = plans.map((p) => p.id)
         expect(plans.find((p) => p.key === 'free')?.features).toEqual(DEFAULT_FREE_FEATURES)
         expect(
-          plans.filter((p) => ['free', 'pro', 'team', 'credit_pack'].includes(p.key)),
+          plans.filter((p) =>
+            ['free', 'fixture_pro', 'fixture_team', 'fixture_pack'].includes(p.key),
+          ),
         ).toHaveLength(4)
         let prices = await tx
           .select()
@@ -103,7 +118,7 @@ describe('catalog on isolated PostgreSQL', () => {
           if (i.price.active && ++listings === 2) throw new Error('partial failure')
           return { providerPriceId: i.providerPriceId ?? `mock:stripe:${i.price.id}` }
         })
-        await expect(syncCatalog(fixture, [stripe, paypal])).rejects.toThrow('partial failure')
+        await expect(sync(fixture, [stripe, paypal])).rejects.toThrow('partial failure')
         prices = await tx
           .select()
           .from(planPrice)
@@ -115,14 +130,14 @@ describe('catalog on isolated PostgreSQL', () => {
             .filter((p) => !p.active && p.id !== historical?.id)
             .every((p) => p.providerPriceId.startsWith('unsynced:')),
         ).toBe(true)
-        await syncCatalog(fixture, [stripe, paypal])
+        await sync(fixture, [stripe, paypal])
         const before = await tx
           .select()
           .from(planPrice)
           .where(inArray(planPrice.planId, catalogIds))
           .orderBy(planPrice.id)
-        await seedCatalog(fixture)
-        await syncCatalog(fixture, [stripe, paypal])
+        await seed(fixture)
+        await sync(fixture, [stripe, paypal])
         expect(
           await tx
             .select()

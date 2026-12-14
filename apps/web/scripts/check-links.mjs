@@ -10,7 +10,7 @@
 //   --accept-language-samples <n>：除各语言首页外，抽样做 Accept-Language 对比的可索引页数（默认 3）。
 // report 只报告并以 0 退出；enforce 有失败项时以 1 退出。未传 --mode 时取 template config 的 seo.linking.mode。
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import { createServer } from 'node:net'
@@ -64,6 +64,23 @@ function freePort() {
   })
 }
 
+/**
+ * preview Worker 实际使用的 APP_URL：.dev.vars 覆盖 wrangler 配置的 vars（与 Cloudflare 本地运行一致）。
+ * 页面 canonical 与 hreflang 按它生成；站点地图若写死正式域名（衍生项目常见），只靠站点地图认不出这个本地地址。
+ */
+export function previewAppUrl(serverDir = resolve(WEB_ROOT, 'dist/server')) {
+  const devVars = resolve(serverDir, '.dev.vars')
+  if (existsSync(devVars)) {
+    const value = readFileSync(devVars, 'utf8')
+      .match(/^APP_URL=(.+)$/m)?.[1]
+      ?.trim()
+    if (value) return value
+  }
+  const wrangler = resolve(serverDir, 'wrangler.json')
+  if (!existsSync(wrangler)) return undefined
+  return JSON.parse(readFileSync(wrangler, 'utf8')).vars?.APP_URL || undefined
+}
+
 /** 与构建期预渲染相同：`vite preview` 在 workerd 中运行 dist 产物；只结束自己启动的进程组 */
 async function startPreview() {
   if (!existsSync(resolve(WEB_ROOT, 'dist/server/index.js')))
@@ -113,7 +130,7 @@ async function startPreview() {
     }
     try {
       const response = await fetch(`${baseUrl}/`, { redirect: 'manual' })
-      if (response.status < 500) return { baseUrl, stop }
+      if (response.status < 500) return { baseUrl, stop, appUrl: previewAppUrl() }
     } catch {
       // 尚未监听
     }
@@ -361,12 +378,12 @@ async function checkLanguageRequests({
 }
 
 /** 检查一张链接图（单站点为整个 preview，多站点为一个站点） */
-async function checkGraph({ graph, send, config, i18n, locales, appUrl, language }) {
+async function checkGraph({ graph, send, config, i18n, locales, appUrls, language }) {
   const { origin, homes } = graph
   const locations = await readSitemap(origin, send)
   const internalHosts = new Set([new URL(origin).host])
   for (const loc of locations) internalHosts.add(new URL(loc).host)
-  if (appUrl) internalHosts.add(new URL(appUrl).host)
+  for (const appUrl of appUrls) internalHosts.add(new URL(appUrl).host)
   // 多站点：其他站点即使出现在本站站点地图中也不并入本图
   for (const host of graph.otherHosts) internalHosts.delete(host)
   const context = { origin, send, internalHosts, promptMarkers: config.promptMarkers }
@@ -422,6 +439,7 @@ export async function checkLinks({
   localize,
   cookieName,
   acceptLanguageSamples = DEFAULT_ACCEPT_LANGUAGE_SAMPLES,
+  previewAppUrl,
 }) {
   const config = resolveLinkingConfig(templateConfig.seo?.linking)
   const effectiveMode = mode ?? config.mode
@@ -465,8 +483,8 @@ export async function checkLinks({
             ? `/${graph.defaultLocale.toLowerCase()}`
             : null,
       },
-      // 单站点沿用 app.url 作为站内主机；多站点各站点的正式域名以各自站点地图为准
-      appUrl: multi ? undefined : templateConfig.app?.url,
+      // 单站点沿用 app.url 与 preview 的 APP_URL 作为站内主机；多站点各站点的正式域名以各自站点地图为准
+      appUrls: multi ? [] : [templateConfig.app?.url, previewAppUrl].filter(Boolean),
     })
     entries.push({ host: graph.host, result })
   }
@@ -498,6 +516,7 @@ async function main() {
       templateConfig,
       mode: values.mode,
       acceptLanguageSamples: samples === undefined ? undefined : Number(samples),
+      previewAppUrl: preview?.appUrl,
     })
     const seconds = ((performance.now() - started) / 1000).toFixed(1)
     console.log(formatReport(result, { mode, limit: Number(values.limit ?? 20) }))

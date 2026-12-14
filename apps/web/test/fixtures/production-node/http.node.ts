@@ -14,6 +14,7 @@ import { DEFAULT_FREE_FEATURES } from '@headbopcreator/entitlements'
 import { newId } from '@headbopcreator/shared'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { activeLocales } from '../../../scripts/i18n-project.ts'
+import { aiTextEnabled } from '../../../src/features/ai/text-enabled.ts'
 import { localePrefix } from '../../../src/features/i18n/locale-url.ts'
 import { templateConfig } from '../../../src/server/template-config.ts'
 
@@ -327,8 +328,20 @@ it('passes native production requests to all auth endpoints without clone failur
   expect(session.status).toBe(200)
   const identity = (await session.json()) as { user?: { id?: string } } | null
   expect(identity?.user?.id).toBe(userId)
-  // 不提供 token，让当前模板的防刷返回明确错误；不调用外部 Turnstile。
-  for (const endpoint of ['sign-up/email', 'sign-in/email']) {
+  // 请求体要被完整读取后才会得到这些明确错误，都不调用外部服务：开着邮箱密码登录与 Turnstile 时不提供 token，
+  // 防刷拒绝；关着邮箱密码登录（如只开 Google 登录的站点）时由 Better Auth 读完请求体后拒绝。
+  const { emailPassword, turnstile } = templateConfig.auth
+  if (emailPassword && !turnstile)
+    throw new Error('Add the expected auth rejection for email/password without Turnstile')
+  const rejections = {
+    'sign-up/email': emailPassword
+      ? { status: 403, code: 'TURNSTILE_FAILED' }
+      : { status: 400, code: 'EMAIL_PASSWORD_SIGN_UP_DISABLED' },
+    'sign-in/email': emailPassword
+      ? { status: 403, code: 'TURNSTILE_FAILED' }
+      : { status: 400, code: 'EMAIL_PASSWORD_DISABLED' },
+  }
+  for (const [endpoint, rejection] of Object.entries(rejections)) {
     const response = await fetch(`${base}/api/auth/${endpoint}`, {
       method: 'POST',
       headers: { origin: appUrl, 'content-type': 'application/json' },
@@ -338,8 +351,8 @@ it('passes native production requests to all auth endpoints without clone failur
         name: 'Production smoke',
       }),
     })
-    expect(response.status).toBe(403)
-    expect(await response.json()).toMatchObject({ code: 'TURNSTILE_FAILED' })
+    expect(response.status).toBe(rejection.status)
+    expect(await response.json()).toMatchObject({ code: rejection.code })
   }
   // 真实注销第二个会话，保留 AI 断连验收使用的原会话。
   const signOut = await fetch(`${base}/api/auth/sign-out`, {
@@ -415,65 +428,69 @@ for (const configuration of ['missing', 'occupied port']) {
 }
 
 for (const terminate of [false, true]) {
-  it(`settles full production usage after HTTP disconnect${terminate ? ' and SIGTERM' : ''}`, async () => {
-    const response = await fetch(`${base}/api/ai/chat`, {
-      method: 'POST',
-      headers: { cookie, origin: appUrl, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        slug,
-        modelId,
-        message: { role: 'user', parts: [{ type: 'text', text: 'hello' }] },
-      }),
-    })
-    expect(response.status).toBe(200)
-    const reader = response.body?.getReader()
-    if (!reader) throw new Error('Missing chat stream')
-    let streamed = ''
-    await expect
-      .poll(async () => {
-        const { value } = await reader.read()
-        streamed += new TextDecoder().decode(value)
-        return streamed.includes('first ')
+  // 文字对话关闭的站点（ai.text.enabled = false）不提供 /api/ai/chat，断连结算由开启对话的配置覆盖
+  it.skipIf(!aiTextEnabled())(
+    `settles full production usage after HTTP disconnect${terminate ? ' and SIGTERM' : ''}`,
+    async () => {
+      const response = await fetch(`${base}/api/ai/chat`, {
+        method: 'POST',
+        headers: { cookie, origin: appUrl, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          slug,
+          modelId,
+          message: { role: 'user', parts: [{ type: 'text', text: 'hello' }] },
+        }),
       })
-      .toBe(true)
-    const messageId = streamed.match(/"messageId":"([a-f0-9-]+)"/)?.[1]
-    expect(messageId).toBeDefined()
-    await reader.cancel()
-    if (terminate) {
-      child.kill('SIGTERM')
-      expect(await childExit).toEqual([0, null])
-    }
-    await expect
-      .poll(
-        async () => {
-          const [row] = await sql<
-            { status: string }[]
-          >`select status from ai_message where id = ${messageId as string}`
-          return row?.status
-        },
-        { timeout: 5000 },
-      )
-      .toBe('completed')
-    const [row] = await sql<
-      {
-        credits: number
-        input_tokens: number
-        output_tokens: number
-        parts: unknown
-        hold_id: string
-      }[]
-    >`select * from ai_message where id = ${messageId as string}`
-    expect(row).toMatchObject({
-      credits: 11,
-      input_tokens: 100,
-      output_tokens: 1000,
-      parts: [{ type: 'text', text: 'first last' }],
-    })
-    const [reservation] =
-      await sql`select status, captured_amount from credit_hold where id = ${row?.hold_id as string}`
-    expect(reservation).toMatchObject({ status: 'captured', captured_amount: 11 })
-    expect((await getCreditBalance(db, userId)).available).toBe(terminate ? 78 : 89)
-    expect(upstreamCompleted).toBe(terminate ? 2 : 1)
-    expect(upstreamCanceled).toBe(0)
-  })
+      expect(response.status).toBe(200)
+      const reader = response.body?.getReader()
+      if (!reader) throw new Error('Missing chat stream')
+      let streamed = ''
+      await expect
+        .poll(async () => {
+          const { value } = await reader.read()
+          streamed += new TextDecoder().decode(value)
+          return streamed.includes('first ')
+        })
+        .toBe(true)
+      const messageId = streamed.match(/"messageId":"([a-f0-9-]+)"/)?.[1]
+      expect(messageId).toBeDefined()
+      await reader.cancel()
+      if (terminate) {
+        child.kill('SIGTERM')
+        expect(await childExit).toEqual([0, null])
+      }
+      await expect
+        .poll(
+          async () => {
+            const [row] = await sql<
+              { status: string }[]
+            >`select status from ai_message where id = ${messageId as string}`
+            return row?.status
+          },
+          { timeout: 5000 },
+        )
+        .toBe('completed')
+      const [row] = await sql<
+        {
+          credits: number
+          input_tokens: number
+          output_tokens: number
+          parts: unknown
+          hold_id: string
+        }[]
+      >`select * from ai_message where id = ${messageId as string}`
+      expect(row).toMatchObject({
+        credits: 11,
+        input_tokens: 100,
+        output_tokens: 1000,
+        parts: [{ type: 'text', text: 'first last' }],
+      })
+      const [reservation] =
+        await sql`select status, captured_amount from credit_hold where id = ${row?.hold_id as string}`
+      expect(reservation).toMatchObject({ status: 'captured', captured_amount: 11 })
+      expect((await getCreditBalance(db, userId)).available).toBe(terminate ? 78 : 89)
+      expect(upstreamCompleted).toBe(terminate ? 2 : 1)
+      expect(upstreamCanceled).toBe(0)
+    },
+  )
 }

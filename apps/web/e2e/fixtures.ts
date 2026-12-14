@@ -2,10 +2,13 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
-import type { Database } from '@headbopcreator/db'
+import { createAuth } from '@headbopcreator/auth'
+import { defineTemplateConfig } from '@headbopcreator/config'
+import { createDb, type Database } from '@headbopcreator/db'
+import { readLocalEnv } from '@headbopcreator/db/worktree-env'
 import { DEFAULT_FREE_FEATURES } from '@headbopcreator/entitlements'
 import { newId } from '@headbopcreator/shared'
-import { expect, type Page, type Response } from '@playwright/test'
+import { expect, type Page, type Response, test } from '@playwright/test'
 import { loadEnv } from 'vite'
 import templateConfig from '../../../template.config.ts'
 import { serverLogPath } from './server-log.ts'
@@ -284,7 +287,65 @@ export async function signOutFromAccountMenu(page: Page, name: string) {
   }
 }
 
+/**
+ * 关闭邮箱密码登录的站点（如只开 Google 登录）没有注册与密码登录表单：在测试进程里用与 dev 服务器相同的密钥与
+ * 数据库运行 Better Auth（只在这里打开邮箱密码），注册或登录后把会话 Cookie 交给浏览器。账号与个人空间经同一套
+ * 注册逻辑创建，服务端照常校验会话；不调用 Google 等外部服务。
+ */
+async function sessionWithoutForm(
+  page: Page,
+  endpoint: 'sign-up' | 'sign-in',
+  email: string,
+  name: string,
+) {
+  const baseURL = test.info().project.use.baseURL
+  if (!baseURL) throw new Error('E2E session fixture requires a baseURL')
+  const secret = readFileSync(fileURLToPath(new URL('../.dev.vars', import.meta.url)), 'utf8')
+    .match(/^BETTER_AUTH_SECRET=(.+)$/m)?.[1]
+    ?.trim()
+  const connectionString = readLocalEnv('CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE')
+  if (!secret || !connectionString)
+    throw new Error('E2E session fixture requires apps/web/.dev.vars and the local database')
+  const db = createDb({ connectionString })
+  try {
+    const auth = createAuth({ APP_URL: baseURL, BETTER_AUTH_SECRET: secret }, db, {
+      config: defineTemplateConfig({
+        ...templateConfig,
+        auth: { ...templateConfig.auth, emailPassword: true, turnstile: false, oauth: [] },
+      }),
+      sendEmail: async () => {},
+    })
+    const response = await auth.handler(
+      new Request(`${baseURL}/api/auth/${endpoint}/email`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: new URL(baseURL).origin },
+        body: JSON.stringify({ email, password: PASSWORD, name }),
+      }),
+    )
+    expect(response.status, `${endpoint} fixture`).toBe(200)
+    await page.context().addCookies(
+      response.headers.getSetCookie().map((header) => {
+        const [pair = ''] = header.split(';')
+        const separator = pair.indexOf('=')
+        return {
+          name: pair.slice(0, separator),
+          value: pair.slice(separator + 1),
+          url: baseURL,
+        }
+      }),
+    )
+  } finally {
+    await db.$client.end()
+  }
+}
+
 export async function register(page: Page, email: string, name = 'Workspace Owner') {
+  if (!templateConfig.auth.emailPassword) {
+    await sessionWithoutForm(page, 'sign-up', email, name)
+    await page.goto('/app')
+    await expect(page).toHaveURL(APP_URL, { timeout: 15_000 })
+    return
+  }
   await page.goto('/register')
   const form = page.getByRole('form', { name: 'Create an account' })
   await form.getByLabel('Name', { exact: true }).fill(name)
@@ -305,6 +366,14 @@ export async function register(page: Page, email: string, name = 'Workspace Owne
   await expect(page).toHaveURL(APP_URL, { timeout: remaining })
 }
 export async function login(page: Page, email: string, path = '/login') {
+  if (!templateConfig.auth.emailPassword) {
+    // 登录页不会把已登录的人送走：按登录页的 redirect 参数（没有时进应用区）直接打开目标页
+    await sessionWithoutForm(page, 'sign-in', email, '')
+    const target = new URL(path, 'http://localhost').searchParams.get('redirect') ?? '/app'
+    await page.goto(target)
+    await expect(page).not.toHaveURL(/\/login(?:\?|$)/)
+    return
+  }
   await page.goto(path)
   const form = page.getByRole('form', { name: 'Sign in with password' })
   await form.getByLabel('Email', { exact: true }).fill(email)

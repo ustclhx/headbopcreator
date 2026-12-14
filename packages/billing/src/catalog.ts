@@ -27,6 +27,10 @@ export class CatalogArchiveIncompleteError extends Error {
  * headbopcreator 售卖目录（美元美分）：免费层加三档一次性积分包，与 memewhirl 线上一致。
  * 毛利按 fal 实际单价核算见 PR #2。模型授权在后台套餐页配置。
  */
+export type CatalogEntry = Omit<typeof plan.$inferInsert, 'id'> & {
+  prices: { interval: PlanPrice['interval']; amount: number }[]
+}
+
 export const EXAMPLE_CATALOG = [
   {
     key: 'free',
@@ -76,9 +80,7 @@ export const EXAMPLE_CATALOG = [
     active: true,
     prices: [{ interval: null, amount: 2999 }],
   },
-] satisfies (Omit<typeof plan.$inferInsert, 'id'> & {
-  prices: { interval: PlanPrice['interval']; amount: number }[]
-})[]
+] satisfies CatalogEntry[]
 
 /** 三档积分包（售卖目录中免费层以外的全部条目） */
 export const CREDIT_PACKS = EXAMPLE_CATALOG.filter((entry) => entry.type === 'credit_pack')
@@ -110,7 +112,7 @@ export class CatalogTermsChangedError extends Error {}
 /** 目录里的条款与库里不同、且该套餐已有同步过的价格（在售或已停用）时，逐条列出问题；只含套餐键、字段名和数值 */
 export async function catalogTermsProblems(
   db: Pick<Database, 'select'>,
-  catalog: readonly (typeof EXAMPLE_CATALOG)[number][] = EXAMPLE_CATALOG,
+  catalog: readonly CatalogEntry[] = EXAMPLE_CATALOG,
 ): Promise<string[]> {
   const problems: string[] = []
   for (const example of catalog) {
@@ -131,12 +133,18 @@ export async function catalogTermsProblems(
   return problems
 }
 
-/** Database only: no provider construction, credentials, or network access. */
-export async function seedCatalog(db: Database): Promise<void> {
+/**
+ * Database only: no provider construction, credentials, or network access.
+ * catalog 默认是本站售卖目录；测试传入独立夹具，校验与本站价目无关的通用行为。
+ */
+export async function seedCatalog(
+  db: Database,
+  catalog: readonly CatalogEntry[] = EXAMPLE_CATALOG,
+): Promise<void> {
   await db.transaction(async (tx) => {
-    const problems = await catalogTermsProblems(tx as unknown as Database)
+    const problems = await catalogTermsProblems(tx as unknown as Database, catalog)
     if (problems.length) throw new CatalogTermsChangedError(problems.join('\n'))
-    for (const { prices, ...values } of EXAMPLE_CATALOG) {
+    for (const { prices, ...values } of catalog) {
       const [localPlan] = await tx
         .insert(plan)
         .values(values)
@@ -192,6 +200,7 @@ export async function syncCatalog(
   providers: readonly PaymentProvider[],
   // 远端价格已归档、本地却准备出售时的提示；默认打到标准错误
   warn: (message: string) => void = (message) => console.warn(message),
+  catalog: readonly CatalogEntry[] = EXAMPLE_CATALOG,
 ): Promise<number> {
   let synced = 0
   // 本次运行编号：归档请求的幂等键带上它，回滚后再次调价或上次被缓存成失败的请求不会拿到旧响应
@@ -199,10 +208,10 @@ export async function syncCatalog(
   const archiveFailures: string[] = []
   let switched = 0
   // 套餐条款被改过（绕过 seed 直接改库，或目录改了还没 seed）时不同步：旧价成交的含义会跟着变
-  const termProblems = await catalogTermsProblems(db)
+  const termProblems = await catalogTermsProblems(db, catalog)
   if (termProblems.length) throw new CatalogTermsChangedError(termProblems.join('\n'))
   for (const provider of providers) {
-    for (const example of EXAMPLE_CATALOG) {
+    for (const example of catalog) {
       if (!example.prices.length) continue // Free has no remote price or checkout.
       const [localPlan] = await db.select().from(plan).where(eq(plan.key, example.key))
       if (!localPlan) throw new Error(`Seed catalog before syncing ${example.key}`)
