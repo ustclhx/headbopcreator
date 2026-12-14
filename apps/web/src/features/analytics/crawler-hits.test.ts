@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from 'vitest'
+import { crawlerHit, reportCrawlerHit } from './crawler-hits.ts'
+
+const GPTBOT =
+  'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.3; +https://openai.com/gptbot'
+const CHROME =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+const env = { PVUV_SITE: 'wtm9aiLj', PVUV_INGEST_TOKEN: 'ingest-token' }
+
+function request(path: string, ua: string, init: RequestInit = {}) {
+  const req = new Request(`https://headbopcreator.com${path}`, {
+    ...init,
+    headers: { 'user-agent': ua, 'cf-connecting-ip': '20.171.1.2' },
+  })
+  Object.defineProperty(req, 'cf', { value: { asn: 8075, asOrganization: 'Microsoft' } })
+  return req
+}
+
+function harness(send = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}'))) {
+  const pending: Promise<unknown>[] = []
+  return { send, pending, waitUntil: (p: Promise<unknown>) => pending.push(p) }
+}
+
+describe('crawlerHit', () => {
+  it('AI 爬虫访问页面、robots/llms/sitemap 时生成上报，字段取自请求与真实状态', () => {
+    const hit = crawlerHit(request('/pricing?ref=x', GPTBOT), 404, 1_700_000_000_000, 'abcd1234')
+    expect(hit).toEqual({
+      ua: GPTBOT,
+      path: '/pricing',
+      ip: '20.171.1.2',
+      status: 404,
+      asn: 8075,
+      as_org: 'Microsoft',
+      ts: 1_700_000_000_000,
+      id: 'abcd1234',
+    })
+    for (const path of ['/', '/robots.txt', '/llms.txt', '/sitemap.xml', '/about.html', '/x.md'])
+      expect(crawlerHit(request(path, 'ClaudeBot/1.0'), 200)?.path).toBe(path)
+    expect(crawlerHit(request('/', GPTBOT), 200)?.id).toMatch(/^.{8,64}$/)
+  })
+
+  it('普通浏览器、/api/、/_ 开头、静态资源与非 GET/HEAD 不上报', () => {
+    expect(crawlerHit(request('/', CHROME), 200)).toBeNull()
+    for (const path of ['/api/health', '/_serverFn/x', '/assets/app.js', '/a.css', '/og/x.png'])
+      expect(crawlerHit(request(path, GPTBOT), 200)).toBeNull()
+    expect(crawlerHit(request('/', GPTBOT, { method: 'POST' }), 200)).toBeNull()
+    expect(crawlerHit(request('/', GPTBOT, { method: 'HEAD' }), 200)).not.toBeNull()
+  })
+})
+
+describe('reportCrawlerHit', () => {
+  it('配置令牌时异步 POST 到 pvuv，带 Bearer 令牌与 hits 数组', async () => {
+    const { send, pending, waitUntil } = harness()
+    reportCrawlerHit(request('/', GPTBOT), 200, 'plausible', env, waitUntil, send as never)
+    await Promise.all(pending)
+    expect(send).toHaveBeenCalledOnce()
+    const [url, init] = send.mock.calls[0] ?? []
+    expect(url).toBe('https://api.pvuv.ai/v1/sites/wtm9aiLj/crawler_hits')
+    expect(init?.method).toBe('POST')
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ingest-token')
+    const body = JSON.parse(String(init?.body))
+    expect(body.hits).toHaveLength(1)
+    expect(body.hits[0]).toMatchObject({ path: '/', status: 200, ip: '20.171.1.2' })
+  })
+
+  it('多站映射按访问域名选 site', async () => {
+    const { send, pending, waitUntil } = harness()
+    reportCrawlerHit(
+      request('/', GPTBOT),
+      200,
+      'plausible',
+      { ...env, PVUV_SITES: 'headbopcreator.com=Other123' },
+      waitUntil,
+      send as never,
+    )
+    await Promise.all(pending)
+    expect(send.mock.calls[0]?.[0]).toBe('https://api.pvuv.ai/v1/sites/Other123/crawler_hits')
+  })
+
+  it('未配置令牌、site 或关闭统计时跳过，不进 waitUntil', () => {
+    for (const [analytics, config] of [
+      ['plausible', { PVUV_SITE: 'wtm9aiLj' }],
+      ['plausible', { PVUV_SITE: 'wtm9aiLj', PVUV_INGEST_TOKEN: ' ' }],
+      ['plausible', { PVUV_SITE: '', PVUV_INGEST_TOKEN: 'ingest-token' }],
+      [false, env],
+    ] as const) {
+      const { send, pending, waitUntil } = harness()
+      reportCrawlerHit(request('/', GPTBOT), 200, analytics, config, waitUntil, send as never)
+      expect(pending).toHaveLength(0)
+      expect(send).not.toHaveBeenCalled()
+    }
+  })
+
+  it('上报返回 500、网络错误或超时都被吞掉', async () => {
+    for (const send of [
+      vi.fn(async () => new Response('boom', { status: 500 })),
+      vi.fn(async () => {
+        throw new TypeError('network')
+      }),
+      vi.fn(async () => {
+        throw new DOMException('timed out', 'TimeoutError')
+      }),
+    ]) {
+      const { pending, waitUntil } = harness(send as never)
+      reportCrawlerHit(request('/', GPTBOT), 200, 'plausible', env, waitUntil, send as never)
+      await expect(Promise.all(pending)).resolves.toBeDefined()
+    }
+  })
+})

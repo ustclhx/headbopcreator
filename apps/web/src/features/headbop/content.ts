@@ -126,7 +126,7 @@ const homeFaq: Faq[] = [
     a: 'Not in the free 2D maker. Built-in characters, the built-in beats, and any photo or audio file you choose are processed right in your browser and never leave your device. Your photo is only uploaded if you use an AI mode.',
   },
   {
-    q: 'How do I match the nod to a beat or audio file?',
+    q: 'How do I match a headbop to a beat or audio file?',
     a: 'Pick a built-in beat and the tempo is set for you. For your own audio file, choose it under Sound—the maker estimates the BPM, and you can adjust the tempo with Tap tempo or the Tempo slider, then line up the beats with Start at and Nod timing. Your file stays on your device; only use audio you have the right to use.',
   },
   {
@@ -138,8 +138,20 @@ const homeFaq: Faq[] = [
     a: 'Use GIF for chat apps and emotes (supports transparent backgrounds, always silent). Use WebM or MP4 (where your browser supports it) for social posts and video editors—they’re sharper, use a solid background, last 8, 16, or 24 beats, and include your beat or audio in browsers that support WebCodecs audio encoding. Pick Green screen under Look to remove the background in a video editor. Use PNG sticker for a transparent still image without background or text.',
   },
   {
-    q: 'Can I share a setup with someone?',
+    q: 'Can I share a headbop setup with someone?',
     a: 'Yes. Click Copy share link—your character, motion, BPM, background, and captions are saved in the URL. Sound settings and local photo or audio files aren’t included in the link—your files stay on your device.',
+  },
+  {
+    q: 'What BPM works best for a headbop?',
+    a: `Anything from ${BPM_MIN} to ${BPM_MAX} BPM works in the maker, and most headbop clips sit between 100 and 140. Lo-fi feels right around 85–105 BPM, pop and phonk around 110–135. For very fast songs, set half the tempo so the head nods on every other beat instead of looking frantic.`,
+  },
+  {
+    q: 'Can I make a headbop from my own photo?',
+    a: 'Yes. Choose Your photo under Character and pick an image from your device. Use Zoom to frame the face, and turn on Sticker outline or Cartoon body for a playful look. The free maker animates the photo locally; only animate photos you have permission to use. If you’d rather have a drawn version, the AI tab turns your photo into a 2D avatar (requires sign-in and credits).',
+  },
+  {
+    q: 'Why is my headbop GIF so big?',
+    a: 'GIF stores every frame as a full image, so size grows with detail and color. Using a Transparent or Solid background and turning off Beat sparkles keeps files smaller; Gradient, Retro, and Neon backgrounds add size. If a platform still rejects the file, export WebM or MP4 instead, which is usually several times smaller.',
   },
 ]
 
@@ -166,7 +178,7 @@ export const PAGES: readonly SitePage[] = [
     label: 'Headbop maker',
     group: 'tool',
     description:
-      'Make a character or photo nod on beat. Add a copyright-free built-in beat or your own audio, then export a GIF, video (with sound in browsers that support WebCodecs audio encoding), or PNG sticker. Free, no sign-up.',
+      'Headbop maker: make a character or your photo nod to any song or built-in beat, then export a looping GIF, WebM or MP4 video, or PNG. Free, no sign-up.',
     sections: [
       { heading: 'Features & Modes', table: FEATURES_TABLE },
       {
@@ -174,7 +186,7 @@ export const PAGES: readonly SitePage[] = [
         steps: [
           {
             name: 'Pick a character or photo',
-            text: 'Choose from 29 original characters in 6 styles, add your own photo, or start from a preset.',
+            text: 'Choose from 29 original characters in 6 styles, add your own photo, or start from a headbop preset.',
           },
           {
             name: 'Set the beat',
@@ -186,8 +198,34 @@ export const PAGES: readonly SitePage[] = [
           },
           {
             name: 'Export',
-            text: 'Download a looping GIF, a WebM or MP4 video (with or without sound), or a transparent PNG sticker—or copy a link to share your setup.',
+            text: 'Download your headbop as a looping GIF, a WebM or MP4 video (with or without sound), or a transparent PNG sticker—or copy a link to share your setup.',
           },
+        ],
+      },
+      {
+        heading: 'What makes a good headbop',
+        paragraphs: [
+          'A headbop is about the simplest dance there is: a head nodding in time with the beat. Because the motion repeats with the music, it reads instantly, even as a tiny chat emote. What separates a great headbop from a clumsy one is timing. If the nod drifts off the beat, viewers notice within seconds, and if a loop is cut mid-beat, it visibly jumps every time it restarts.',
+          'This headbop maker drives every motion from tempo math rather than hand-drawn keyframes. Set the BPM and each nod lands exactly on a beat; change it and the animation updates instantly. GIF and video exports are always a whole number of beats long, so the loop repeats without a hitch.',
+          'The six motion styles change how the animation feels. Beat Nod is a short, sharp drop that suits phonk and trap. Side-Tilt and Groove Sway add a relaxed sideways lean for lo-fi. Bounce and Squash & Stretch move the whole body for high-energy tracks, and Double-Beat nods twice per beat. The Intensity slider makes any style subtler or bigger.',
+        ],
+      },
+      {
+        heading: 'Ways to use a headbop animation',
+        list: [
+          'Chat emotes and stickers: a square headbop GIF with a transparent background drops into Discord or Slack and loops forever.',
+          'Streams: a green-screen video of your character works as a VTuber-style overlay or a “now playing” corner in OBS.',
+          'Short video: export a 9:16 clip with the beat included for TikTok, Reels, or Shorts, or export it silent and add a trending sound when you post.',
+          'Music promotion: producers and DJs set a headbop to a track’s real tempo for a visualizer, release teaser, or profile video.',
+          'Reactions and memes: animate a photo of your pet for a reaction GIF nobody else has.',
+        ],
+      },
+      {
+        heading: 'Exporting a headbop GIF, WebM, or MP4',
+        paragraphs: [
+          'GIF is the most portable format: it plays almost everywhere, needs no player, and is the only animated export that keeps a transparent background. The maker renders GIFs up to 480 pixels on the long side at about 25 frames per second and keeps each loop short, a few whole beats that last about one to two seconds, to keep file sizes manageable. GIFs are always silent.',
+          'For social posts, WebM or MP4 video is sharper and far smaller per second than GIF. Video exports run at 30 fps, at 720 × 720, 540 × 960, or 960 × 540 depending on the aspect ratio, and last 8, 16, or 24 beats. Pick any background other than Transparent for video (Solid, Retro, Neon, Gradient, or Green screen); Transparent turns white because most players can’t show video transparency. WebM export works in Chrome, Edge, and Firefox, while MP4 export is available where your browser supports it.',
+          'Sound is where most headbop videos go wrong. With a built-in beat or your own audio selected, WebM and MP4 exports trim the track to the exact loop length so music and motion stay locked together on every repeat (audio export requires a browser that supports WebCodecs audio encoding). With your own song, check the estimated BPM first, set Start at so the clip begins on a downbeat, then nudge Nod timing if the movement feels early or late.',
         ],
       },
     ],
