@@ -267,6 +267,13 @@
       "when": 1797239895154,
       "tag": "0037_referral_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797283474950,
+      "tag": "0038_referral_pending",
+      "breakpoints": true
     }
   ]
 }

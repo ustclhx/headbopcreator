@@ -1,5 +1,5 @@
 import { type AuthEnv, type CreateAuthDeps, createAuth } from '@headbopcreator/auth'
-import { grantSignupBonus, recordSignup } from '@headbopcreator/billing'
+import { grantSignupBonus, recordSignup, settlePendingReferral } from '@headbopcreator/billing'
 import type { Database } from '@headbopcreator/db'
 import { REFERRAL_RULES } from '../features/referral/rules.ts'
 import { templateConfig } from './template-config.ts'
@@ -23,11 +23,18 @@ export function createWebAuth(config: AuthEnv, db: Database, deps: Omit<CreateAu
             rules: REFERRAL_RULES,
           })
       }),
+    // 验邮成功：发注册赠分；受邀注册时邮箱暂未验证的，在这里结算记下的邀请归因（两件事互不拦着，出错照常抛出）
     onEmailVerified:
       deps.onEmailVerified ??
       (async (user) => {
-        if (templateConfig.credits.enabled)
-          return grantSignupBonus({ db, userId: user.id, config: templateConfig.billing })
+        if (!templateConfig.credits.enabled) return
+        const [bonus, referral] = await Promise.allSettled([
+          grantSignupBonus({ db, userId: user.id, config: templateConfig.billing }),
+          settlePendingReferral({ db, userId: user.id, rules: REFERRAL_RULES }),
+        ])
+        if (bonus.status === 'rejected') throw bonus.reason
+        if (referral.status === 'rejected') throw referral.reason
+        return bonus.value
       }),
   })
 }
