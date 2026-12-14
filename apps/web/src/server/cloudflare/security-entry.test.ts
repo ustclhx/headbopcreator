@@ -12,14 +12,19 @@ vi.mock('@tanstack/react-start/server', () => ({
   createStartHandler: () => mocks.start,
   defaultStreamHandler: vi.fn(),
 }))
-vi.mock('@headbopcreator/platform/cloudflare', () => ({
+vi.mock('@headbopcreator/platform/cloudflare', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@headbopcreator/platform/cloudflare')>()),
   createCloudflareRequestMetadata: () => mocks.meta,
 }))
-vi.mock('../../server/cloudflare/env.ts', () => ({ checkEnv: mocks.checkEnv }))
+vi.mock('../../server/cloudflare/env.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../server/cloudflare/env.ts')>()),
+  checkEnv: mocks.checkEnv,
+}))
 vi.mock('../project-gate.ts', () => ({ staticFirst: true, gateProjectRequest: mocks.projectGate }))
 vi.mock('../../server/cloudflare/sentry.ts', () => ({
   instrumentWeb: (handler: unknown) => handler,
   captureServerError: mocks.capture,
+  sentryEnabled: () => false,
 }))
 vi.mock('../../node/request-runtime.ts', () => ({
   requestWebRuntime: () => ({
@@ -108,6 +113,46 @@ describe.each(['cloudflare', 'node'] as const)('%s 响应入口安全头', (targ
       expect(await response.text()).not.toContain('private failure')
     },
   )
+})
+
+describe.each(['cloudflare', 'node'] as const)('%s 入口的 X-Robots-Tag', (target) => {
+  // 只为通过运行时的环境解析，值都是占位
+  const env = {
+    APP_URL: 'https://example.test',
+    BETTER_AUTH_SECRET: 'x'.repeat(40),
+    GOOGLE_CLIENT_ID: 'id',
+    GOOGLE_CLIENT_SECRET: 'secret',
+    TURNSTILE_SECRET_KEY: 'secret',
+    CACHE: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
+    EMAIL_QUEUE: { send: vi.fn() },
+    HYPERDRIVE: { connectionString: 'postgres://u:p@localhost:5432/db' },
+    RL_AI: { limit: vi.fn() },
+    RL_AUTH: { limit: vi.fn() },
+  } as unknown as Cloudflare.Env
+  const call = (path: string) => {
+    const request = new Request(`https://example.test${path}`)
+    return target === 'node'
+      ? node.fetch(request)
+      : cloudflare.fetch(
+          request as Parameters<typeof cloudflare.fetch>[0],
+          env,
+          {} as ExecutionContext,
+        )
+  }
+  it.each(['/create', '/login', '/Login', '/%6Cogin', '/Create', '/%63reate', '/app/x'])(
+    '%s 带 noindex 响应头',
+    async (path) => {
+      mocks.start.mockResolvedValue(new Response('<html></html>'))
+      mocks.checkEnv.mockReturnValue(null)
+      const response = await call(path)
+      expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+    },
+  )
+  it.each(['/', '/pricing', '/presets'])('%s 不带 noindex 响应头', async (path) => {
+    mocks.start.mockResolvedValue(new Response('<html></html>'))
+    mocks.checkEnv.mockReturnValue(null)
+    expect((await call(path)).headers.has('x-robots-tag')).toBe(false)
+  })
 })
 
 describe('Cloudflare 入口的项目闸门', () => {

@@ -17,9 +17,9 @@ const PATH = '/presets'
 
 export const Route = createFileRoute('/presets')({
   head: ({ matches }) =>
-    siteHead(PATH, matches, (page) => [
-      collectionPageData(page, PRESETS),
-      pageBreadcrumbData(page),
+    siteHead(PATH, matches, (page, context) => [
+      collectionPageData(page, PRESETS, context),
+      pageBreadcrumbData(page, context),
     ]),
   component: PresetsPage,
 })

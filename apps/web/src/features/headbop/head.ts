@@ -1,12 +1,24 @@
 import type { AnyRouteMatch } from '@tanstack/react-router'
+import { templateConfig } from '../../server/template-config.ts'
 import { originFromMatches, pageHead, type SeoPage } from '../seo/metadata.ts'
+import { withBrand } from '../seo/page-title.ts'
 import { sitePage } from './content.ts'
+
+/** 结构化数据可用的页面信息：与 pageHead 同源的 SeoPage、带站名的 <title> 与运行时站点地址 */
+export interface SiteHeadContext {
+  seo: SeoPage
+  title: string
+  appUrl: string
+}
 
 /** 站内页的 head：标题、描述、canonical、OG 与结构化数据 */
 export function siteHead(
   path: string,
   matches: readonly Pick<AnyRouteMatch, 'loaderData' | 'routeId'>[],
-  structuredData: (page: ReturnType<typeof sitePage>) => unknown[] = () => [],
+  structuredData: (
+    page: ReturnType<typeof sitePage>,
+    context: SiteHeadContext,
+  ) => unknown[] = () => [],
 ) {
   const page = sitePage(path)
   const seo: SeoPage = {
@@ -17,5 +29,7 @@ export function siteHead(
     titleMain: page.label,
     ...(path !== '/' && { parent: '/' }),
   }
-  return pageHead(seo, originFromMatches(matches), structuredData(page))
+  const appUrl = originFromMatches(matches)
+  const title = withBrand(seo.title, templateConfig.app.name)
+  return pageHead(seo, appUrl, structuredData(page, { seo, title, appUrl }))
 }

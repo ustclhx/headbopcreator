@@ -16,7 +16,15 @@ export const PRIVATE_PATHS = [
 
 /** 页面 meta 与响应头都输出 noindex 的路径（含子路径）；页面头由根路由统一输出，不在各路由重复写 */
 export function isNoindexPath(pathname: string): boolean {
-  return PRIVATE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+  // 路由器不区分大小写、也会解码百分号编码（/Login、/%6Cogin 都落到登录页），这里先规范化再比对
+  let path = pathname
+  try {
+    path = decodeURIComponent(pathname)
+  } catch {
+    // 非法编码保持原样
+  }
+  path = path.toLowerCase()
+  return PRIVATE_PATHS.some((entry) => path === entry || path.startsWith(`${entry}/`))
 }
 
 export const NOINDEX_VALUE = 'noindex, nofollow'
