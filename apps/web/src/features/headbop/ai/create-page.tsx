@@ -1,11 +1,4 @@
 import {
-  fileUploadActions,
-  submitMediaTask,
-  uploadMediaFile,
-} from '@headbopcreator/plugin-media/client'
-import { pollMediaTask } from '@headbopcreator/plugin-media/polling'
-import { getMediaTask, type MediaTask } from '@headbopcreator/plugin-media/tasks-client'
-import {
   Alert,
   AlertDescription,
   Button,
@@ -16,6 +9,7 @@ import {
   TabsItem,
 } from '@headbopcreator/ui'
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react'
+import { type AiTask, getTask, pollTask, submitTask, uploadImage } from './client.ts'
 import type { getHeadbopCreate } from './create.functions.ts'
 import { AI_MODES, AI_PHOTO_KEY, type AiMode } from './models.ts'
 
@@ -41,7 +35,7 @@ export function HeadbopCreatePage({ page, initialMode }: { page: Page; initialMo
   const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [task, setTask] = useState<MediaTask | null>(null)
+  const [task, setTask] = useState<AiTask | null>(null)
   const [credits, setCredits] = useState(page.credits)
   const poller = useRef<{ stop: () => void } | null>(null)
   const termsId = useId()
@@ -75,19 +69,17 @@ export function HeadbopCreatePage({ page, initialMode }: { page: Page; initialMo
     setError(null)
     setTask(null)
     try {
-      const fileId =
-        sourceFileId ??
-        (await uploadMediaFile(page.workspaceId, file as File, fileUploadActions)).id
+      const fileId = sourceFileId ?? (await uploadImage(page.workspaceId, file as File))
       const params: Record<string, unknown> = { prompt: config.prompt, image_url: fileId }
-      const { taskId } = await submitMediaTask({
+      const taskId = await submitTask({
         workspaceId: page.workspaceId,
         modelKey: config.modelKey,
         params,
       })
       setCredits((c) => Math.max(0, c - config.credits))
       poller.current?.stop()
-      poller.current = pollMediaTask({
-        load: (signal) => getMediaTask(page.workspaceId, taskId, signal),
+      poller.current = pollTask({
+        load: (signal) => getTask(page.workspaceId, taskId, signal),
         onTask: (next) => {
           setTask(next)
           if (!['queued', 'running'].includes(next.status)) {
