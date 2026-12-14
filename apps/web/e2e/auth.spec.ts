@@ -47,7 +47,9 @@ test('登录页只显示启用的登录方式', async ({ page }) => {
   await expect(page.getByRole('form', { name: 'Sign in with password' })).toHaveCount(
     auth.emailPassword ? 1 : 0,
   )
-  await expectShown('Sign in with email code', auth.emailOtp)
+  // 关闭邮箱密码时验证码成为首个方式，直接显示表单而不是切换按钮
+  const otpFirst = auth.emailOtp && !auth.emailPassword
+  await expectShown('Sign in with email code', auth.emailOtp && !otpFirst)
   await expectShown(message('auth_sign_in_with_magic_link'), auth.magicLink)
   await expectShown('Continue with Google', auth.oauth.includes('google'))
   await expectShown('Continue with GitHub', auth.oauth.includes('github'))
@@ -63,7 +65,7 @@ test('登录页只显示启用的登录方式', async ({ page }) => {
   }
 
   if (auth.emailOtp) {
-    await page.getByRole('button', { name: 'Sign in with email code' }).click()
+    if (!otpFirst) await page.getByRole('button', { name: 'Sign in with email code' }).click()
     const otp = page.getByRole('form', { name: 'Sign in with email code' })
     await expect(otp.getByRole('button', { name: 'Send code' })).toBeVisible()
   }
@@ -283,6 +285,7 @@ test('错误按错误码提示：密码错误', async ({ page }) => {
 })
 
 test('表单校验：非法输入不发请求', async ({ page }) => {
+  test.skip(!auth.emailPassword, '模板配置关闭了邮箱密码')
   await page.goto('/register')
   let requested = false
   page.on('request', (req) => {
