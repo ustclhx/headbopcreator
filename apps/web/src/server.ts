@@ -49,6 +49,7 @@ import {
   type OperationsQueueMessage,
 } from './features/notifications/operations.ts'
 import { createPluginAiWorkflow, runPluginFetch } from './features/plugins/extensions.ts'
+import { markNoindex } from './features/seo/private-paths.ts'
 import workerPlugins from './plugins.worker.gen.ts'
 import { withSecurityNonce } from './security-context.server.ts'
 import { withSecurityHeaders, withStaticSecurityHeaders } from './security-headers.ts'
@@ -136,6 +137,7 @@ function respond(
         if (asset) {
           const response = await withStaticSecurityHeaders(asset, security)
           response.headers.set('x-request-id', context.requestId)
+          markNoindex(response.headers, new URL(request.url).pathname)
           return response
         }
         const response =
@@ -148,6 +150,7 @@ function respond(
         // 重定向与静态响应的 headers 可能只读，复制后再附请求 ID。
         const headers = withSecurityHeaders(response.headers, security)
         headers.set('x-request-id', context.requestId)
+        markNoindex(headers, new URL(request.url).pathname)
         return new Response(response.body, {
           status: response.status,
           statusText: response.statusText,

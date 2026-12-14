@@ -1,9 +1,9 @@
 import type { AnyRouteMatch } from '@tanstack/react-router'
 import { templateConfig } from '../../server/template-config.ts'
-import { isAppAreaPath } from '../i18n/app-area.ts'
 import { localePath, pageXDefaultLocale } from '../i18n/locale-url.ts'
 import { homePageCopy } from './home-copy.ts'
 import { withBrand } from './page-title.ts'
+import { isNoindexPath, NOINDEX_VALUE } from './private-paths.ts'
 
 /**
  * 公开页面清单的一项（openspec seo-internal-linking design 决策 1）。地址类字段（`path`、`parent`、
@@ -180,7 +180,7 @@ export function staticPage(path: string, locale: string): SeoPage {
 }
 
 export function privateMeta(path: string) {
-  return isAppAreaPath(path) ? [{ name: 'robots', content: 'noindex, nofollow' }] : []
+  return isNoindexPath(path) ? [{ name: 'robots', content: NOINDEX_VALUE }] : []
 }
 
 /** URL 由根 loader 读取运行时 APP_URL，下发客户端后也用于路由切换。 */

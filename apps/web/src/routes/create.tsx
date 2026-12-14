@@ -23,7 +23,7 @@ export const Route = createFileRoute('/create')({
   },
   staleTime: 0,
   head: () => ({
-    meta: [{ title: 'AI Studio | Headbop Creator' }, { name: 'robots', content: 'noindex' }],
+    meta: [{ title: 'AI Studio | Headbop Creator' }],
   }),
   component: CreateRoute,
 })

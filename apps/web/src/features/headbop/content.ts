@@ -48,6 +48,9 @@ export const FEATURES_TABLE: Table = {
   note: 'New accounts get 10 free credits. If generation fails, credits are refunded automatically.',
 }
 
+/** 站内页面首次发布日期（仓库首次提交这些页面的日期），Article 结构化数据的 datePublished */
+export const CONTENT_PUBLISHED = '2026-12-14'
+
 /** 站点地图 lastmod：正文的最后更新日期 */
 export const CONTENT_UPDATED = '2026-12-14'
 

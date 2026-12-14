@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react'
 import { MarketingShell } from '../marketing/marketing-shell.tsx'
-import { faqData } from '../seo/structured-data.ts'
+import { breadcrumbListData, faqData } from '../seo/structured-data.ts'
 import {
+  CONTENT_PUBLISHED,
+  CONTENT_UPDATED,
   EXAMPLE_IMAGE_SIZE,
   type Faq,
   PAGES,
   type Section,
+  SITE_NAME,
   SITE_URL,
   type SitePage,
   type Table,
@@ -25,6 +28,53 @@ export function howToData(page: SitePage) {
       name: step.name,
       text: step.text,
     })),
+  }
+}
+
+/** 指南页的 Article：headline 为页面标题，作者与发布者都是站点品牌 */
+export function articleData(page: SitePage) {
+  const brand = { '@type': 'Organization', name: SITE_NAME, url: `${SITE_URL}/` }
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: page.headTitle ?? page.title,
+    description: page.description,
+    datePublished: CONTENT_PUBLISHED,
+    dateModified: CONTENT_UPDATED,
+    author: brand,
+    publisher: brand,
+    mainEntityOfPage: `${SITE_URL}${page.path}`,
+    image: `${SITE_URL}/og/en${page.path}.png`,
+    inLanguage: 'en',
+  }
+}
+
+/** 首页 → 本页的面包屑（站内页的上级都是首页） */
+export function pageBreadcrumbData(page: SitePage) {
+  return breadcrumbListData([{ href: '/', label: SITE_NAME }], page.label, SITE_URL, 'en')
+}
+
+/** 预设列表页：CollectionPage 加 ItemList，列表项与页面上展示的预设卡片一一对应 */
+export function collectionPageData(
+  page: SitePage,
+  items: readonly { name: string; href: string }[],
+) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: page.title,
+    description: page.description,
+    url: `${SITE_URL}${page.path}`,
+    mainEntity: {
+      '@type': 'ItemList',
+      numberOfItems: items.length,
+      itemListElement: items.map((item, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        name: item.name,
+        url: `${SITE_URL}${item.href}`,
+      })),
+    },
   }
 }
 

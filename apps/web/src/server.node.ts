@@ -11,6 +11,7 @@ import {
 import { gateLocaleRequest } from './features/i18n/gate.ts'
 import { localizeRequest } from './features/i18n/request.server.ts'
 import { runPluginFetch } from './features/plugins/extensions.ts'
+import { markNoindex } from './features/seo/private-paths.ts'
 import { requestWebRuntime } from './node/request-runtime.ts'
 import nodePlugins from './plugins.node-server.gen.ts'
 import { withSecurityNonce } from './security-context.server.ts'
@@ -76,6 +77,7 @@ export default {
       storageOrigin: process.env.S3_ENDPOINT,
     })
     headers.set('x-request-id', runtime.requestMeta.requestId)
+    markNoindex(headers, new URL(request.url).pathname)
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,

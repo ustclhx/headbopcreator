@@ -5,6 +5,7 @@ import { log } from '@headbopcreator/shared/log'
 import { useNitroApp as getNitroApp, useNitroHooks as getNitroHooks } from 'nitro/app'
 import type { ServerRequest } from 'srvx'
 import { serve } from 'srvx/node'
+import { markNoindex } from '../features/seo/private-paths.ts'
 import { withSecurityHeaders, withStaticSecurityHeaders } from '../security-headers.ts'
 import { templateConfig } from '../server/template-config.ts'
 import { captureNodeError, type NodeWebObserver } from './observer-context.ts'
@@ -89,6 +90,7 @@ export async function fetch(request: ServerRequest): Promise<Response> {
           // SSR 已授权本请求的 nonce；Nitro 静态资源（含预渲染首页）在这里补头与内容哈希。
           if (response.headers.has('Content-Security-Policy-Report-Only')) return response
           const secured = await withStaticSecurityHeaders(response, security)
+          markNoindex(secured.headers, new URL(request.url).pathname)
           // 分享卡片字体与 Workers 的 _headers 一致：长期缓存且不被索引
           if (new URL(request.url).pathname.startsWith('/fonts/share-card/') && secured.ok) {
             secured.headers.set('Cache-Control', 'public, max-age=31536000, immutable')
