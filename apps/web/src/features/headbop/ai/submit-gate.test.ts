@@ -6,7 +6,7 @@ const ids = () => {
   let n = 0
   return () => `key-${++n}`
 }
-const prepare = async () => ({ mode: 'avatar' as const, fileId: 'file-1' })
+const prepare = async () => ({ workspaceId: 'ws-1', mode: 'avatar' as const, fileId: 'file-1' })
 
 describe('生成提交闸', () => {
   it('同一时间只放行一次：连点时第二次不发请求', async () => {
@@ -68,8 +68,14 @@ describe('生成提交闸', () => {
       return 'task'
     }
     await gate.run(prepare, send).catch(() => {})
-    await gate.run(async () => ({ mode: 'avatar', fileId: 'file-2' }), send)
-    await gate.run(async () => ({ mode: 'avatar', fileId: 'file-2' }), send)
+    await gate.run(
+      async () => ({ workspaceId: 'ws-1', mode: 'avatar' as const, fileId: 'file-2' }),
+      send,
+    )
+    await gate.run(
+      async () => ({ workspaceId: 'ws-1', mode: 'avatar' as const, fileId: 'file-2' }),
+      send,
+    )
     expect(keys).toEqual(['key-1', 'key-2', 'key-3'])
   })
 
@@ -79,5 +85,43 @@ describe('生成提交闸', () => {
       gate.run(async () => Promise.reject(new Error('upload')), vi.fn()),
     ).rejects.toThrow('upload')
     await expect(gate.run(prepare, async () => 'task')).resolves.toBe('task')
+  })
+
+  it('头像 502 → 视频 402 → 回头像重试：头像沿用原键，只建一个头像任务', async () => {
+    const gate = createSubmitGate(ids())
+    // 服务端替身：同键只建一个任务
+    const tasks = new Map<string, string>()
+    let avatarFailedOnce = false
+    const send = async (attempt: SubmitAttempt) => {
+      if (attempt.mode === 'video') throw new AiRequestError('INSUFFICIENT_CREDITS', '', 402)
+      if (!tasks.has(attempt.requestId)) tasks.set(attempt.requestId, `task-${tasks.size + 1}`)
+      if (!avatarFailedOnce) {
+        avatarFailedOnce = true
+        // 已受理，但网关回了带码 502
+        throw new AiRequestError('BAD_GATEWAY', '', 502)
+      }
+      return tasks.get(attempt.requestId) as string
+    }
+    const avatar = async () => ({ workspaceId: 'ws-1', mode: 'avatar' as const, fileId: 'file-1' })
+    const video = async () => ({ workspaceId: 'ws-1', mode: 'video' as const, fileId: 'file-1' })
+    await expect(gate.run(avatar, send)).rejects.toBeInstanceOf(AiRequestError)
+    await expect(gate.run(video, send)).rejects.toBeInstanceOf(AiRequestError)
+    await expect(gate.run(avatar, send)).resolves.toBe('task-1')
+    expect(tasks.size).toBe(1)
+  })
+
+  it('不同工作区的同一文件和模式各用各的键', async () => {
+    const gate = createSubmitGate(ids())
+    const keys: string[] = []
+    const send = async (attempt: SubmitAttempt) => {
+      keys.push(attempt.requestId)
+      throw new Error('timeout')
+    }
+    await gate.run(prepare, send).catch(() => {})
+    await gate
+      .run(async () => ({ ...(await prepare()), workspaceId: 'ws-2' }), send)
+      .catch(() => {})
+    await gate.run(prepare, send).catch(() => {})
+    expect(keys).toEqual(['key-1', 'key-2', 'key-1'])
   })
 })

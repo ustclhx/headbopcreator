@@ -136,7 +136,7 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
             }
             fileId = uploaded.current.id
           }
-          return { mode, fileId }
+          return { workspaceId: page.workspaceId, mode, fileId }
         },
         (attempt) =>
           submitTask({
