@@ -122,7 +122,8 @@ function safeAppDestination(redirect: string): string | null {
 }
 
 /** Only these local destinations may be resumed after authentication. */
-const PUBLIC_RETURN = /^\/(?:create(?:\?mode=(?:avatar|video))?|pricing|buy)$/
+const PUBLIC_RETURN =
+  /^\/(?:create(?:\?mode=(?:avatar|video))?|pricing|buy(?:\?plan=[a-z0-9][a-z0-9_-]{0,63})?)$/
 
 export function signInDestination(search: string): string {
   const redirect = new URLSearchParams(search).get('redirect')

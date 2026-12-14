@@ -273,7 +273,7 @@ describe('公开页面 SEO（4.1–4.3）', () => {
     for (const prefix of ['/docs', '/blog', '/newsletter', '/waitlist'])
       expect(sitemap(disabled, origin)).not.toContain(prefix)
     expect(robots(origin)).toContain(`Sitemap: ${origin}/sitemap.xml`)
-    for (const path of ['/app', '/admin', '/api'])
+    for (const path of ['/app', '/admin', '/api', '/buy'])
       expect(robots(origin)).toContain(`Disallow: ${path}`)
   })
 

@@ -387,6 +387,7 @@ describe('signInDestination 与 signInCallbackURL 回跳校验', () => {
     ['/create?mode=video', '/create?mode=video'],
     ['/pricing', '/pricing'],
     ['/buy', '/buy'],
+    ['/buy?plan=credits_small', '/buy?plan=credits_small'],
   ])('放行合法的应用区与邀请回跳：%s', (target, expected) => {
     expect(signInDestination(`?redirect=${encodeURIComponent(target)}`)).toBe(expected)
   })
@@ -403,6 +404,9 @@ describe('signInDestination 与 signInCallbackURL 回跳校验', () => {
     '/pricing/../admin',
     '/create?mode=evil',
     '/buy?next=https://evil.example',
+    '/buy?plan=../admin',
+    '/buy?plan=a&next=https://evil.example',
+    '/buy?plan=a#x',
     '/admin',
     '/app/u-1\r\nSet-Cookie: a=1',
     '/app/u-1#notifications',
