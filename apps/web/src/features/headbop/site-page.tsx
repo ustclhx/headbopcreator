@@ -33,10 +33,22 @@ export function howToData(page: SitePage) {
   }
 }
 
+/** 指南页的文章配图：用站内已有的、可被索引的示例图（/og/* 带 noindex，不能给文章标记用） */
+const GUIDE_COVERS: Record<string, string> = {
+  '/vector-headbop-guide': '/examples/pixel-knight-headbop.webp',
+  '/gif-export-tips': '/examples/shiba-headbop.webp',
+}
+
 /** 指南页的 Article：复用模板文章结构化数据，headline 与 <title> 一致（含站名），作者与发布者为站点品牌 */
 export function guideArticleData({ seo, title, appUrl }: SiteHeadContext) {
   return articleData(
-    { ...seo, title, date: CONTENT_PUBLISHED, lastmod: CONTENT_UPDATED },
+    {
+      ...seo,
+      title,
+      date: CONTENT_PUBLISHED,
+      lastmod: CONTENT_UPDATED,
+      cover: GUIDE_COVERS[seo.path],
+    },
     appUrl,
     'Article',
   )

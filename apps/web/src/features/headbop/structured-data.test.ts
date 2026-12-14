@@ -68,7 +68,7 @@ describe('站内页结构化数据（经路由 head 输出）', () => {
     expect(article.author.name).toBe('Headbop Creator')
     expect(article.publisher.name).toBe('Headbop Creator')
     expect(article.mainEntityOfPage).toBe(`${appUrl}${path}`)
-    expect(article.image).toBe(`${appUrl}/og/en${path}.png`)
+    expect(article.image).toMatch(new RegExp(`^${appUrl}/examples/[a-z-]+\\.webp$`))
     const crumbs = data.find((item) => item['@type'] === 'BreadcrumbList')
     expect(crumbs.itemListElement[0]).toMatchObject({ position: 1, item: `${appUrl}/` })
     expect(crumbs.itemListElement).toHaveLength(2)

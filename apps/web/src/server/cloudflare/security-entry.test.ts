@@ -13,11 +13,11 @@ vi.mock('@tanstack/react-start/server', () => ({
   defaultStreamHandler: vi.fn(),
 }))
 vi.mock('@headbopcreator/platform/cloudflare', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@headbopcreator/platform/cloudflare')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   createCloudflareRequestMetadata: () => mocks.meta,
 }))
 vi.mock('../../server/cloudflare/env.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../server/cloudflare/env.ts')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   checkEnv: mocks.checkEnv,
 }))
 vi.mock('../project-gate.ts', () => ({ staticFirst: true, gateProjectRequest: mocks.projectGate }))
