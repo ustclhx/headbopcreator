@@ -8,6 +8,7 @@ import {
   localizedPath,
   pageAlternates,
 } from './metadata.ts'
+import { PRIVATE_PATHS } from './private-paths.ts'
 
 export function escapeXml(text: string): string {
   return text.replace(
@@ -73,9 +74,7 @@ export function robots(appUrl: string, sitemaps: readonly string[] = []): string
   )
   return [
     'User-agent: *',
-    ...prefixes.flatMap((prefix) =>
-      ['/app', '/account', '/admin', '/api', '/buy'].map((path) => `Disallow: ${prefix}${path}`),
-    ),
+    ...prefixes.flatMap((prefix) => PRIVATE_PATHS.map((path) => `Disallow: ${prefix}${path}`)),
     // 社交平台抓取器需要读取分享页与卡片图片；是否收录由响应的 noindex 决定。
     'Allow: /share-card/',
     ...prefixes.map((prefix) => `Allow: ${prefix}/s/`),
