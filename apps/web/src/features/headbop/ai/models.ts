@@ -4,10 +4,10 @@
 import { AI_CREDITS } from '../content.ts'
 
 /**
- * AI 生成是否开放。服务端照片审核（本人 / 公众人物 / 未成年）上线并复核前保持关闭：
- * 首页 AI 卡与 /create 只显示暂不可用，生产模型也在后台停用。
+ * AI 生成是否开放（服务端照片审核已上线并通过复核）。关上时首页 AI 卡与 /create 只显示暂不可用，
+ * 生成接口返回 503，seed:headbop 也会把两个模型写成停用。
  */
-export const AI_OPEN = false
+export const AI_OPEN = true
 
 /** 积分数的英文单复数 */
 export function creditsText(count: number) {
