@@ -21,6 +21,7 @@ import { serverAnalyticsTarget } from './billing.ts'
 import { requireEnv } from './env.ts'
 import { consumeJobsBatch, type JobsContext, runJobsSchedule } from './handlers.ts'
 import { monitorJobsCache } from './notifications/cache-alert.ts'
+import { mediaSucceeded } from './notifications/pvuv.ts'
 import { registerPluginHoldSweepers } from './plugins/register.ts'
 import jobsPlugins from './plugins.gen.ts'
 import { createEventsDeadLetterSink } from './queues/events-dead-letter.ts'
@@ -48,6 +49,7 @@ for (const plugin of pluginModules)
     createWorkflowSentry,
     sentryEnabled,
     sentryOptions,
+    mediaSucceeded,
   })
 registerPluginHoldSweepers(pluginModules, templateConfig)
 

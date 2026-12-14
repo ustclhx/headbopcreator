@@ -130,6 +130,26 @@ export function startPvuv(pathname: string): Promise<boolean> {
   return loadPvuv(pathname)
 }
 
+/** 只进 pvuv 的漏斗事件（docs/analytics.md §8）：首页创作工具与分享入口 */
+export type PvuvFunnelEvent = 'studio_export' | 'ai_tab_click' | 'share_click' | 'referral_copy'
+
+/**
+ * 漏斗事件只发给 pvuv，属性只带事件约定的字段（不附加首触来源等通用属性）。门禁与 startPvuv 相同：
+ * features.analytics 关闭、DNT / GPC、未配置 pvuv（本地与测试环境）、应用区与敏感页都不发（规则见 pvuv.ts 的 sendPvuvEvent）。
+ * 统计出错不影响页面功能。
+ */
+export function trackPvuvEvent(
+  event: PvuvFunnelEvent,
+  props: Readonly<Record<string, string>> = {},
+) {
+  try {
+    if (templateConfig.features.analytics === false || !trackingAllowed()) return
+    sendPvuvEvent(event, props)
+  } catch {
+    // 附加统计，静默
+  }
+}
+
 /**
  * 统一埋点入口。注册与付款事件由服务端上报，类型上不接受；
  * 脚本未注入（未配置或本环境关闭）时静默跳过。

@@ -8,6 +8,7 @@ import {
 import type { Database, PaymentProviderId } from '@headbopcreator/db'
 import type { QueueProducer } from '@headbopcreator/platform'
 import { log, withRequestId } from '@headbopcreator/shared/log'
+import { reportPvuvPurchase } from '../analytics/pvuv-server.ts'
 import { enqueueServerAnalytics } from '../analytics/server.ts'
 import { enqueueOperations } from '../notifications/operations.ts'
 
@@ -68,12 +69,14 @@ export async function handleBillingWebhook(
           await enqueueOperations({ send: (message) => options.queue.send(message) }, operation)
         // 只有验签并提交后的服务商事件才产生 payment_success；消费者按支付单去重。
         for (const event of events ?? [])
-          if (event.type === 'payment.succeeded' && event.payment.status === 'succeeded')
+          if (event.type === 'payment.succeeded' && event.payment.status === 'succeeded') {
             await enqueueServerAnalytics(options.queue, {
               event: 'payment_success',
               provider: event.provider,
               providerPaymentId: event.payment.providerPaymentId,
             })
+            reportPvuvPurchase(event.provider, event.payment.providerPaymentId)
+          }
       },
     })
     if (result.status === 'foreign') {

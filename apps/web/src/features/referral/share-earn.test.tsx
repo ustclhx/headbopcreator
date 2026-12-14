@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+
+import { redirect } from '@tanstack/react-router'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ShareEarn } from './share-earn.tsx'
@@ -6,6 +8,10 @@ import { ShareEarn } from './share-earn.tsx'
 const getShareEarn = vi.fn()
 const claimShareCredits = vi.fn()
 const startGoogleSignIn = vi.fn()
+const trackPvuvEvent = vi.fn()
+vi.mock('../analytics/track.ts', () => ({
+  trackPvuvEvent: (...args: unknown[]) => trackPvuvEvent(...args),
+}))
 vi.mock('./referral.functions.ts', () => ({
   getShareEarn: () => getShareEarn(),
   claimShareCredits: () => claimShareCredits(),
@@ -20,6 +26,7 @@ afterEach(() => {
   getShareEarn.mockReset()
   claimShareCredits.mockReset()
   startGoogleSignIn.mockReset()
+  trackPvuvEvent.mockReset()
 })
 
 /** happy-dom 的 clipboard 只有 getter：换成可观察的假实现 */
@@ -141,5 +148,40 @@ describe('ShareEarn 只用邮箱验证码登录的账号', () => {
     expect(screen.getAllByRole('button')).toHaveLength(3)
     screen.getAllByRole('button')[2]?.click()
     await waitFor(() => expect(claimShareCredits).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe('ShareEarn 的 pvuv 漏斗事件', () => {
+  it('每次点分享发 share_click（按渠道）；复制带邀请码的链接另发 referral_copy', async () => {
+    getShareEarn.mockResolvedValueOnce({
+      code: 'abcd2345',
+      shareClaimed: true,
+      invited: 0,
+      eligible: true,
+      gmail: false,
+    })
+    stubClipboard()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    render(<ShareEarn text="t" link={() => 'https://example.test/'} />)
+    await waitFor(() => expect(shareButtons()[0]?.disabled).toBe(false))
+    for (const button of shareButtons()) button.click()
+    await waitFor(() => expect(trackPvuvEvent).toHaveBeenCalledTimes(4))
+    expect(trackPvuvEvent.mock.calls).toEqual([
+      ['share_click', { channel: 'x' }],
+      ['share_click', { channel: 'reddit' }],
+      ['share_click', { channel: 'copy' }],
+      ['referral_copy'],
+    ])
+    open.mockRestore()
+  })
+
+  it('访客复制的链接不带邀请码，只发 share_click', async () => {
+    getShareEarn.mockRejectedValueOnce(redirect({ href: '/login' }))
+    stubClipboard()
+    render(<ShareEarn text="t" link={() => 'https://example.test/'} />)
+    await waitFor(() => expect(shareButtons()[2]?.disabled).toBe(false))
+    shareButtons()[2]?.click()
+    await waitFor(() => expect(trackPvuvEvent).toHaveBeenCalledTimes(1))
+    expect(trackPvuvEvent).toHaveBeenCalledWith('share_click', { channel: 'copy' })
   })
 })

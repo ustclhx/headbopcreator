@@ -1,5 +1,6 @@
 import type { PluginBinding } from '@headbopcreator/config'
 import type { requireEnv } from '../env.ts'
+import type { mediaSucceeded } from '../notifications/pvuv.ts'
 import type {
   createWorkflowSentry,
   sentryEnabled,
@@ -16,6 +17,8 @@ interface JobsWorkerPluginModule extends JobsPluginModule {
     sentryEnabled: typeof sentryEnabled
     sentryOptions: typeof sentryOptions
     tagJobContext: typeof tagJobContext
+    /** 媒体生成成功并结算后的附加统计（notifications/pvuv.ts） */
+    mediaSucceeded: typeof mediaSucceeded
   }): void
 }
 

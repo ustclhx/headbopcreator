@@ -48,6 +48,8 @@ export interface WebRuntime {
       /** 可选的 pvuv.ai 页面统计（features/analytics/pvuv.ts）；未设置即不统计 */
       readonly PVUV_SITE?: string | undefined
       readonly PVUV_SITES?: string | undefined
+      /** pvuv 只写令牌（Workers secret）：爬虫上报与服务端事件（features/analytics/pvuv-server.ts）；未设置即不发 */
+      readonly PVUV_INGEST_TOKEN?: string | undefined
       readonly INDEXNOW_KEY?: string | undefined
       /** 组件预览页 /dev/ui 开关，仅 `true` 时开放（features/ui-preview） */
       readonly UI_PREVIEW?: string | undefined

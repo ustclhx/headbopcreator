@@ -11,12 +11,13 @@ import type { Database } from '@headbopcreator/db'
 import { AppError } from '@headbopcreator/shared'
 import { log } from '@headbopcreator/shared/log'
 import { createServerFn } from '@tanstack/react-start'
-import { setResponseStatus } from '@tanstack/react-start/server'
+import { getRequest, setResponseStatus } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { withBilling, withCredits } from '../../server/feature-gates.ts'
 import { withRealSession, withWorkspace } from '../../server/middleware.ts'
 import { getWebRuntime } from '../../server/runtime.ts'
 import { templateConfig } from '../../server/template-config.ts'
+import { checkoutStartEvent, reportPvuvEvent } from '../analytics/pvuv-server.ts'
 import {
   checkoutReceived,
   creditPageSchema,
@@ -146,6 +147,15 @@ export const checkoutCustomer = createServerFn({ method: 'POST' })
         userId: context.user.id,
         successUrl: returnUrl(context.workspace.slug, data.provider),
         cancelUrl: returnUrl(context.workspace.slug, data.provider, true),
+      })
+      reportPvuvEvent({
+        headers: () => getRequest().headers,
+        resolve: (db) =>
+          checkoutStartEvent(db, {
+            userId: context.user.id,
+            planPriceId: data.planPriceId,
+            idempotencyKey: data.idempotencyKey,
+          }),
       })
       return { url: result.url }
     }),

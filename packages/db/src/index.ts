@@ -40,6 +40,7 @@ export {
   workspaceOwner,
 } from './metrics.ts'
 export { notificationLink, writeNotification } from './notifications.ts'
+export { pvuvPaymentOf, pvuvVisitorFor } from './pvuv-visitor.ts'
 export * from './schema/index.ts'
 export {
   NOT_FOUND_CODE,

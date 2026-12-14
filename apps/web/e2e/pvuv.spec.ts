@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
 
 /**
@@ -286,4 +288,71 @@ test('首触来源是另一个站：外站地址只留 origin，来源主机名�
   // 模板 trackEvent 转发的自定义事件：首触来源只是主机名，照常保留，事件不被丢弃
   const paywall = events.find((event) => event.e === 'paywall_view')
   expect(field(paywall ?? {}, 'p.source')).toBe('other.example')
+})
+
+test('首页漏斗事件：导出、切到 AI、分享与复制链接只带约定属性', async ({ page }) => {
+  test.setTimeout(240_000)
+  const { reports, waitForReport } = await interceptPvuv(page)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  // 分享按钮在新标签打开 X / Reddit：本地应答，不访问真实站点
+  for (const host of ['https://x.com/**', 'https://www.reddit.com/**'])
+    await page.context().route(host, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<!doctype html><title>x</title>',
+      }),
+    )
+  await page.goto('/')
+  await expect(pvuvScript(page)).toHaveCount(1, { timeout: 60_000 })
+  await page.waitForFunction(() => '__TSR_ROUTER__' in window, undefined, { timeout: 60_000 })
+
+  // 导出 GIF：文件下载后才发 studio_export
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download GIF' }).first().click()
+  await download
+  await waitForReport('studio_export')
+  // 导出 PNG
+  const png = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'PNG sticker' }).click()
+  await png
+  await waitForReport('studio_export')
+
+  await page.getByRole('tab', { name: 'AI' }).click()
+  await waitForReport('ai_tab_click')
+
+  // 访客的分享按钮（读到未登录状态后才可点）
+  const shareX = page.getByRole('button', { name: 'Share on X' })
+  await expect(shareX).toBeEnabled({ timeout: 60_000 })
+  const popup = page.waitForEvent('popup')
+  await shareX.click()
+  await (await popup).close()
+  await page.getByRole('button', { name: 'Copy share link' }).click()
+  await waitForReport('share_click')
+  await page.goto('about:blank')
+
+  const events = parseReports(reports)
+  const props = (name: string) =>
+    events.filter((event) => event.e === name).map((event) => event.p ?? {})
+  expect(props('studio_export')).toEqual([
+    { format: 'gif', source: 'character', audio: 'none' },
+    { format: 'png', source: 'character', audio: 'none' },
+  ])
+  expect(props('ai_tab_click')).toEqual([{}])
+  expect(props('share_click')).toEqual([{ channel: 'x' }, { channel: 'copy' }])
+  // 访客复制的链接不带邀请码，不算复制邀请链接
+  expect(props('referral_copy')).toEqual([])
+  // 设 EVIDENCE_DIR 时留存本次抓到的漏斗事件正文（验收证据，不进仓库）
+  if (process.env.EVIDENCE_DIR) {
+    const funnel = ['studio_export', 'ai_tab_click', 'share_click', 'referral_copy']
+    mkdirSync(process.env.EVIDENCE_DIR, { recursive: true })
+    writeFileSync(
+      join(process.env.EVIDENCE_DIR, 'pvuv-funnel-events.json'),
+      JSON.stringify(
+        events.filter((event) => funnel.includes(String(event.e))),
+        null,
+        2,
+      ),
+    )
+  }
 })

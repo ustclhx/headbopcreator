@@ -363,7 +363,12 @@ export function handleMediaSubmit(request: Request, deps: MediaHttpDeps): Promis
  */
 export function handleHeadbopSubmit(
   request: Request,
-  deps: MediaHttpDeps & { storage: Storage; review: PhotoReviewDeps },
+  deps: MediaHttpDeps & {
+    storage: Storage
+    review: PhotoReviewDeps
+    /** 任务已建好（含同一操作的重放）后通知入口，由项目自己决定做什么；不得抛错或阻塞 */
+    onSubmitted?: (submitted: { userId: string }) => void
+  },
 ): Promise<Response> {
   return response(async () => {
     assertHeadbopOpen()
@@ -396,6 +401,7 @@ export function handleHeadbopSubmit(
         validateInputFile: (upload) => assertHeadbopFile(upload, userId, input.mode),
       },
     )
+    deps.onSubmitted?.({ userId })
     return Response.json({ taskId: task.id, status: task.status }, { status: 202 })
   })
 }

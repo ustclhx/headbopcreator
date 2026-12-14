@@ -3,6 +3,7 @@
 import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
 import { useLocation } from '@tanstack/react-router'
 import { type ChangeEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { trackPvuvEvent } from '../analytics/track.ts'
 import { ShareEarn } from '../referral/share-earn.tsx'
 import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
@@ -383,6 +384,18 @@ export default function HeadbopStudio() {
 
   const baseName = `headbop-${mode === 'photo' ? 'photo' : settings.c}-${settings.bpm}bpm`
 
+  /**
+   * pvuv 的 studio_export：文件已经下载才发，每次导出一次。audio 记写进文件的声音：
+   * GIF、PNG 与没录进声音的视频都是 none，上传的音乐是 upload，内置节拍是 builtin。
+   */
+  function reportExport(format: 'gif' | Container | 'png', withAudio: boolean) {
+    trackPvuvEvent('studio_export', {
+      format,
+      source: mode === 'photo' && photo ? 'photo' : 'character',
+      audio: !withAudio || sound.choice === 'mute' ? 'none' : sound.choice === 'file' ? 'upload' : 'builtin',
+    })
+  }
+
   async function exportGif() {
     setBusy('gif')
     setStatus('Creating GIF…')
@@ -413,6 +426,7 @@ export default function HeadbopStudio() {
         (r) => setStatus(`Creating GIF… ${Math.round(r * 100)}%`),
       )
       download(blob, `${baseName}.gif`)
+      reportExport('gif', false)
       setStatus(
         `GIF saved${sound.choice === 'mute' ? '' : ' (no sound)'} · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`,
       )
@@ -466,6 +480,7 @@ export default function HeadbopStudio() {
         })
         if (result) {
           download(result.blob, `${baseName}.${container}`)
+          reportExport(container, Boolean(audio && result.withAudio))
           const silent =
             audio && !result.withAudio ? ' · no sound (this browser can’t export audio)' : ''
           setStatus(`${label} saved · ${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`)
@@ -573,6 +588,7 @@ export default function HeadbopStudio() {
         return
       }
       download(blob, `${baseName}.webm`)
+      reportExport('webm', false)
       const silent = sound.choice === 'mute' ? '' : ' · no sound (this browser can’t export audio)'
       setStatus(`WebM saved · ${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`)
     } catch {
@@ -597,6 +613,7 @@ export default function HeadbopStudio() {
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
       if (!blob) throw new Error('png')
       download(blob, `${baseName}-sticker.png`)
+      reportExport('png', false)
       setStatus('PNG sticker saved')
     } catch {
       setStatus('Couldn’t export PNG. Try again.')
@@ -734,6 +751,7 @@ export default function HeadbopStudio() {
             idPrefix="hb-mode"
             selectedIndex={aiTab ? 2 : mode === 'character' ? 0 : 1}
             onSelect={(i) => {
+              if (i === 2 && !aiTab) trackPvuvEvent('ai_tab_click')
               setAiTab(i === 2)
               if (i < 2) setMode(i === 0 ? 'character' : 'photo')
             }}

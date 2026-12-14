@@ -70,6 +70,20 @@ export interface MediaRunnerDeps {
   >
   observer?: JobObserver
   now?: () => number
+  /**
+   * 生成成功并结算后调用（同一任务可能因步骤重试调用多次，实现方按任务 id 去重）。
+   * 只做附加统计：抛错被吞掉并记日志，不影响任务状态。
+   */
+  onSucceeded?(task: AiTask): Promise<void>
+}
+
+async function reportSucceeded(deps: MediaRunnerDeps, task: AiTask) {
+  if (task.status !== 'succeeded' || !deps.onSucceeded) return
+  try {
+    await deps.onSucceeded(task)
+  } catch (error) {
+    log.warn('ai.media.succeeded_hook_failed', { taskId: task.id, error })
+  }
 }
 // Provider 的 interface 本身没有 JSON 索引签名；只在持久步骤边界展开现有 JSON 字段。
 type StepData<T> = T extends object ? { [K in keyof T]: StepData<T[K]> } : T
@@ -664,15 +678,15 @@ export async function runMediaTask(taskId: string, step: WorkflowStep, deps: Med
           const stored = fresh.output as { result?: MediaResult; files?: MediaTaskFile[] } | null
           if (!stored?.result || !stored.files || !fileIds.length)
             throw new AppError('INVALID_MEDIA_RESULT', 'Synchronous task has no persisted result')
-          return (
-            await settleMediaTask(deps.db, {
-              workspaceId: task.workspaceId,
-              taskId,
-              outcome: 'succeeded',
-              result: stored.result,
-              files: stored.files,
-            })
-          ).status
+          const settled = await settleMediaTask(deps.db, {
+            workspaceId: task.workspaceId,
+            taskId,
+            outcome: 'succeeded',
+            result: stored.result,
+            files: stored.files,
+          })
+          await reportSucceeded(deps, settled)
+          return settled.status
         })
         return { taskId, status }
       }
@@ -848,15 +862,15 @@ export async function runMediaTask(taskId: string, step: WorkflowStep, deps: Med
       // 切换不改变结算：按任务创建时主模型的定价快照与 unitsLimit（D4）。
       const status = await step.do(named('settle-and-notify'), async () => {
         if (!(await active())) return currentStatus
-        return (
-          await settleMediaTask(deps.db, {
-            workspaceId: task.workspaceId,
-            taskId,
-            outcome: 'succeeded',
-            result,
-            files,
-          })
-        ).status
+        const settled = await settleMediaTask(deps.db, {
+          workspaceId: task.workspaceId,
+          taskId,
+          outcome: 'succeeded',
+          result,
+          files,
+        })
+        await reportSucceeded(deps, settled)
+        return settled.status
       })
       return { taskId, status }
     }

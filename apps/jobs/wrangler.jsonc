@@ -91,6 +91,8 @@
         "APP_URL": "https://staging.headbopcreator.com",
         "PLAUSIBLE_DOMAIN": "",
         "PLAUSIBLE_HOST": "",
+        // pvuv 服务端事件 ai_generate_done 的 site（与 web 的 PVUV_SITE 相同）；令牌是 secret PVUV_INGEST_TOKEN，留空即不发
+        "PVUV_SITE": "",
         "AI_FAULT_INJECTION": "enabled",
         "PAYMENT_MODE": "test",
         "CRON_PROFILE": "reduced"
@@ -170,6 +172,8 @@
         "APP_URL": "https://headbopcreator.com",
         "PLAUSIBLE_DOMAIN": "",
         "PLAUSIBLE_HOST": "",
+        // pvuv 服务端事件 ai_generate_done 的 site（与 web 的 PVUV_SITE 相同）；令牌是 secret PVUV_INGEST_TOKEN，留空即不发
+        "PVUV_SITE": "wtm9aiLj",
         "CRON_PROFILE": "default"
       },
 

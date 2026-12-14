@@ -22,6 +22,7 @@ import { withAdminAction, withDelegatedAdminAction } from '../admin/action.serve
 import { adminMiddleware } from '../admin/admin.functions.ts'
 import { ADMIN_MAX_OFFSET, ADMIN_SORTS } from '../admin/list.ts'
 import { rethrowStepUpRequired } from '../admin/step-up/client.ts'
+import { reportPvuvPurchase } from '../analytics/pvuv-server.ts'
 import { enqueueServerAnalytics } from '../analytics/server.ts'
 import {
   listAdminPayments,
@@ -190,12 +191,14 @@ export const replayAdminWebhook = createServerFn({ method: 'POST' })
           await queue.send(withRequestId({ v: 1, deliveryId: delivery.id }))
           // 首次处理失败的付款经重放才真正入账，此时才产生 payment_success。
           for (const event of events)
-            if (event.type === 'payment.succeeded' && event.payment.status === 'succeeded')
+            if (event.type === 'payment.succeeded' && event.payment.status === 'succeeded') {
               await enqueueServerAnalytics(queue, {
                 event: 'payment_success',
                 provider: event.provider,
                 providerPaymentId: event.payment.providerPaymentId,
               })
+              reportPvuvPurchase(event.provider, event.payment.providerPaymentId)
+            }
         },
       })
       return result.status === 'failed'

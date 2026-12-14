@@ -11,6 +11,9 @@ declare global {
       PLAUSIBLE_DOMAIN?: string
       PLAUSIBLE_HOST?: string
       PLAUSIBLE_SITES?: string
+      /** pvuv 服务端事件（notifications/pvuv.ts）：site 为公开值，令牌是 Workers secret；未设置即不发 */
+      PVUV_SITE?: string
+      PVUV_INGEST_TOKEN?: string
       CRON_PROFILE?: string
       FILES: R2Bucket
       /** Cloudflare Email Sending 绑定：EMAIL_TRANSPORT=cloudflare 时发事务邮件 */

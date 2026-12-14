@@ -166,7 +166,7 @@ pvuv 同样由 `check-wrangler-envs` 校验映射格式和环境间 site ID 隔�
 
 ## 8. pvuv 页面统计
 
-pvuv 默认关闭。在 web 的对应环境配置下列公开值，Cloudflare 写在 `apps/web/wrangler.jsonc` 的 `vars`，自托管写在 `.env`。自托管的预渲染页面在构建时取 `template.config.ts` 的 `analytics.pvuvSite` 和 `analytics.pvuvSites`。这些变量仅用于 web。
+pvuv 默认关闭。在 web 的对应环境配置下列公开值，Cloudflare 写在 `apps/web/wrangler.jsonc` 的 `vars`，自托管写在 `.env`。自托管的预渲染页面在构建时取 `template.config.ts` 的 `analytics.pvuvSite` 和 `analytics.pvuvSites`。页面统计只读 web 的变量；jobs 另配 `PVUV_SITE` 与令牌，只用于下面「漏斗事件」里的 `ai_generate_done`。
 
 | 配置 | 含义 |
 |---|---|
@@ -193,6 +193,33 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 - site 与页面统计相同，按访问域名取 `PVUV_SITES`，未登记的域名用 `PVUV_SITE`。令牌是只写的 `PVUV_INGEST_TOKEN`（Workers secret，`wrangler secret put PVUV_INGEST_TOKEN --env production`），未设置时整段跳过。自托管部署暂不上报。
 
 验收：用爬虫 UA 请求一次首页，再在 pvuv 用 `get_crawler_hits` 并设 `trust: "all"` 查看，自己机器发出的会显示为未核验。 [爬虫上报](https://api.pvuv.ai/docs/crawler-sync.md)（2026-12-14 核对）
+
+### 漏斗事件
+
+首页的「免费导出 → 点 AI → 注册 → AI 生成 → 分享 → 付费」漏斗在 pvuv 里看。事件名与属性固定，属性只带下表字段，不带邮箱、姓名、用户 ID 或 IP。
+
+| 事件 | 来源 | 触发位置 | 属性 |
+|---|---|---|---|
+| `studio_export` | 浏览器 | 首页创作工具导出文件下载之后（`HeadbopStudio.tsx`），每次一条 | `format`：`gif` / `webm` / `mp4` / `png`；`source`：`character` / `photo`；`audio`：写进文件的声音，`builtin` / `upload` / `none`（GIF、PNG 与没录进声音的视频为 `none`） |
+| `ai_tab_click` | 浏览器 | 首页角色区切到 AI 标签 | 无 |
+| `share_click` | 浏览器 | 分享按钮（`share-earn.tsx`） | `channel`：`x` / `reddit` / `copy` |
+| `referral_copy` | 浏览器 | 复制带自己邀请码的链接（有资格领邀请奖励的账号） | 无 |
+| `sign_up` | web | 新用户创建并提交后（Better Auth `create.after`） | `entry`：`google` / `email_otp` / `github`（按创建用户的接口路径）；`has_referral`：注册时带了邀请码 |
+| `checkout_start` | web | 结账会话创建成功后（`checkoutCustomer`） | `plan`（套餐键）、`amount`（最小单位整数）、`currency` |
+| `share_credit_granted` | web | 分享奖励积分实际入账后（`claimShareCredits`） | `credits` |
+| `purchase` | web | 付款回调验签、去重、入账提交后（含后台重放） | 同 `checkout_start`；另带 pvuv 的 `revenue`（主单位）与 `currency` |
+| `ai_generate_done` | jobs | 媒体 Workflow 生成成功并结算积分后 | `mode`：`avatar` / `video`；`credits`：本次扣的积分 |
+
+浏览器事件经 `trackPvuvEvent`（`apps/web/src/features/analytics/track.ts`）进 `f.js` 的队列，门禁与页面统计相同：未配置 pvuv（本地、测试与 staging）、DNT / GPC、应用区（`/account`、`/app` 等）与敏感页都不发，所以个人页上的分享与「Copy invite link」不计入。出错静默。
+
+服务端事件按 [pvuv 服务端事件](https://api.pvuv.ai/docs/server-events.md)（2026-12-15 核对）发到 `POST https://api.pvuv.ai/v1/sites/{site}/events`，与爬虫上报共用只写令牌 `PVUV_INGEST_TOKEN`，3 秒超时，失败只记日志：
+
+- 访客只用 pvuv 自己的 `_pv_id` Cookie 关联（`visitor_id`），不调用 `identify`、不发 `user_id`。浏览器请求带来的 `_pv_id` 记在 `pvuv_visitor` 表（每个用户一行，随用户删除），付款回调和 Workflow 结算没有浏览器请求，就用这里记下的值；AI 提交时也会记一次。拿不到（欧洲未同意的访客没有这个 Cookie、开了 DNT / GPC）就不发。测试账号与管理员不发。
+- web 的事件在本请求的后台任务（`waitUntil`）里查库与发送，不阻塞响应：`apps/web/src/features/analytics/pvuv-server.ts`。jobs 的 `ai_generate_done` 在结算步骤里发：`apps/jobs/src/notifications/pvuv.ts`。
+- 每条事件带固定 `id`，pvuv 丢弃同 id 的重复：`checkout_start` 用结账幂等键，`purchase` 用支付单号，`ai_generate_done` 用任务 ID；`purchase` 另在 `analytics_delivery` 占位，同一笔付款经多个回调事件到达也只发一次。
+- site：web 按访问域名取 `PVUV_SITES`，回调与 jobs 只用 `PVUV_SITE`。生产需要 web 与 jobs 都设置 `PVUV_INGEST_TOKEN` secret（`wrangler secret put PVUV_INGEST_TOKEN --env production`，在 `apps/web`、`apps/jobs` 各执行一次），任一处缺少只是那部分事件不发。自托管部署暂不上报。
+
+验收：在 pvuv 用 `get_breakdown`（`dimension: "goal"`）查看事件计数，用 `get_visitor_journey` 查看自己的访客：服务端事件排在浏览过的页面之后。
 
 ## 9. 后台统计口径
 

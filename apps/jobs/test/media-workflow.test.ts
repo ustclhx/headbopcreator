@@ -1482,3 +1482,34 @@ describe('运行时启用列表 ai.mediaProviders', () => {
     ])
   })
 })
+
+it('生成成功结算后调用 onSucceeded（pvuv 的 ai_generate_done）；失败不调用，钩子抛错不影响结算', async () => {
+  const f = await fixture()
+  const fake = provider()
+  fake.submit.mockResolvedValue({ jobId: 'job-fixture', sync: result })
+  const h = harness(fake)
+  const onSucceeded = vi.fn(async () => {
+    throw new Error('pvuv down')
+  })
+  expect(await runMediaTask(f.taskId, h.step, { ...h.deps, onSucceeded })).toEqual({
+    taskId: f.taskId,
+    status: 'succeeded',
+  })
+  expect(onSucceeded).toHaveBeenCalledTimes(1)
+  expect(onSucceeded).toHaveBeenCalledWith(
+    expect.objectContaining({ id: f.taskId, status: 'succeeded', creditsCharged: 15 }),
+  )
+  await succeeded(f)
+
+  const failed = await fixture()
+  const rejected = provider()
+  rejected.submit.mockResolvedValue({
+    jobId: 'job-fixture',
+    sync: { outputs: [{ url: 'https://evil.example.test/image.png', mime: 'image/png' }] },
+  })
+  const notCalled = vi.fn(async () => {})
+  const other = harness(rejected)
+  await runMediaTask(failed.taskId, other.step, { ...other.deps, onSucceeded: notCalled })
+  expect(notCalled).not.toHaveBeenCalled()
+  await refunded(failed)
+})
