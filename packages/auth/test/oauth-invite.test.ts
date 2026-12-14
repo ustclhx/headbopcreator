@@ -3,6 +3,7 @@ import { defineTemplateConfig } from '@headbopcreator/config'
 import { createDb } from '@headbopcreator/db'
 import { newId } from '@headbopcreator/shared'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { deleteAccount } from '../src/deletion.ts'
 import { createAuth } from '../src/index.ts'
 import { APP_URL, app, cookieHeader, nextIp, testEnv, testUsers } from './helpers.ts'
 
@@ -45,14 +46,18 @@ function mockGoogle(sub: string, email: string) {
   })
 }
 
-function setupAuth() {
+function setupAuth(
+  onCreated?: (user: { id: string }, signup: { inviteCode: string | null }) => Promise<void>,
+) {
   const created: { id: string; inviteCode: string | null }[] = []
-  const auth = createAuth(testEnv, createDb(env.HYPERDRIVE), {
+  const db = createDb(env.HYPERDRIVE)
+  const auth = createAuth(testEnv, db, {
     clientIp: nextIp(),
     config: defineTemplateConfig({ app, auth: { oauth: ['google'], emailPassword: false } }),
     sendEmail: async () => {},
     onUserCreated: async (user, signup) => {
       created.push({ id: user.id, inviteCode: signup.inviteCode })
+      await onCreated?.(user, signup)
     },
   })
   async function signIn(ref?: string) {
@@ -78,8 +83,9 @@ function setupAuth() {
     )
     expect(callback.status).toBe(302)
     expect(callback.headers.get('location') ?? '').not.toContain('error')
+    return cookieHeader(callback)
   }
-  return { created, signIn }
+  return { auth, db, created, signIn }
 }
 
 describe('Google sign-in invite code', () => {
@@ -102,4 +108,42 @@ describe('Google sign-in invite code', () => {
     await signIn()
     expect(created.map((c) => c.inviteCode)).toEqual([null])
   })
+
+  it('records the Google identity at account deletion even if signup registration failed', async () => {
+    const sub = newId()
+    mockGoogle(sub, users.email('lost'))
+    const identity = await googleIdentity(sub)
+    // 首次注册时登记身份失败（onUserCreated 抛错只记日志，注册照样成功）
+    const first = setupAuth(async () => {
+      throw new Error('identity insert failed')
+    })
+    const cookie = await first.signIn()
+    const sql = first.db.$client
+    expect(await sql`select 1 from signup_identity where identity_hash=${identity}`).toHaveLength(0)
+    const [user] = await sql<
+      { id: string }[]
+    >`select user_id as id from account where account_id=${sub}`
+    await deleteAccount({ auth: first.auth, db: first.db, headers: new Headers({ cookie }) })
+    expect(await sql`select 1 from account where account_id=${sub}`).toHaveLength(0)
+    // 删号在删除 Google 登录方式前补记了身份
+    expect(await sql`select 1 from signup_identity where identity_hash=${identity}`).toHaveLength(1)
+    // 同一 Google 身份重建：billing 的 recordSignup 第一步登记身份会冲突，判为不是新用户、不归因
+    let fresh: boolean | undefined
+    const again = setupAuth(async () => {
+      const rows = await sql`insert into signup_identity (identity_hash) values (${identity})
+        on conflict do nothing returning identity_hash`
+      fresh = rows.length > 0
+    })
+    await again.signIn('abcd2345')
+    expect(again.created.map((c) => c.inviteCode)).toEqual(['abcd2345'])
+    expect(fresh).toBe(false)
+    await sql`delete from signup_identity where identity_hash=${identity}`
+    await sql`update "user" set email=${users.email('cleanup')} where id=${user?.id ?? ''}`
+  })
 })
+
+/** 与 billing 的 googleIdentityHash 同一公式 */
+async function googleIdentity(sub: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`google:${sub}`))
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+}

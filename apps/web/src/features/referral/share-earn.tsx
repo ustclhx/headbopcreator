@@ -7,7 +7,7 @@ import { usePageLocale } from '../i18n/page-locale.ts'
 import { withRef } from './ref-link.ts'
 
 type ReferralStatus = { code: string; shareClaimed: boolean; invited: number }
-/** loading：还在读；guest：未登录（或积分未开放）；error：读取失败，登录状态不明 */
+/** loading：还在读；guest：未登录（或积分未开放）；error：读取失败，登录状态不明，按钮保持禁用直到重读成功 */
 type State = ReferralStatus | 'loading' | 'guest' | 'error'
 
 const CLAIM_FAILED = 'Couldn’t add your share credits. Try again.'
@@ -16,8 +16,12 @@ const CLAIM_FAILED_AFTER_COPY = 'Link copied, but we couldn’t add your share c
 /** 读分享与邀请状态；服务端函数按需动态导入，首页首屏不带这段请求代码 */
 function useReferralStatus() {
   const [state, setState] = useState<State>('loading')
+  const [attempt, setAttempt] = useState(0)
+  // attempt 变化即重读（读取失败后的「Try again」）
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt 只用来触发重读
   useEffect(() => {
     let alive = true
+    setState('loading')
     import('./referral.functions.ts')
       .then(({ getShareEarn }) => getShareEarn())
       .then((status) => alive && setState(status))
@@ -25,8 +29,9 @@ function useReferralStatus() {
     return () => {
       alive = false
     }
-  }, [])
-  return [state, setState] as const
+  }, [attempt])
+  const retry = () => setAttempt((n) => n + 1)
+  return [state, setState, retry] as const
 }
 
 function openShare(href: string) {
@@ -62,7 +67,7 @@ export function ShareEarn({
   className?: string
 }) {
   const locale = usePageLocale()
-  const [state, setState] = useReferralStatus()
+  const [state, setState, retry] = useReferralStatus()
   const [message, setMessage] = useState('')
   const [manualLink, setManualLink] = useState('')
   const [pending, setPending] = useState(false)
@@ -134,14 +139,15 @@ export function ShareEarn({
     await startGoogleSignIn(`${window.location.pathname}${window.location.search}`)
   }
 
-  const loading = state === 'loading'
+  // 读取中或读取失败（登录状态与邀请码都不明）：三个按钮都不可点，免得已登录用户分享出不带邀请码的链接
+  const loading = state === 'loading' || state === 'error'
   const copyButton = (
     <Button
       type="button"
       variant="outline"
       className="col-span-2"
       disabled={loading}
-      aria-busy={loading}
+      aria-busy={state === 'loading'}
       onClick={() => void copy()}
     >
       {copyLabel}
@@ -161,17 +167,12 @@ export function ShareEarn({
           {copyButton}
         </div>
       )}
-      {showInviteLink && state === 'error' && (
-        <p className="text-caption text-muted-foreground">
-          Couldn’t load your invite link. Refresh to try again.
-        </p>
-      )}
       <div className="grid grid-cols-2 gap-2">
         <Button
           type="button"
           variant="outline"
           disabled={loading}
-          aria-busy={loading}
+          aria-busy={state === 'loading'}
           onClick={shareX}
         >
           Share on X
@@ -180,14 +181,19 @@ export function ShareEarn({
           type="button"
           variant="outline"
           disabled={loading}
-          aria-busy={loading}
+          aria-busy={state === 'loading'}
           onClick={shareReddit}
         >
           Share on Reddit
         </Button>
         {!(showInviteLink && status) && copyButton}
       </div>
-      <ShareEarnStatus state={state} pending={pending} onSignIn={() => void signIn()} />
+      <ShareEarnStatus
+        state={state}
+        pending={pending}
+        onSignIn={() => void signIn()}
+        onRetry={retry}
+      />
       <div aria-live="polite" className="grid min-h-5 gap-1 text-caption text-muted-foreground">
         {message && <p>{message}</p>}
         {manualLink && (
@@ -205,13 +211,28 @@ function ShareEarnStatus({
   state,
   pending,
   onSignIn,
+  onRetry,
 }: {
   state: State
   pending: boolean
   onSignIn: () => void
+  onRetry: () => void
 }) {
   // 读取中（或读取失败）留出同样高度，状态出来时按钮不跳动
-  if (state === 'loading' || state === 'error') return <p className="min-h-10" />
+  if (state === 'loading') return <p className="min-h-10" />
+  if (state === 'error')
+    return (
+      <p className="min-h-10 text-caption text-muted-foreground">
+        Couldn’t load your share status.{' '}
+        <button
+          type="button"
+          onClick={onRetry}
+          className="font-semibold text-foreground underline underline-offset-2"
+        >
+          Try again
+        </button>
+      </p>
+    )
   if (state === 'guest')
     return (
       <p className="min-h-10 text-caption text-muted-foreground">

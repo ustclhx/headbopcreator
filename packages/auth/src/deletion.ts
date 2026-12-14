@@ -359,6 +359,11 @@ export async function deleteAccount(options: Options) {
       await sql`delete from verification where id=${row.id}`
       // Verification is database-only; reusable email keys must never be deleted in KV.
     }
+    // 删 Google 登录方式前，在同一事务里补记注册身份（与迁移 0037、billing 的 googleIdentityHash 同一公式）：
+    // 首次注册时的登记即使失败过，删号后用同一 Google 身份重建也不算新用户，不能再被邀请归因
+    await sql`insert into signup_identity (identity_hash)
+      select encode(sha256(convert_to('google:' || account_id, 'UTF8')), 'hex') from account
+      where user_id=${current.id} and provider_id='google' on conflict do nothing`
     await sql`delete from account where user_id=${current.id}`
     await sql`delete from two_factor where user_id=${current.id}`
     await sql`delete from apikey where reference_id=${current.id}`

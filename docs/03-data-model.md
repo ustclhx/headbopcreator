@@ -97,7 +97,7 @@ credit_ledger (只增不改的流水)
 | `waitlist` | id, email (unique), source, created_at | 可选 |
 | `referral_code` | user_id (pk, fk user), code (unique), created_at | 本站：每个用户一个邀请码，首次打开分享入口时生成，邀请链接 `/?ref=<code>`；删号时删除 |
 | `referral` | id, inviter_user_id, referred_user_id (unique), referred_email_hash (unique), inviter_identity_hash, referred_identity_hash (unique), created_at | 本站：邀请归因，只在服务端首次实际创建用户时写入（Google 回调带来的邀请码）。每位被邀请人按用户、Google 身份摘要、规范化邮箱摘要各只归因一次；邀请人名额按 `inviter_identity_hash` 计数，删号重建不重置。奖励记在 `credit_grant`：source_ref 为 `inviter:<referral.id>` 与 `invitee:<身份摘要>` |
-| `signup_identity` | identity_hash (pk), created_at | 本站：注册过的 Google 身份（`sha256('google:' + account_id)`），首次创建用户时写入，删号保留；已登记的身份再建账号不算新用户 |
+| `signup_identity` | identity_hash (pk), created_at | 本站：注册过的 Google 身份（`sha256('google:' + account_id)`），首次创建用户时写入；删号时在删除 Google 登录方式前同一事务补记（首次登记失败过也不漏），删号保留；已登记的身份再建账号不算新用户 |
 | `share_bonus` | id, user_id, identity_hash (unique), email_hash (unique), created_at | 本站：分享奖励领取记录，每个 Google 身份、每个规范化邮箱终生一次，删号保留；积分批次 `share` 的 source_ref 为本表 id |
 
 `user_attribution`：用户首次进站来源（UTM、来源主机、落地路径、设备），主键 `user_id`，注册时写入一次，账号删除时一并清除。见 [埋点](analytics.md)。
