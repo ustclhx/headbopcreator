@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('./template-config.ts', () => ({ templateConfig: mocks.template }))
 vi.mock('@headbopcreator/auth', () => ({ createAuth: mocks.auth }))
-vi.mock('@headbopcreator/billing', () => ({ grantSignupBonus: mocks.grant }))
+vi.mock('@headbopcreator/billing', () => ({
+  grantSignupBonus: mocks.grant,
+  settlePendingReferral: vi.fn(async () => ({ status: 'none' })),
+}))
 vi.mock('@tanstack/react-start', () => ({
   createMiddleware: () => ({ server: (handler: unknown) => handler }),
 }))

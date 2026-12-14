@@ -18,13 +18,13 @@ export default defineTemplateConfig({
     maxWorkspacesPerUser: 5,
   },
   auth: {
-    emailPassword: false, // 发信服务（Resend）就绪前只开 Google 登录；就绪后与 emailOtp 一起打开
+    emailPassword: false, // 不开邮箱密码注册：登录方式为 Google 与邮箱验证码（发信走 Cloudflare Email Sending）
     requireEmailVerification: false, // 邮箱密码注册是否必须先验证邮箱才能登录；默认否，领取注册赠送积分时才要求验证
-    emailOtp: false, // 邮箱验证码登录（emailOTP 插件）
+    emailOtp: true, // 邮箱验证码登录（emailOTP 插件）
     magicLink: false, // 魔法链接登录（magicLink 插件）
     oauth: ['google'],
     twoFactor: false,
-    turnstile: false,
+    turnstile: true, // 发码等认证接口要求人机验证；Cloudflare 限流绑定线上不生效，靠它挡刷
     sessionDays: 30, // 登录保持天数：期间内访问过就自动续期；登录页同期标出上次使用的登录方式
   },
   billing: {

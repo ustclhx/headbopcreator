@@ -429,22 +429,25 @@ export async function verifyInvitation(
 
 export async function loginOtp(page: Page, email: string, path = '/login') {
   await page.goto(path)
-  await page.getByRole('button', { name: 'Sign in with email code' }).click()
-  await page.getByLabel('Email', { exact: true }).fill(email)
+  // 关闭邮箱密码时验证码是首个方式，表单直接显示，没有切换按钮
+  if (templateConfig.auth.emailPassword)
+    await page.getByRole('button', { name: message('auth_sign_in_with_email_code') }).click()
+  await page.getByLabel(message('auth_email'), { exact: true }).fill(email)
   const sent = await submitAuth(
     page,
     'send-verification-otp',
     '/api/auth/email-otp/send-verification-otp',
-    () => page.getByRole('button', { name: 'Send code' }).click(),
+    () => page.getByRole('button', { name: message('auth_send_code') }).click(),
     DEFAULT_EXPECT_TIMEOUT,
   )
-  await expect(page.getByLabel('Verification code')).toBeVisible({ timeout: sent.remaining })
-  await page.getByLabel('Verification code').fill(await emailCode(email))
+  const code = page.getByLabel(message('auth_verification_code'))
+  await expect(code).toBeVisible({ timeout: sent.remaining })
+  await code.fill(await emailCode(email))
   const { remaining } = await submitAuth(
     page,
     'sign-in email-otp',
     '/api/auth/sign-in/email-otp',
-    () => page.getByRole('button', { name: 'Sign in', exact: true }).click(),
+    () => page.getByRole('button', { name: message('auth_sign_in'), exact: true }).click(),
     DEFAULT_EXPECT_TIMEOUT,
   )
   await expect(page).not.toHaveURL(/\/login(?:\?|$)/, { timeout: remaining })

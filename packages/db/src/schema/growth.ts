@@ -76,12 +76,22 @@ export const referral = pgTable(
 
 /**
  * 首次注册过的 Google 身份：`sha256('google:' + Google 账号标识)`。只在服务端首次实际创建用户时写入，
- * 删号后保留（不关联用户行），同一 Google 身份再建账号不算新用户，不能再被邀请归因。
+ * 删号后保留，同一 Google 身份再建账号不算新用户，不能再被邀请归因。
+ *
+ * pending 两列是待验邮的邀请归因：带邀请码首次用 Google 注册、但邮箱按 Google 归属规则暂未验证
+ * （packages/auth/src/oauth-email.ts）时记下受邀者与邀请人，本站验邮成功后结算并清空
+ * （packages/billing/src/referral.ts 的 settlePendingReferral）。不设外键：删号后结算时按账号不可用丢弃。
  */
-export const signupIdentity = pgTable('signup_identity', {
-  identityHash: text('identity_hash').primaryKey(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+export const signupIdentity = pgTable(
+  'signup_identity',
+  {
+    identityHash: text('identity_hash').primaryKey(),
+    pendingInviteeUserId: uuid('pending_invitee_user_id'),
+    pendingInviterUserId: uuid('pending_inviter_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('signup_identity_pending_invitee_idx').on(t.pendingInviteeUserId)],
+)
 
 /**
  * 分享奖励的领取记录：每个 Google 身份、每个规范化邮箱终生一次，两列各自唯一，删号后保留。

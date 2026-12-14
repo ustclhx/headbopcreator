@@ -22,6 +22,7 @@ import {
   grantShareBonus,
   type ReferralRules,
   recordSignup,
+  settlePendingReferral,
 } from './referral.ts'
 
 const url = process.env.BILLING_TEST_DATABASE_URL
@@ -36,8 +37,13 @@ const rules: ReferralRules = {
   maxInvites: 10,
 }
 
-/** 建一个带 Google 登录方式的账号；googleId 相同表示同一个 Google 身份（删号后重建） */
-async function account(options: { email?: string; googleId?: string } = {}) {
+/**
+ * 建一个带 Google 登录方式的账号；googleId 相同表示同一个 Google 身份（删号后重建）。
+ * google: false 建只用邮箱验证码登录的账号（没有 Google 登录方式）。
+ */
+async function account(
+  options: { email?: string; googleId?: string; google?: boolean; verified?: boolean } = {},
+) {
   const id = newId()
   ids.push(id)
   const googleId = options.googleId ?? newId()
@@ -46,20 +52,23 @@ async function account(options: { email?: string; googleId?: string } = {}) {
     id,
     name: 'Referral',
     email: options.email ?? `${id}@example.test`,
-    emailVerified: true,
+    emailVerified: options.verified ?? true,
   })
   await db
     .insert(organization)
     .values({ id, name: 'Referral workspace', slug: id, isPersonal: true })
   await db.insert(member).values({ id: newId(), organizationId: id, userId: id, role: 'owner' })
-  await db
-    .insert(authAccount)
-    .values({ id: newId(), accountId: googleId, providerId: 'google', userId: id })
+  if (options.google !== false)
+    await db
+      .insert(authAccount)
+      .values({ id: newId(), accountId: googleId, providerId: 'google', userId: id })
   return { id, googleId }
 }
 
 /** Google 回调首次建出用户：认证层的 user.create.after 调用 recordSignup */
-async function signUp(options: { email?: string; googleId?: string; code?: string | null } = {}) {
+async function signUp(
+  options: { email?: string; googleId?: string; code?: string | null; verified?: boolean } = {},
+) {
   const created = await account(options)
   const result = await recordSignup({
     db,
@@ -82,6 +91,23 @@ async function deleteAccount(id: string) {
 }
 
 const share = (userId: string) => grantShareBonus({ db, userId, rules })
+
+/** 本站验邮成功：标记已验证后走 onEmailVerified 里的结算 */
+async function verifyEmail(userId: string, settleRules: ReferralRules = rules) {
+  await db.update(user).set({ emailVerified: true }).where(eq(user.id, userId))
+  return settlePendingReferral({ db, userId, rules: settleRules })
+}
+
+async function pendingOf(identity: string) {
+  const [row] = await db
+    .select({
+      invitee: signupIdentity.pendingInviteeUserId,
+      inviter: signupIdentity.pendingInviterUserId,
+    })
+    .from(signupIdentity)
+    .where(eq(signupIdentity.identityHash, identity))
+  return row
+}
 
 async function grants(workspaceId: string) {
   return db
@@ -167,7 +193,84 @@ describe('referral attribution on PostgreSQL', () => {
     expect(await grants(inviter.id)).toEqual([{ source: 'referral', amount: 5 }])
     expect(await grants(invitee.id)).toEqual([{ source: 'referral', amount: 2 }])
     expect(await getInviteBonus(db, invitee.id, rules)).toBe(2)
+    expect(await getReferralStatus(db, inviter.id)).toMatchObject({ invited: 1, eligible: true })
+    // 注册时已验证（Gmail 等）的走原路径，不留待结算记录；之后的验邮回调什么都不做
+    expect(await pendingOf(await googleIdentityHash(invitee.googleId))).toEqual({
+      invitee: null,
+      inviter: null,
+    })
+    expect(await settlePendingReferral({ db, userId: invitee.id, rules })).toEqual({
+      status: 'none',
+    })
+    expect(await grants(inviter.id)).toEqual([{ source: 'referral', amount: 5 }])
+  })
+
+  it('holds the attribution while the invitee email is unverified and settles once after verification', async () => {
+    const inviter = await signUp()
+    const code = await ensureReferralCode(db, inviter.id)
+    const invitee = await signUp({ code, verified: false })
+    expect(invitee.result).toEqual({ status: 'unverified' })
+    const identity = await googleIdentityHash(invitee.googleId)
+    expect(await pendingOf(identity)).toEqual({ invitee: invitee.id, inviter: inviter.id })
+    // 验邮前双方都不发；回调提前到来也只是继续等
+    expect(await settlePendingReferral({ db, userId: invitee.id, rules })).toEqual({
+      status: 'unverified',
+    })
+    expect(await grants(inviter.id)).toEqual([])
+    expect(await grants(invitee.id)).toEqual([])
+    expect((await getReferralStatus(db, inviter.id)).invited).toBe(0)
+
+    // 验邮后双方各发一次；并发与重放的回调不重复发
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, invitee.id))
+    const results = await Promise.all([
+      settlePendingReferral({ db, userId: invitee.id, rules }),
+      settlePendingReferral({ db, userId: invitee.id, rules }),
+    ])
+    expect(results.map((r) => r.status).sort()).toEqual(['granted', 'none'])
+    expect(await verifyEmail(invitee.id)).toEqual({ status: 'none' })
+    expect(await grants(inviter.id)).toEqual([{ source: 'referral', amount: 5 }])
+    expect(await grants(invitee.id)).toEqual([{ source: 'referral', amount: 2 }])
     expect((await getReferralStatus(db, inviter.id)).invited).toBe(1)
+    expect(await pendingOf(identity)).toEqual({ invitee: null, inviter: null })
+  })
+
+  it('pays nothing after verification when the inviter is already at the cap', async () => {
+    const capped = { ...rules, maxInvites: 1 }
+    const inviter = await signUp()
+    const code = await ensureReferralCode(db, inviter.id)
+    const waiting = await signUp({ code, verified: false })
+    const first = await account()
+    expect(await recordSignup({ db, userId: first.id, inviteCode: code, rules: capped })).toEqual({
+      status: 'granted',
+      credits: 2,
+    })
+    expect(await verifyEmail(waiting.id, capped)).toEqual({ status: 'inviter_full' })
+    expect(await grants(waiting.id)).toEqual([])
+    expect(await grants(inviter.id)).toEqual([{ source: 'referral', amount: 5 }])
+    // 确定不发后清掉记录，之后的回调不再尝试
+    expect(await pendingOf(await googleIdentityHash(waiting.googleId))).toEqual({
+      invitee: null,
+      inviter: null,
+    })
+  })
+
+  it('gives nothing to an email-code-only account, for sharing or as an invitee', async () => {
+    const inviter = await signUp()
+    const code = await ensureReferralCode(db, inviter.id)
+    const emailOnly = await account({ google: false })
+    // 页面据此说明领不到：仍有邀请码，但不可领奖
+    expect(await getReferralStatus(db, emailOnly.id)).toMatchObject({
+      shareClaimed: false,
+      invited: 0,
+      eligible: false,
+    })
+    expect(await share(emailOnly.id)).toEqual({ status: 'ineligible' })
+    expect(await recordSignup({ db, userId: emailOnly.id, inviteCode: code, rules })).toEqual({
+      status: 'no_identity',
+    })
+    expect(await grants(emailOnly.id)).toEqual([])
+    expect(await grants(inviter.id)).toEqual([])
+    expect((await getReferralStatus(db, inviter.id)).invited).toBe(0)
   })
 
   it('does not reward an existing account signing in again with an invite code', async () => {

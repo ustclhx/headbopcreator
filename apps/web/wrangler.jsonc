@@ -81,6 +81,7 @@
     // 组件预览页 /dev/ui（openspec add-ui-design-system D6）：开发与 staging 开启，production 不设（发布门禁拦截）
     "UI_PREVIEW": "true",
     "APP_URL": "http://localhost:3000",
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
     "R2_FILES_BUCKET": "headbopcreator-files"
   },
   // hyperdrive / workflows / queues / kv_namespaces / ratelimits / vars 不会从顶层继承，每个环境都要重新声明。
@@ -104,6 +105,7 @@
         "PAYMENT_MODE": "test",
         "UI_PREVIEW": "true",
         "APP_URL": "https://staging.headbopcreator.com",
+        "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
         "AI_GATEWAY_ACCOUNT_ID": "",
         "AI_GATEWAY_ID": "",
         // Gateway 整段缓冲 DeepSeek SSE（#152）；有 DEEPSEEK_API_KEY secret 时直连，缺失时仍走 Gateway。
@@ -166,6 +168,9 @@
         "PVUV_SITE": "wtm9aiLj",
         "PVUV_SITES": "",
         "APP_URL": "https://headbopcreator.com",
+        // Turnstile 组件 headbopcreator-production（managed，域名 headbopcreator.com 与 www）的公开站点 key；
+        // 对应 secret 为 web production 的 TURNSTILE_SECRET_KEY
+        "TURNSTILE_SITE_KEY": "0x4AAAAAAGvXLeczWT2RIKpw",
         "AI_TEXT_EGRESS": "direct",
         "R2_ACCOUNT_ID": "170a06d37ad50396b19943eb6b77a21d",
         "R2_FILES_BUCKET": "headbopcreator-files-production"

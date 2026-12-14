@@ -6,7 +6,17 @@ import { startGoogleSignIn } from '../headbop/google-sign-in.ts'
 import { usePageLocale } from '../i18n/page-locale.ts'
 import { withRef } from './ref-link.ts'
 
-type ReferralStatus = { code: string; shareClaimed: boolean; invited: number }
+/**
+ * eligible：绑定了 Google 身份才能领分享与邀请奖励；只用邮箱验证码登录的账号为 false。
+ * gmail：账号邮箱是 Gmail，用同一邮箱登 Google 会并入当前账号；其他邮箱不保证并入，不给这个承诺。
+ */
+type ReferralStatus = {
+  code: string
+  shareClaimed: boolean
+  invited: number
+  eligible: boolean
+  gmail: boolean
+}
 /** loading：还在读；guest：未登录（或积分未开放）；error：读取失败，登录状态不明，按钮保持禁用直到重读成功 */
 type State = ReferralStatus | 'loading' | 'guest' | 'error'
 
@@ -40,7 +50,7 @@ function openShare(href: string) {
 
 /**
  * 分享按钮组（Share on X / Share on Reddit / 复制链接）与积分状态。
- * 已登录时分享链接带上自己的邀请码，第一次点任一按钮后领分享积分；访客照常分享，提示登录后分享可得积分。
+ * 有资格（绑定 Google）的账号分享链接带上自己的邀请码，第一次点任一按钮后领分享积分；没有资格的账号只有 X / Reddit 分享、不带邀请码；访客照常分享，提示登录后分享可得积分。
  * 状态读回之前按钮不可点：已登录用户不会分享出不带邀请码的链接、也不会漏领分享积分。
  * link 返回不带邀请码的地址（可带预设参数），点击时才取，拿到的是当前设置。
  */
@@ -74,7 +84,8 @@ export function ShareEarn({
   const status = typeof state === 'object' ? state : null
 
   async function claim(copied: boolean) {
-    if (!status || status.shareClaimed) return
+    // 没有 Google 身份领不到，不发请求；状态区已说明怎样才能领
+    if (!status || status.shareClaimed || !status.eligible) return
     try {
       const { claimShareCredits } = await import('./referral.functions.ts')
       const result = await claimShareCredits()
@@ -95,8 +106,9 @@ export function ShareEarn({
     }
   }
 
+  /** 没有资格的账号不带邀请码：这种邀请码双方都领不到奖励（packages/billing/src/referral.ts），不做这个承诺 */
   function url() {
-    return withRef(link(), status?.code)
+    return withRef(link(), status?.eligible ? status.code : undefined)
   }
 
   function reset() {
@@ -141,6 +153,8 @@ export function ShareEarn({
 
   // 读取中或读取失败（登录状态与邀请码都不明）：三个按钮都不可点，免得已登录用户分享出不带邀请码的链接
   const loading = state === 'loading' || state === 'error'
+  // 没有资格的账号不显示邀请链接与「复制邀请链接」，只保留 X / Reddit 分享和状态区的资格说明
+  const ineligible = status !== null && !status.eligible
   const copyButton = (
     <Button
       type="button"
@@ -155,7 +169,7 @@ export function ShareEarn({
   )
   return (
     <div className={cn('grid gap-2', className)}>
-      {showInviteLink && status && (
+      {showInviteLink && status?.eligible && (
         <div className="grid gap-2">
           <div className="grid gap-1">
             <span className="font-semibold">Your invite link</span>
@@ -186,7 +200,7 @@ export function ShareEarn({
         >
           Share on Reddit
         </Button>
-        {!(showInviteLink && status) && copyButton}
+        {!ineligible && !(showInviteLink && status) && copyButton}
       </div>
       <ShareEarnStatus
         state={state}
@@ -206,7 +220,11 @@ export function ShareEarn({
   )
 }
 
-/** 积分状态：访客提示登录后分享；已登录分两行显示分享奖励与邀请人数 */
+/**
+ * 积分状态：访客提示登录后分享；没有 Google 身份的账号说明领不到：Gmail 邮箱引导用同一邮箱的 Google 登录
+ * （只有 Gmail 或 Workspace 托管域会按同邮箱并入当前账号，packages/auth/src/oauth-email.ts），
+ * 其他邮箱只说明需要 Google 账号、不给登录入口；有资格时分两行显示分享奖励与邀请人数
+ */
 function ShareEarnStatus({
   state,
   pending,
@@ -248,6 +266,28 @@ function ShareEarnStatus({
         , then share once for +{SHARE_EARN.share} credits.
       </p>
     )
+  if (!state.eligible && !state.gmail)
+    return (
+      <p className="min-h-10 text-caption text-muted-foreground">
+        This account can’t earn share or invite credits because it uses email-code sign-in instead
+        of Google.
+      </p>
+    )
+  if (!state.eligible)
+    return (
+      <p className="min-h-10 text-caption text-muted-foreground">
+        <button
+          type="button"
+          disabled={pending}
+          aria-busy={pending}
+          onClick={onSignIn}
+          className="font-semibold text-foreground underline underline-offset-2 disabled:opacity-60"
+        >
+          Sign in with Google
+        </button>{' '}
+        using this account’s Gmail address to unlock share and invite credits.
+      </p>
+    )
   const invited = Math.min(state.invited, SHARE_EARN.maxInvites)
   return (
     <div className="grid min-h-10 text-caption text-muted-foreground">
@@ -272,9 +312,9 @@ export function ShareEarnSection({ text }: { text: string }) {
       <div className="grid gap-1">
         <h2 className="font-semibold">Share &amp; Earn</h2>
         <p className="text-muted-foreground">
-          Share once for +{SHARE_EARN.share} credits. When a friend signs up with your link, you get
-          +{SHARE_EARN.inviter} credits and they get +{SHARE_EARN.invitee} bonus credits (up to{' '}
-          {SHARE_EARN.maxInvites} friends).
+          Share once for +{SHARE_EARN.share} credits. When a friend signs up with Google using your
+          link, you get +{SHARE_EARN.inviter} and they get +{SHARE_EARN.invitee} (up to{' '}
+          {SHARE_EARN.maxInvites} friends). Requires Google sign-in.
         </p>
       </div>
       <ShareEarn

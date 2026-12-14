@@ -75,9 +75,11 @@ export interface ReferralStatus {
   code: string
   shareClaimed: boolean
   invited: number
+  /** 账号绑定了 Google 身份才能领分享与邀请奖励（防刷）；只用邮箱验证码登录的账号为 false */
+  eligible: boolean
 }
 
-/** 分享与邀请状态：邀请码、是否已领分享奖励、已计入的邀请人数（按 Google 身份累计，删号重建不清零）。 */
+/** 分享与邀请状态：邀请码、是否已领分享奖励、已计入的邀请人数（按 Google 身份累计，删号重建不清零）、能否领奖。 */
 export async function getReferralStatus(db: Database, userId: string): Promise<ReferralStatus> {
   const code = await ensureReferralCode(db, userId)
   const [account] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId))
@@ -99,7 +101,12 @@ export async function getReferralStatus(db: Database, userId: string): Promise<R
     .where(
       identity ? eq(referral.inviterIdentityHash, identity) : eq(referral.inviterUserId, userId),
     )
-  return { code, shareClaimed: Boolean(claimed), invited: invited?.n ?? 0 }
+  return {
+    code,
+    shareClaimed: Boolean(claimed),
+    invited: invited?.n ?? 0,
+    eligible: Boolean(identity),
+  }
 }
 
 export type ShareBonusResult =
@@ -182,6 +189,7 @@ export type SignupReferralResult =
  * - 被邀请人按身份、邮箱与用户各自唯一，只归因一次；
  * - 邀请人名额按其 Google 身份计数并串行，删号重建后不重置，满额时双方都不发；
  * 归因或发分出错只回滚保存点（归因与两笔积分一起撤销），身份登记照样提交。
+ * 被邀请人邮箱按 Google 归属规则暂未验证时不发，把归因记在这条身份登记上，验邮后由 settlePendingReferral 结算。
  */
 export async function recordSignup(input: {
   db: Database
@@ -215,81 +223,160 @@ export async function recordSignup(input: {
     if (inviterId === userId) return { status: 'self' }
     const invitee = await usableAccount(tx, userId)
     if (!invitee) return { status: 'failed' }
-    if (!invitee.account.emailVerified) return { status: 'unverified' }
-    const inviter = await usableAccount(tx, inviterId)
-    const inviterIdentity = inviter ? await identityOf(tx, inviterId) : null
-    if (!inviter || !inviterIdentity) return { status: 'invalid_code' }
-    if (inviter.personal.id === invitee.personal.id || inviterIdentity === identity)
-      return { status: 'self' }
-    const digest = await emailDigest(invitee.account.email)
-    if (digest === (await emailDigest(inviter.account.email))) return { status: 'self' }
-    if (await bonusEmailBlacklisted(tx, invitee.account.email)) return { status: 'blacklisted' }
-    // 同一邀请人（按 Google 身份）的归因排队：计数与写入之间不会插进别的归因
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`referral-inviter:${inviterIdentity}`}, 0))`,
-    )
-    const [already] = await tx
-      .select({ id: referral.id })
-      .from(referral)
+    if (!invitee.account.emailVerified) {
+      // 邮箱按 Google 归属规则暂未验证：记下这次归因，本站验邮成功后由 settlePendingReferral 结算
+      await tx
+        .update(signupIdentity)
+        .set({ pendingInviteeUserId: userId, pendingInviterUserId: inviterId })
+        .where(eq(signupIdentity.identityHash, identity))
+      return { status: 'unverified' }
+    }
+    return settleReferral(tx, { db, userId, inviterId, identity, invitee, rules })
+  })
+}
+
+/**
+ * 待验邮的邀请归因结算：本站验邮成功的回调里调用（apps/web/src/server/auth.ts 的 onEmailVerified）。
+ * 只认注册时记下的那条（首次 Google 身份、受邀者、邀请人），校验与发分和注册时同一套：
+ * 名额按邀请人 Google 身份计数、被邀请人按用户/身份/邮箱只归因一次、积分来源唯一，重放不会重复发。
+ * 结算出结果（发了或确定不发）就清空记录；只有发分出错（failed）才留着，下次验邮回调可再试。
+ */
+export async function settlePendingReferral(input: {
+  db: Database
+  userId: string
+  rules: ReferralRules
+}): Promise<SignupReferralResult | { status: 'none' }> {
+  const { db, userId, rules } = input
+  const [pending] = await db
+    .select({ inviterId: signupIdentity.pendingInviterUserId })
+    .from(signupIdentity)
+    .where(eq(signupIdentity.pendingInviteeUserId, userId))
+    .limit(1)
+  const inviterId = pending?.inviterId
+  if (!inviterId) return { status: 'none' }
+  return db.transaction(async (tx): Promise<SignupReferralResult | { status: 'none' }> => {
+    for (const id of [userId, inviterId].sort()) await lockOwner(tx, id)
+    // 锁住后再读一次：并发或重放的回调只有一个能拿到这条记录
+    const [row] = await tx
+      .select({ identity: signupIdentity.identityHash })
+      .from(signupIdentity)
       .where(
-        or(
-          eq(referral.referredUserId, userId),
-          eq(referral.referredIdentityHash, identity),
-          eq(referral.referredEmailHash, digest),
+        and(
+          eq(signupIdentity.pendingInviteeUserId, userId),
+          eq(signupIdentity.pendingInviterUserId, inviterId),
         ),
       )
+      .for('update')
       .limit(1)
-    if (already) return { status: 'already_referred' }
-    const [counted] = await tx
-      .select({ n: count() })
-      .from(referral)
-      .where(eq(referral.inviterIdentityHash, inviterIdentity))
-    if ((counted?.n ?? 0) >= rules.maxInvites) return { status: 'inviter_full' }
-    try {
-      return await tx.transaction(async (sp): Promise<SignupReferralResult> => {
-        // 被邀请人的用户、身份、邮箱三个唯一键兜底：跨邀请人并发同一邮箱时，后到的在这里冲突
-        const [created] = await sp
-          .insert(referral)
-          .values({
-            inviterUserId: inviterId,
-            referredUserId: userId,
-            referredEmailHash: digest,
-            inviterIdentityHash: inviterIdentity,
-            referredIdentityHash: identity,
-          })
-          .onConflictDoNothing()
-          .returning({ id: referral.id })
-        if (!created) return { status: 'already_referred' }
-        // 两个空间的积分锁按 ID 顺序先取，grant 内再取同一把锁是重入
-        for (const id of [inviter.personal.id, invitee.personal.id].sort())
-          await lockWorkspaceCredits(sp, id)
-        await grant(
-          db,
-          {
-            workspaceId: inviter.personal.id,
-            source: 'referral',
-            sourceRef: `inviter:${created.id}`,
-            amount: rules.inviterCredits,
-          },
-          sp,
-        )
-        await grant(
-          db,
-          {
-            workspaceId: invitee.personal.id,
-            source: 'referral',
-            sourceRef: `invitee:${identity}`,
-            amount: rules.inviteeCredits,
-          },
-          sp,
-        )
-        return { status: 'granted', credits: rules.inviteeCredits }
-      })
-    } catch (error) {
-      log.warn('referral.grant_failed', { error })
-      return { status: 'failed' }
-    }
+    if (!row) return { status: 'none' }
+    const invitee = await usableAccount(tx, userId)
+    // 受邀者仍须绑定着注册时的那个 Google 身份，且邮箱已验证
+    const identity = invitee ? await identityOf(tx, userId) : null
+    const result: SignupReferralResult = !invitee
+      ? { status: 'failed' }
+      : identity !== row.identity
+        ? { status: 'no_identity' }
+        : !invitee.account.emailVerified
+          ? { status: 'unverified' }
+          : await settleReferral(tx, { db, userId, inviterId, identity, invitee, rules })
+    if (result.status === 'unverified' || (result.status === 'failed' && invitee)) return result
+    await tx
+      .update(signupIdentity)
+      .set({ pendingInviteeUserId: null, pendingInviterUserId: null })
+      .where(eq(signupIdentity.identityHash, row.identity))
+    return result
   })
+}
+
+/**
+ * 归因并给双方发分（调用方已按用户 ID 顺序锁住双方、确认受邀者邮箱已验证）：
+ * 注册时邮箱已验证的走 recordSignup，待验邮的走 settlePendingReferral。
+ */
+async function settleReferral(
+  tx: Tx,
+  input: {
+    db: Database
+    userId: string
+    inviterId: string
+    identity: string
+    invitee: NonNullable<Awaited<ReturnType<typeof usableAccount>>>
+    rules: ReferralRules
+  },
+): Promise<SignupReferralResult> {
+  const { db, userId, inviterId, identity, invitee, rules } = input
+  const inviter = await usableAccount(tx, inviterId)
+  const inviterIdentity = inviter ? await identityOf(tx, inviterId) : null
+  if (!inviter || !inviterIdentity) return { status: 'invalid_code' }
+  if (inviter.personal.id === invitee.personal.id || inviterIdentity === identity)
+    return { status: 'self' }
+  const digest = await emailDigest(invitee.account.email)
+  if (digest === (await emailDigest(inviter.account.email))) return { status: 'self' }
+  if (await bonusEmailBlacklisted(tx, invitee.account.email)) return { status: 'blacklisted' }
+  // 同一邀请人（按 Google 身份）的归因排队：计数与写入之间不会插进别的归因
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`referral-inviter:${inviterIdentity}`}, 0))`,
+  )
+  const [already] = await tx
+    .select({ id: referral.id })
+    .from(referral)
+    .where(
+      or(
+        eq(referral.referredUserId, userId),
+        eq(referral.referredIdentityHash, identity),
+        eq(referral.referredEmailHash, digest),
+      ),
+    )
+    .limit(1)
+  if (already) return { status: 'already_referred' }
+  const [counted] = await tx
+    .select({ n: count() })
+    .from(referral)
+    .where(eq(referral.inviterIdentityHash, inviterIdentity))
+  if ((counted?.n ?? 0) >= rules.maxInvites) return { status: 'inviter_full' }
+  try {
+    return await tx.transaction(async (sp): Promise<SignupReferralResult> => {
+      // 被邀请人的用户、身份、邮箱三个唯一键兜底：跨邀请人并发同一邮箱时，后到的在这里冲突
+      const [created] = await sp
+        .insert(referral)
+        .values({
+          inviterUserId: inviterId,
+          referredUserId: userId,
+          referredEmailHash: digest,
+          inviterIdentityHash: inviterIdentity,
+          referredIdentityHash: identity,
+        })
+        .onConflictDoNothing()
+        .returning({ id: referral.id })
+      if (!created) return { status: 'already_referred' }
+      // 两个空间的积分锁按 ID 顺序先取，grant 内再取同一把锁是重入
+      for (const id of [inviter.personal.id, invitee.personal.id].sort())
+        await lockWorkspaceCredits(sp, id)
+      await grant(
+        db,
+        {
+          workspaceId: inviter.personal.id,
+          source: 'referral',
+          sourceRef: `inviter:${created.id}`,
+          amount: rules.inviterCredits,
+        },
+        sp,
+      )
+      await grant(
+        db,
+        {
+          workspaceId: invitee.personal.id,
+          source: 'referral',
+          sourceRef: `invitee:${identity}`,
+          amount: rules.inviteeCredits,
+        },
+        sp,
+      )
+      return { status: 'granted', credits: rules.inviteeCredits }
+    })
+  } catch (error) {
+    log.warn('referral.grant_failed', { error })
+    return { status: 'failed' }
+  }
 }
 
 /** 被邀请人刚到账的邀请奖励（注册回跳后给页面提示用）：十分钟内归因的才算；没有时为 null。 */

@@ -8,7 +8,7 @@
  */
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isMain } from '../lib/is-main.mjs'
 import { parseJsonc } from '../production/check-wrangler-envs.mjs'
 import {
@@ -125,6 +125,24 @@ function idList(environment, resources) {
 }
 
 /**
+ * 待发布版本开着人机验证（template.config.ts 的 auth.turnstile）时，web 目标环境必须有非空的
+ * TURNSTILE_SITE_KEY：带空值上线时 web 运行时校验失败，登录等动态请求会返回 500。关着时可以不填。
+ * 返回问题描述，没有问题时返回 null。
+ */
+export function turnstileSiteKeyProblem(templateConfig, configs, environment) {
+  if (templateConfig?.auth?.turnstile === false) return null
+  const vars = configs.web?.env?.[environment]?.vars ?? {}
+  const key = vars.TURNSTILE_SITE_KEY
+  if (typeof key === 'string' && key.trim() !== '') return null
+  return `template.config.ts 开着 auth.turnstile，但 apps/web/wrangler.jsonc 的 env.${environment}.vars.TURNSTILE_SITE_KEY ${key === undefined ? '缺少' : '为空'}；填入该环境的 Turnstile 站点 key，或关闭 auth.turnstile 后再发布`
+}
+
+/** 读取待发布版本的模板配置（defineTemplateConfig 已补齐默认值，turnstile 默认开启）。 */
+async function readTemplateConfig(base) {
+  return (await import(pathToFileURL(join(base, 'template.config.ts')).href)).default
+}
+
+/**
  * 运行解析。依赖全部注入：`root` 为仓库根（参数 `--root` 优先），`env` 为进程环境，`fetch` 为 HTTP 实现，
  * `log` / `error` 为输出。返回退出码：0 成功并写出部署配置，1 解析失败或仍有缺项，2 用法错误。
  */
@@ -164,6 +182,18 @@ export async function run({
     collected = collectResources(configs, environment)
   } catch (cause) {
     error(`配置错误：${cause.message}`)
+    return 1
+  }
+  let templateConfig
+  try {
+    templateConfig = await readTemplateConfig(base)
+  } catch (cause) {
+    error(`无法读取 template.config.ts：${cause?.message ?? cause}`)
+    return 1
+  }
+  const turnstileProblem = turnstileSiteKeyProblem(templateConfig, configs, environment)
+  if (turnstileProblem) {
+    error(`配置错误：${turnstileProblem}`)
     return 1
   }
   const conflicts = rateLimitConflicts(configs)
