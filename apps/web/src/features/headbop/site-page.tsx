@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react'
 import { MarketingShell } from '../marketing/marketing-shell.tsx'
 import { faqData } from '../seo/structured-data.ts'
-import { type Faq, PAGES, type Section, SITE_URL, type SitePage, type Table } from './content.ts'
+import {
+  EXAMPLE_IMAGE_SIZE,
+  type Faq,
+  PAGES,
+  type Section,
+  SITE_URL,
+  type SitePage,
+  type Table,
+} from './content.ts'
 
 /** 站内页面的 JSON-LD：步骤页给 HowTo，有问答的给 FAQPage */
 export function howToData(page: SitePage) {
@@ -86,6 +94,26 @@ export function ContentSection({ section }: { section: Section }) {
           {text}
         </p>
       ))}
+      {section.images && (
+        <div className="grid grid-cols-2 gap-4">
+          {section.images.map((image) => (
+            <figure key={image.src} className="grid gap-2">
+              <img
+                src={image.src}
+                alt={image.alt}
+                width={EXAMPLE_IMAGE_SIZE}
+                height={EXAMPLE_IMAGE_SIZE}
+                loading="lazy"
+                decoding="async"
+                className="h-auto w-full rounded-xl border"
+              />
+              <figcaption className="text-caption text-muted-foreground">
+                {image.caption}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
       {section.steps && (
         <ol className="grid gap-3 sm:grid-cols-2">
           {section.steps.map((step, index) => (
