@@ -97,7 +97,8 @@ export interface CharacterDef<Id extends string = string> {
   category: CategoryId
   /** 缩略图与界面强调用的主色 */
   color: string
-  drawHead: (ctx: Pen, pose: Pose) => void
+  /** view 为 'face' 时画选角色按钮的小头像，可省掉太小看不清的装饰 */
+  drawHead: (ctx: Pen, pose: Pose, view?: 'face') => void
   drawBody: (ctx: Pen, pose: Pose) => void
   /** 头像缩略图的视框（头部局部坐标，正方形）；默认见 FACE_BOX */
   faceBox?: readonly [number, number, number]
@@ -151,7 +152,10 @@ export function roundRect(ctx: Pen, x: number, y: number, w: number, h: number, 
 
 export function poly(ctx: Pen, pts: readonly (readonly [number, number])[]) {
   ctx.beginPath()
-  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
+  pts.forEach(([x, y], i) => {
+    if (i === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  })
   ctx.closePath()
 }
 

@@ -2,7 +2,7 @@
 // 每个品类一个文件；这里汇总注册、按品类分组，并负责整体姿态变换与"你的照片"头像。
 
 import { bunny, capybara, cat, duck, frog, panda, shiba, sloth } from './animals.ts'
-import { astronaut, crtTv, djSkull, robot } from './cyber.ts'
+import { astronaut, crtTv, raveSkull, robot } from './cyber.ts'
 import { ghost, rageDoodle, shadesDoodle, stickman } from './doodle.ts'
 import { boba, burger, cactus, coffee, toast } from './food.ts'
 import {
@@ -17,18 +17,18 @@ import {
   roundRect,
 } from './pen.ts'
 import { alien, handheld, pixelCat, pixelKnight } from './pixel.ts'
-import { flame, neonCloud, popFace, smileyBall } from './pop.ts'
+import { flame, neonCloud, popFace, springSmile } from './pop.ts'
 
 export type { CategoryId, CharacterDef, Pen, Pose } from './pen.ts'
 export { FEET_Y, HEAD_OFFSET, INK, REST_POSE } from './pen.ts'
 
-export const CATEGORIES: readonly { id: CategoryId; name: string }[] = [
-  { id: 'animals', name: 'Animals' },
-  { id: 'pixel', name: 'Pixel & Retro' },
-  { id: 'doodle', name: 'Doodle' },
-  { id: 'cyber', name: 'Cyber & Street' },
-  { id: 'food', name: 'Food & Things' },
-  { id: 'pop', name: 'Pop Shapes' },
+export const CATEGORIES: readonly { id: CategoryId; name: string; short: string }[] = [
+  { id: 'animals', name: 'Animals', short: 'Animals' },
+  { id: 'pixel', name: 'Pixel & Retro', short: 'Pixel' },
+  { id: 'doodle', name: 'Doodle', short: 'Doodle' },
+  { id: 'cyber', name: 'Cyber & Street', short: 'Cyber' },
+  { id: 'food', name: 'Food & Things', short: 'Food' },
+  { id: 'pop', name: 'Pop Shapes', short: 'Pop' },
 ]
 
 // 顺序即界面顺序：按品类排，品类内先放常用的
@@ -52,14 +52,14 @@ export const CHARACTERS = [
   crtTv,
   robot,
   astronaut,
-  djSkull,
+  raveSkull,
   burger,
   toast,
   boba,
   coffee,
   cactus,
   popFace,
-  smileyBall,
+  springSmile,
   neonCloud,
   flame,
 ] as const
@@ -67,6 +67,18 @@ export const CHARACTERS = [
 export type CharacterId = (typeof CHARACTERS)[number]['id']
 
 export const CHARACTER_IDS: readonly CharacterId[] = CHARACTERS.map((c) => c.id)
+
+/** 改过名的角色 id：旧分享链接里的 c 参数照常打开对应角色 */
+const RENAMED: Readonly<Record<string, CharacterId>> = {
+  'smiley-ball': 'spring-smile',
+  'dj-skull': 'rave-skull',
+}
+
+export function resolveCharacterId(id: string | null): CharacterId | null {
+  if (id === null) return null
+  if ((CHARACTER_IDS as readonly string[]).includes(id)) return id as CharacterId
+  return RENAMED[id] ?? null
+}
 
 export function getCharacter(id: string): CharacterDef<CharacterId> {
   return CHARACTERS.find((c) => c.id === id) ?? shiba

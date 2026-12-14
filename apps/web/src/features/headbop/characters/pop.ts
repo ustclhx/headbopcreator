@@ -146,9 +146,9 @@ export const popFace: CharacterDef<'pop-face'> = {
 // —— 弹性笑脸球 ——
 const BALL = '#ffd23f'
 
-export const smileyBall: CharacterDef<'smiley-ball'> = {
-  id: 'smiley-ball',
-  name: 'Bouncy Smiley',
+export const springSmile: CharacterDef<'spring-smile'> = {
+  id: 'spring-smile',
+  name: 'Spring Smile',
   category: 'pop',
   color: BALL,
   drawHead(ctx, pose) {

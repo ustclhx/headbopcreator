@@ -73,7 +73,7 @@ const CRT_GLOW = '#5ef0ff'
 
 export const crtTv: CharacterDef<'crt-tv'> = {
   id: 'crt-tv',
-  name: 'CRT Head',
+  name: 'Retro TV',
   category: 'cyber',
   color: '#3ad0ff',
   faceBox: [-130, -160, 260],
@@ -396,16 +396,16 @@ export const astronaut: CharacterDef<'astronaut'> = {
   },
 }
 
-// —— 戴耳机的 DJ 骷髅 ——
+// —— 戴耳机的锐舞骷髅 ——
 const BONE = '#f5f0e6'
 const PHONES = '#8a5cff'
 
-export const djSkull: CharacterDef<'dj-skull'> = {
-  id: 'dj-skull',
-  name: 'DJ Skull',
+export const raveSkull: CharacterDef<'rave-skull'> = {
+  id: 'rave-skull',
+  name: 'Rave Skull',
   category: 'cyber',
   color: PHONES,
-  drawHead(ctx, pose) {
+  drawHead(ctx, pose, view) {
     // 头梁
     ctx.beginPath()
     ctx.arc(0, -4, 100, Math.PI * 1.08, Math.PI * 1.92)
@@ -468,7 +468,8 @@ export const djSkull: CharacterDef<'dj-skull'> = {
       ctx.lineTo(s * 96, 22)
       neonStroke(ctx, CYAN, 3)
     }
-    // 音符从耳机里冒出来，2 拍一循环
+    // 音符从耳机里冒出来，2 拍一循环；小头像里只剩一个点，不画
+    if (view === 'face') return
     const q = frac(pose.beat / 2)
     ctx.save()
     ctx.globalAlpha = 1 - q

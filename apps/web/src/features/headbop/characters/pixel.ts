@@ -222,7 +222,7 @@ const SCREEN_INK = '#2f4a1c'
 
 export const handheld: CharacterDef<'handheld'> = {
   id: 'handheld',
-  name: 'Handheld Face',
+  name: 'Retro Handheld',
   category: 'pixel',
   color: SHELL,
   faceBox: [-125, -150, 250],

@@ -5,6 +5,7 @@ import {
   CHARACTERS,
   charactersIn,
   drawBuiltIn,
+  resolveCharacterId,
 } from '../../src/features/headbop/characters/index.ts'
 import { REST_POSE } from '../../src/features/headbop/characters/pen.ts'
 import { recordSvg } from '../../src/features/headbop/characters/svg-pen.ts'
@@ -29,6 +30,10 @@ describe('内置角色', () => {
       expect(CHARACTER_IDS).toContain(id)
     }
     expect(new Set(CHARACTER_IDS).size).toBe(CHARACTER_IDS.length)
+    // 改过名的 id 映射到新角色
+    expect(resolveCharacterId('dj-skull')).toBe('rave-skull')
+    expect(resolveCharacterId('smiley-ball')).toBe('spring-smile')
+    expect(resolveCharacterId('nope')).toBeNull()
   })
 
   it('6 个品类各至少 4 个角色，至少 24 个', () => {

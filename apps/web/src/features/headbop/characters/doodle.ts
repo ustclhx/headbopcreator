@@ -219,7 +219,7 @@ export const rageDoodle: CharacterDef<'rage-doodle'> = {
 
 export const shadesDoodle: CharacterDef<'shades-doodle'> = {
   id: 'shades-doodle',
-  name: 'Cool Doodle',
+  name: 'Chill Doodle',
   category: 'doodle',
   color: '#7bdff2',
   drawHead(ctx, pose) {

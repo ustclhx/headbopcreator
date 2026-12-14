@@ -14,11 +14,11 @@ import { ACCENT_DOT, SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colo
 import {
   CATEGORIES,
   type CategoryId,
-  CHARACTER_IDS,
   type CharacterId,
   charactersIn,
   getCharacter,
   type PhotoHead,
+  resolveCharacterId,
 } from './characters/index.ts'
 import {
   BACKGROUNDS,
@@ -83,7 +83,7 @@ function parseSettings(searchStr: string): Settings {
   }
   const bc = q.get('bc')
   return {
-    c: pick('c', CHARACTER_IDS, DEFAULTS.c),
+    c: resolveCharacterId(q.get('c')) ?? DEFAULTS.c,
     s: pick(
       's',
       STYLES.map((x) => x.id),
@@ -785,17 +785,19 @@ export default function HeadbopStudio() {
           </Tabs>
           {mode === 'character' ? (
             <>
-              <Tabs
-                aria-label="Character style"
-                idPrefix="hb-category"
-                selectedIndex={CATEGORIES.findIndex((c) => c.id === category)}
-                onSelect={(i) => setPickedCategory(CATEGORIES[i]!.id)}
-              >
-                {CATEGORIES.map((c, i) => (
-                  <TabsItem key={c.id} index={i} label={c.name} />
+              <fieldset aria-label="Character style" className="grid grid-cols-3 gap-2">
+                {CATEGORIES.map((c) => (
+                  <Chip
+                    key={c.id}
+                    active={c.id === category}
+                    onClick={() => setPickedCategory(c.id)}
+                    label={c.name}
+                  >
+                    {c.short}
+                  </Chip>
                 ))}
-              </Tabs>
-              <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:px-0">
+              </fieldset>
+              <div className="-mx-3 flex gap-2 overflow-x-auto px-3 py-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0">
                 {charactersIn(category).map((ch) => (
                   <button
                     key={ch.id}
@@ -805,8 +807,7 @@ export default function HeadbopStudio() {
                     title={ch.name}
                     onClick={() => set('c', ch.id)}
                     className={cn(
-                      'grid aspect-square size-16 shrink-0 place-items-center rounded-xl border-2 border-transparent bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring) sm:size-auto',
-                      settings.c === ch.id && 'scale-105',
+                      'grid aspect-square size-16 shrink-0 place-items-center rounded-xl bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring) sm:size-auto',
                     )}
                     style={settings.c === ch.id ? SELECTED_TILE : undefined}
                   >

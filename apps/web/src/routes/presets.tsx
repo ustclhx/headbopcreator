@@ -1,4 +1,4 @@
-import { Tabs, TabsItem } from '@headbopcreator/ui'
+import { Button, Tabs, TabsItem } from '@headbopcreator/ui'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { CATEGORIES, type CategoryId } from '../features/headbop/characters/index.ts'
@@ -17,8 +17,8 @@ export const Route = createFileRoute('/presets')({
 })
 
 // 第一个标签是全部；预渲染输出全部卡片，爬虫与无脚本访客都能看到
-const FILTERS: readonly { id: CategoryId | 'all'; name: string }[] = [
-  { id: 'all', name: 'All' },
+const FILTERS: readonly { id: CategoryId | 'all'; name: string; short: string }[] = [
+  { id: 'all', name: 'All', short: 'All' },
   ...CATEGORIES,
 ]
 
@@ -29,11 +29,28 @@ function PresetsPage() {
   return (
     <SitePageView page={sitePage(PATH)}>
       <div className="grid gap-4">
+        {/* 手机：短名分两行排；桌面：全名标签 */}
+        <fieldset aria-label="Character style" className="grid grid-cols-4 gap-2 sm:hidden">
+          {FILTERS.map((f, i) => (
+            <Button
+              key={f.id}
+              type="button"
+              size="sm"
+              variant={i === filter ? 'primary' : 'secondary'}
+              aria-pressed={i === filter}
+              aria-label={f.name}
+              onClick={() => setFilter(i)}
+            >
+              {f.short}
+            </Button>
+          ))}
+        </fieldset>
         <Tabs
           aria-label="Character style"
           idPrefix="presets-category"
           selectedIndex={filter}
           onSelect={setFilter}
+          className="max-sm:hidden"
         >
           {FILTERS.map((f, i) => (
             <TabsItem key={f.id} index={i} label={f.name} />

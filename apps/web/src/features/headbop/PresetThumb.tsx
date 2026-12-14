@@ -25,7 +25,7 @@ function faceDrawing(id: CharacterId): SvgDrawing {
     d = recordSvg((pen) => {
       pen.lineJoin = 'round'
       pen.lineCap = 'round'
-      def.drawHead(pen, REST_POSE)
+      def.drawHead(pen, REST_POSE, 'face')
     })
     faces.set(id, d)
   }
@@ -73,7 +73,8 @@ function renderNodes(nodes: readonly SvgNode[], uid: string): ReactNode[] {
             opacity={node.opacity === 1 ? undefined : node.opacity}
           />
         )
-      case 'clip':
+      default:
+        // clip：剪裁分组
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: 录制结果是固定顺序的静态图形
           <g key={i} clipPath={`url(#${uid}-c${node.clip})`}>
