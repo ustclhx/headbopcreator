@@ -5,7 +5,7 @@ import * as schema from '@headbopcreator/db/schema'
 import type { KeyValueStore, RateLimiter } from '@headbopcreator/platform'
 import { newId } from '@headbopcreator/shared'
 import { log } from '@headbopcreator/shared/log'
-import { betterAuth } from 'better-auth'
+import { type BetterAuthOptions, betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, getOAuthState } from 'better-auth/api'
 import {
@@ -27,6 +27,7 @@ import type { SendAuthEmail } from './email.ts'
 import { emailVerificationOptions } from './email-verification.ts'
 import { type AuthEnv, parseAuthEnv } from './env.ts'
 import { freshSessionGuard } from './fresh-session.ts'
+import { googleEmailOwnershipProven } from './oauth-email.ts'
 import { EMAIL_OTP_EXPIRES_IN_SECONDS } from './otp-expiry.ts'
 import { passwordHasher } from './password.ts'
 import { personalWorkspaceHooks } from './personal-workspace.ts'
@@ -447,21 +448,22 @@ function resolveAuthBaseURL(config: TemplateConfig, appUrl: string) {
 export type Auth = ReturnType<typeof createAuth>
 
 function socialProviders(config: TemplateConfig, vars: ReturnType<typeof parseAuthEnv>) {
-  const providers: {
-    google?: { clientId: string; clientSecret: string }
-    github?: { clientId: string; clientSecret: string }
-  } = {}
+  const providers: NonNullable<BetterAuthOptions['socialProviders']> = {}
   for (const provider of config.auth.oauth) {
     if (provider === 'google' && vars.GOOGLE_CLIENT_ID && vars.GOOGLE_CLIENT_SECRET) {
       providers.google = {
         clientId: vars.GOOGLE_CLIENT_ID,
         clientSecret: vars.GOOGLE_CLIENT_SECRET,
+        // 只有 Gmail 或带匹配 hd 的地址才算已验证，否则不按同邮箱并入已有账号（oauth-email.ts）
+        mapProfileToUser: (profile) => ({ emailVerified: googleEmailOwnershipProven(profile) }),
       }
     }
     if (provider === 'github' && vars.GITHUB_CLIENT_ID && vars.GITHUB_CLIENT_SECRET) {
       providers.github = {
         clientId: vars.GITHUB_CLIENT_ID,
         clientSecret: vars.GITHUB_CLIENT_SECRET,
+        // GitHub 的「已验证」是一次性的，证明不了邮箱现在仍归这个 GitHub 账号（oauth-email.ts）
+        mapProfileToUser: () => ({ emailVerified: false }),
       }
     }
   }
