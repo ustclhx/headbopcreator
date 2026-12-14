@@ -476,12 +476,16 @@ export default function HeadbopStudio() {
         if (result) {
           download(result.blob, `${baseName}.${container}`)
           const silent =
-            audio && !result.withAudio ? ' · no sound (this browser can’t encode audio)' : ''
+            audio && !result.withAudio ? ' · no sound (this browser can’t export audio)' : ''
           setStatus(`${label} saved · ${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`)
           return
         }
       } catch {
-        setStatus(`Couldn’t export ${label}. Try downloading a GIF instead.`)
+        setStatus(
+          container === 'mp4'
+            ? 'Couldn’t export MP4. Try WebM or a GIF instead.'
+            : 'Couldn’t export WebM. Try downloading a GIF instead.',
+        )
         return
       } finally {
         setBusy(null)
@@ -578,7 +582,7 @@ export default function HeadbopStudio() {
         return
       }
       download(blob, `${baseName}.webm`)
-      const silent = sound.choice === 'mute' ? '' : ' · no sound (this browser can’t encode audio)'
+      const silent = sound.choice === 'mute' ? '' : ' · no sound (this browser can’t export audio)'
       setStatus(`WebM saved · ${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`)
     } catch {
       setStatus('Couldn’t export WebM. Try downloading a GIF instead.')
@@ -614,7 +618,15 @@ export default function HeadbopStudio() {
     const url = `${window.location.origin}${window.location.pathname}?${toQuery(settings)}`
     try {
       await navigator.clipboard.writeText(url)
-      setStatus(mode === 'photo' ? 'Link copied (your photo isn’t included)' : 'Link copied')
+      // 照片与声音都不进链接，提示一下
+      const left = [mode === 'photo' && 'your photo', sound.choice !== 'mute' && 'sound'].filter(
+        Boolean,
+      )
+      setStatus(
+        left.length
+          ? `Link copied (${left.join(' and ')} ${left.length > 1 ? 'aren’t' : 'isn’t'} included)`
+          : 'Link copied',
+      )
     } catch {
       setStatus(`Copy this link: ${url}`)
     }
@@ -908,6 +920,7 @@ export default function HeadbopStudio() {
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <span className="text-body">Video length</span>
             {EXPORT_BEATS.map((n) => (
               <Chip key={n} active={exportBeats === n} onClick={() => setExportBeats(n)}>
                 {n} beats
@@ -941,7 +954,7 @@ export default function HeadbopStudio() {
           </div>
           {sound.choice !== 'mute' && (
             <p className="text-caption text-muted-foreground">
-              GIFs have no sound. Need sound? Export {canMp4 ? 'WebM or MP4' : 'WebM'}.
+              GIFs are silent. Download {canMp4 ? 'WebM or MP4' : 'WebM'} to keep the sound.
             </p>
           )}
           <Button type="button" variant="outline" onClick={copyLink}>

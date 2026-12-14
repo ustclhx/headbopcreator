@@ -134,8 +134,8 @@ export function useSound({
       if (detectedBpm) onTempo(detectedBpm)
       setMessage(
         detectedBpm
-          ? `Detected ~${detectedBpm} BPM. Tap tempo if it feels off.`
-          : 'Couldn’t detect the tempo. Tap along or set the BPM.',
+          ? `Detected ~${detectedBpm} BPM. Use Tap tempo if it feels off.`
+          : 'Couldn’t detect the tempo. Use Tap tempo or drag the Tempo slider.',
       )
     } catch {
       setMessage('Couldn’t read that audio file. Try MP3, WAV, M4A, or OGG.')
