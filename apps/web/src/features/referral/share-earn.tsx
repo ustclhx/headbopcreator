@@ -154,7 +154,7 @@ export function ShareEarn({
           <div className="grid gap-1">
             <span className="font-semibold">Your invite link</span>
             {/* 手机宽度折行显示完整链接，不截掉邀请码 */}
-            <code className="break-all rounded-lg border bg-muted px-3 py-2 text-body">
+            <code className="block w-full break-all rounded-lg border bg-muted px-3 py-2 text-body">
               {url()}
             </code>
           </div>
