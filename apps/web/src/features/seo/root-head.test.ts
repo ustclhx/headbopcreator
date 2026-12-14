@@ -18,6 +18,8 @@ describe('根布局页面 head', () => {
       '/app/personal/chat',
       '/account',
       '/admin',
+      '/login',
+      '/create',
       '/',
       '/blog/welcome',
       '/legal/terms',
@@ -25,7 +27,9 @@ describe('根布局页面 head', () => {
     ]) {
       const result = await head({ matches: [{ pathname }] } as Parameters<typeof head>[0])
       const robots = result?.meta?.find((meta) => meta && 'name' in meta && meta.name === 'robots')
-      const isPrivate = ['/app', '/account', '/admin'].some((prefix) => pathname.startsWith(prefix))
+      const isPrivate = ['/app', '/account', '/admin', '/login', '/create'].some((prefix) =>
+        pathname.startsWith(prefix),
+      )
       expect(robots?.content, pathname).toBe(isPrivate ? 'noindex, nofollow' : undefined)
     }
   })

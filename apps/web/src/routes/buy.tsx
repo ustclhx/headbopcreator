@@ -20,5 +20,4 @@ export const Route = createFileRoute('/buy')({
       throw redirect({ to: '/app/$slug/billing', params: { slug: target.slug } })
     throw redirect({ href: target.href })
   },
-  head: () => ({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] }),
 })

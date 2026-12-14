@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import { Route as GifRoute } from '../../routes/gif-export-tips.tsx'
+import { Route as PresetsRoute } from '../../routes/presets.tsx'
+import { Route as VectorRoute } from '../../routes/vector-headbop-guide.tsx'
+import { isNoindexPath } from '../seo/private-paths.ts'
+import { PRESETS } from './presets.ts'
+
+const appUrl = 'https://preview.example'
+const matches = [{ routeId: '__root__', loaderData: { appUrl } }]
+
+/** 经路由真实的 head 输出取 JSON-LD 与 <title>，路由里删掉注入就会失败 */
+function headOf(route: { options: { head?: unknown } }) {
+  const head = route.options.head as (ctx: { matches: unknown }) => {
+    meta: { title?: string }[]
+    scripts: { type: string; children: string }[]
+  }
+  const result = head({ matches })
+  return {
+    title: result.meta.find((meta) => meta.title)?.title,
+    data: result.scripts
+      .filter((script) => script.type === 'application/ld+json')
+      .map((script) => JSON.parse(script.children)),
+  }
+}
+
+describe('需要登录的路径', () => {
+  it('大小写与百分号编码变体也算私有路径，公开页与相近前缀不算', () => {
+    for (const path of [
+      '/create',
+      '/Create',
+      '/%63reate',
+      '/Login',
+      '/%6Cogin',
+      '/app/x',
+      '/ACCOUNT',
+    ])
+      expect(isNoindexPath(path), path).toBe(true)
+    for (const path of ['/', '/pricing', '/presets', '/createx', '/%E0%A4%A'])
+      expect(isNoindexPath(path), path).toBe(false)
+  })
+})
+
+describe('站内页结构化数据（经路由 head 输出）', () => {
+  it('/presets 是 CollectionPage + ItemList，条目与预设一一对应，地址用运行时站点地址', () => {
+    const { data } = headOf(PresetsRoute)
+    const collection = data.find((item) => item['@type'] === 'CollectionPage')
+    expect(collection.url).toBe(`${appUrl}/presets`)
+    expect(collection.mainEntity['@type']).toBe('ItemList')
+    expect(collection.mainEntity.itemListElement).toHaveLength(PRESETS.length)
+    expect(collection.mainEntity.itemListElement[0]).toMatchObject({
+      position: 1,
+      name: PRESETS[0]?.name,
+      url: `${appUrl}${PRESETS[0]?.href}`,
+    })
+    expect(data.some((item) => item['@type'] === 'BreadcrumbList')).toBe(true)
+  })
+
+  it.each([
+    ['/vector-headbop-guide', VectorRoute],
+    ['/gif-export-tips', GifRoute],
+  ])('%s 是 Article + BreadcrumbList，headline 与 <title> 一致', (path, route) => {
+    const { title, data } = headOf(route)
+    const article = data.find((item) => item['@type'] === 'Article')
+    expect(article.headline).toBe(title)
+    expect(article.headline).toMatch(/ \| Headbop Creator$/)
+    expect(article.datePublished).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(article.dateModified).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(article.author.name).toBe('Headbop Creator')
+    expect(article.publisher.name).toBe('Headbop Creator')
+    expect(article.mainEntityOfPage).toBe(`${appUrl}${path}`)
+    expect(article.image).toMatch(new RegExp(`^${appUrl}/examples/[a-z-]+\\.webp$`))
+    const crumbs = data.find((item) => item['@type'] === 'BreadcrumbList')
+    expect(crumbs.itemListElement[0]).toMatchObject({ position: 1, item: `${appUrl}/` })
+    expect(crumbs.itemListElement).toHaveLength(2)
+  })
+})

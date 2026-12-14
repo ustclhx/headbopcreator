@@ -114,3 +114,41 @@ test('component preview is not served when UI_PREVIEW is off (production parity)
     expect(response.status(), path).toBe(404)
   }
 })
+
+// 技术 SEO：断言真实 HTTP 响应（响应头与 SSR 输出的 HTML），HeadContent 或路由 head 接线被删时失败
+test('private pages are noindex and guide pages ship JSON-LD in the served HTML', async ({
+  request,
+}) => {
+  const created = await request.get('/create', { maxRedirects: 0 })
+  expect(created.status()).toBe(307)
+  expect(created.headers()['x-robots-tag']).toBe('noindex, nofollow')
+  for (const path of ['/login', '/Login', '/%6Cogin']) {
+    const response = await request.get(path)
+    expect(response.status(), path).toBe(200)
+    expect(response.headers()['x-robots-tag'], path).toBe('noindex, nofollow')
+    expect(await response.text(), path).toMatch(/<meta name="robots" content="noindex, nofollow"/)
+  }
+  const jsonLd = async (path: string) => {
+    const response = await request.get(path)
+    expect(response.status(), path).toBe(200)
+    expect(response.headers()['x-robots-tag'], path).toBeUndefined()
+    const html = await response.text()
+    return [
+      ...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g),
+    ].map((match) => JSON.parse(match[1] ?? ''))
+  }
+  const presets = await jsonLd('/presets')
+  const collection = presets.find((item) => item['@type'] === 'CollectionPage')
+  expect(collection.mainEntity['@type']).toBe('ItemList')
+  expect(collection.mainEntity.itemListElement.length).toBeGreaterThan(0)
+  for (const path of ['/vector-headbop-guide', '/gif-export-tips']) {
+    const data = await jsonLd(path)
+    const article = data.find((item) => item['@type'] === 'Article')
+    expect(article.headline, path).toMatch(/ \| Headbop Creator$/)
+    expect(article.image, path).toMatch(/\/examples\/[a-z-]+\.webp$/)
+    expect(
+      data.some((item) => item['@type'] === 'BreadcrumbList'),
+      path,
+    ).toBe(true)
+  }
+})

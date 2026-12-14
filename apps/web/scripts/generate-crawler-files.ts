@@ -122,9 +122,12 @@ export function llmsFullTxt(): string {
   return lines.join('\n')
 }
 
+// /pricing 是模板的定价路由，不在 content.ts 的页面清单里，单独补进站点地图
+const SITEMAP_EXTRA_PATHS = ['/pricing']
+
 export function sitemapXml(): string {
-  const urls = PAGES.map(
-    (page) => `  <url><loc>${url(page.path)}</loc><lastmod>${CONTENT_UPDATED}</lastmod></url>`,
+  const urls = [...PAGES.map((page) => page.path), ...SITEMAP_EXTRA_PATHS].map(
+    (path) => `  <url><loc>${url(path)}</loc><lastmod>${CONTENT_UPDATED}</lastmod></url>`,
   )
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
 }

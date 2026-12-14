@@ -22,7 +22,11 @@ export function websiteData(appUrl: string) {
     publisher: { '@id': absoluteUrl(appUrl, '/#organization') },
   }
 }
-export function articleData(page: SeoPage, appUrl: string) {
+export function articleData(
+  page: SeoPage,
+  appUrl: string,
+  type: 'BlogPosting' | 'Article' = 'BlogPosting',
+) {
   // 地址与 canonical 一致（同站点回退页指向原语言地址，原语言在另一站点时为本页地址）；inLanguage 标注内容的真实语言
   const url = absoluteUrl(
     appUrl,
@@ -33,11 +37,11 @@ export function articleData(page: SeoPage, appUrl: string) {
     : absoluteUrl(appUrl, ogImagePath(page))
   return {
     '@context': context,
-    '@type': 'BlogPosting',
+    '@type': type,
     headline: page.title,
     description: page.description,
     datePublished: page.date,
-    dateModified: page.date,
+    dateModified: page.lastmod ?? page.date,
     author: { '@type': 'Organization', name: templateConfig.app.name, url: appUrl },
     publisher: organizationData(appUrl),
     mainEntityOfPage: url,

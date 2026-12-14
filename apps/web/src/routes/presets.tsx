@@ -7,12 +7,20 @@ import { STYLES } from '../features/headbop/engine.ts'
 import { siteHead } from '../features/headbop/head.ts'
 import { PresetThumb } from '../features/headbop/PresetThumb.tsx'
 import { PRESETS } from '../features/headbop/presets.ts'
-import { SitePageView } from '../features/headbop/site-page.tsx'
+import {
+  collectionPageData,
+  pageBreadcrumbData,
+  SitePageView,
+} from '../features/headbop/site-page.tsx'
 
 const PATH = '/presets'
 
 export const Route = createFileRoute('/presets')({
-  head: ({ matches }) => siteHead(PATH, matches),
+  head: ({ matches }) =>
+    siteHead(PATH, matches, (page, context) => [
+      collectionPageData(page, PRESETS, context),
+      pageBreadcrumbData(page, context),
+    ]),
   component: PresetsPage,
 })
 
