@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { sitePage } from '../features/headbop/content.ts'
 import HeadbopStudio from '../features/headbop/HeadbopStudio.tsx'
-import { PRESETS } from '../features/headbop/presets.ts'
+import { HOME_PRESETS } from '../features/headbop/presets.ts'
 import {
   ContentSection,
   FaqList,
@@ -37,7 +37,7 @@ function HomePage() {
         <nav aria-label="Popular presets" className="grid gap-3">
           <h2 className="font-semibold text-title">Popular presets</h2>
           <ul className="flex gap-2 overflow-x-auto pb-2">
-            {PRESETS.slice(0, 8).map((preset) => (
+            {HOME_PRESETS.map((preset) => (
               <li key={preset.id} className="shrink-0">
                 <a
                   href={preset.href}

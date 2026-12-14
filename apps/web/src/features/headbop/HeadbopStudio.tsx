@@ -11,7 +11,15 @@ import {
   useState,
 } from 'react'
 import { ACCENT_DOT, SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
-import { CHARACTER_IDS, CHARACTERS, type CharacterId, type PhotoHead } from './characters.ts'
+import {
+  CATEGORIES,
+  type CategoryId,
+  CHARACTER_IDS,
+  type CharacterId,
+  charactersIn,
+  getCharacter,
+  type PhotoHead,
+} from './characters/index.ts'
 import {
   BACKGROUNDS,
   type BackgroundId,
@@ -245,6 +253,9 @@ export default function HeadbopStudio() {
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
   const [applied, setApplied] = useState(false)
   const [mode, setMode] = useState<'character' | 'photo'>('character')
+  // 品类标签：没手动切换时跟随当前角色所在品类
+  const [pickedCategory, setPickedCategory] = useState<CategoryId | null>(null)
+  const category = pickedCategory ?? getCharacter(settings.c).category
   const [photo, setPhoto] = useState<PhotoState | null>(null)
   const [videoSec, setVideoSec] = useState<(typeof VIDEO_SECONDS)[number]>(5)
   const [busy, setBusy] = useState<null | 'gif' | 'webm' | 'png'>(null)
@@ -271,6 +282,7 @@ export default function HeadbopStudio() {
     const first = lastSearch.current === null
     lastSearch.current = searchStr
     setSettings(parseSettings(searchStr))
+    setPickedCategory(null)
     if (!first) setMode('character')
     setApplied(true)
   }, [searchStr])
@@ -772,25 +784,37 @@ export default function HeadbopStudio() {
             <TabsItem index={1} label="Your photo" />
           </Tabs>
           {mode === 'character' ? (
-            <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:grid sm:grid-cols-5 sm:px-0">
-              {CHARACTERS.map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  aria-pressed={settings.c === ch.id}
-                  aria-label={ch.name}
-                  title={ch.name}
-                  onClick={() => set('c', ch.id)}
-                  className={cn(
-                    'grid aspect-square size-16 shrink-0 place-items-center rounded-xl border-2 border-transparent bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring) sm:size-auto',
-                    settings.c === ch.id && 'scale-105',
-                  )}
-                  style={settings.c === ch.id ? SELECTED_TILE : undefined}
-                >
-                  <CharacterFace id={ch.id} className="size-full" />
-                </button>
-              ))}
-            </div>
+            <>
+              <Tabs
+                aria-label="Character style"
+                idPrefix="hb-category"
+                selectedIndex={CATEGORIES.findIndex((c) => c.id === category)}
+                onSelect={(i) => setPickedCategory(CATEGORIES[i]!.id)}
+              >
+                {CATEGORIES.map((c, i) => (
+                  <TabsItem key={c.id} index={i} label={c.name} />
+                ))}
+              </Tabs>
+              <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:px-0">
+                {charactersIn(category).map((ch) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    aria-pressed={settings.c === ch.id}
+                    aria-label={ch.name}
+                    title={ch.name}
+                    onClick={() => set('c', ch.id)}
+                    className={cn(
+                      'grid aspect-square size-16 shrink-0 place-items-center rounded-xl border-2 border-transparent bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring) sm:size-auto',
+                      settings.c === ch.id && 'scale-105',
+                    )}
+                    style={settings.c === ch.id ? SELECTED_TILE : undefined}
+                  >
+                    <CharacterFace id={ch.id} className="size-full" />
+                  </button>
+                ))}
+              </div>
+            </>
           ) : (
             <div className="grid gap-3">
               <label className="grid cursor-pointer place-items-center rounded-xl border-2 border-dashed p-4 text-center text-body hover:bg-hover">

@@ -5,7 +5,7 @@ export const SITE_NAME = 'Headbop Creator'
 export const SITE_URL = 'https://headbopcreator.com'
 export const CONTACT_EMAIL = 'contact@headbopcreator.com'
 export const SITE_SUMMARY =
-  'Free in-browser tool for making headbop animations synced to any BPM. Use a built-in character or your own local photo, pick a motion and background, and export a looping GIF, WebM, or transparent PNG sticker. No sign-up, no server uploads, no AI.'
+  'Free in-browser tool for making headbop animations synced to any BPM. Pick one of 29 original characters in 6 styles (animals, pixel art, doodles, cyber, food and pop shapes) or use your own local photo, choose a motion and background, and export a looping GIF, WebM, or transparent PNG sticker. No sign-up, no server uploads, no AI.'
 /** 站点地图 lastmod：正文的最后更新日期 */
 export const CONTENT_UPDATED = '2026-12-14'
 
@@ -124,7 +124,7 @@ export const PAGES: readonly SitePage[] = [
         steps: [
           {
             name: 'Pick a character or photo',
-            text: 'Choose a built-in character, add your own photo, or start from a preset.',
+            text: 'Choose from 29 original characters in 6 styles, add your own photo, or start from a preset.',
           },
           {
             name: 'Set the beat',
@@ -149,7 +149,7 @@ export const PAGES: readonly SitePage[] = [
     label: 'Presets',
     group: 'tool',
     description:
-      'Ready-made headbop setups with tempo, style and background. Open one in the maker and tweak it.',
+      'Ready-made headbop setups for every character style, with tempo, motion and background. Open one in the maker and tweak it.',
     sections: [],
   },
   {

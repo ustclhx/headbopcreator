@@ -8,7 +8,7 @@ import {
   type PhotoHead,
   type Pose,
   REST_POSE,
-} from './characters.ts'
+} from './characters/index.ts'
 
 export type StyleId = 'classic' | 'snappy' | 'groove' | 'bounce' | 'squash' | 'double'
 export type BackgroundId = 'transparent' | 'solid' | 'radial' | 'grid' | 'gradient'
@@ -93,7 +93,7 @@ function blinkAt(p: number) {
 export function poseAt(style: StyleId, p: number, amp: number): Pose {
   const a = amp
   const b = frac(p)
-  const pose: Pose = { ...REST_POSE, blink: blinkAt(p) }
+  const pose: Pose = { ...REST_POSE, blink: blinkAt(p), beat: p }
   switch (style) {
     case 'classic': {
       // 一拍左一拍右，拍点处到达最大角度，拍间平滑过渡
