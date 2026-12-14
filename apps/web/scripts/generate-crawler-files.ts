@@ -17,6 +17,7 @@ import {
 } from '../src/features/headbop/content.ts'
 import { BACKGROUNDS, STYLES } from '../src/features/headbop/engine.ts'
 import { PRESETS } from '../src/features/headbop/presets.ts'
+import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
 
 const url = (path: string) => `${SITE_URL}${path}`
 
@@ -33,12 +34,18 @@ const AI_CRAWLERS = [
   'Bytespider',
 ]
 
+// 抓取器只认最匹配自己的那一组，AI 抓取器各自一组时也要带上禁止收录的路径
+const robotsGroup = (agent: string) => [
+  `User-agent: ${agent}`,
+  ...PRIVATE_PATHS.map((path) => `Disallow: ${path}`),
+  'Allow: /',
+  '',
+]
+
 export function robotsTxt(): string {
   return [
-    'User-agent: *',
-    'Allow: /',
-    '',
-    ...AI_CRAWLERS.flatMap((agent) => [`User-agent: ${agent}`, 'Allow: /', '']),
+    ...robotsGroup('*'),
+    ...AI_CRAWLERS.flatMap(robotsGroup),
     `# LLMs: ${url('/llms.txt')}`,
     `Sitemap: ${url('/sitemap.xml')}`,
     '',
