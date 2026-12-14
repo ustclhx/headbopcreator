@@ -50,7 +50,7 @@ function openShare(href: string) {
 
 /**
  * 分享按钮组（Share on X / Share on Reddit / 复制链接）与积分状态。
- * 已登录时分享链接带上自己的邀请码，第一次点任一按钮后领分享积分；访客照常分享，提示登录后分享可得积分。
+ * 有资格（绑定 Google）的账号分享链接带上自己的邀请码，第一次点任一按钮后领分享积分；没有资格的账号只有 X / Reddit 分享、不带邀请码；访客照常分享，提示登录后分享可得积分。
  * 状态读回之前按钮不可点：已登录用户不会分享出不带邀请码的链接、也不会漏领分享积分。
  * link 返回不带邀请码的地址（可带预设参数），点击时才取，拿到的是当前设置。
  */
@@ -106,8 +106,9 @@ export function ShareEarn({
     }
   }
 
+  /** 没有资格的账号不带邀请码：这种邀请码双方都领不到奖励（packages/billing/src/referral.ts），不做这个承诺 */
   function url() {
-    return withRef(link(), status?.code)
+    return withRef(link(), status?.eligible ? status.code : undefined)
   }
 
   function reset() {
@@ -152,6 +153,8 @@ export function ShareEarn({
 
   // 读取中或读取失败（登录状态与邀请码都不明）：三个按钮都不可点，免得已登录用户分享出不带邀请码的链接
   const loading = state === 'loading' || state === 'error'
+  // 没有资格的账号不显示邀请链接与「复制邀请链接」，只保留 X / Reddit 分享和状态区的资格说明
+  const ineligible = status !== null && !status.eligible
   const copyButton = (
     <Button
       type="button"
@@ -166,7 +169,7 @@ export function ShareEarn({
   )
   return (
     <div className={cn('grid gap-2', className)}>
-      {showInviteLink && status && (
+      {showInviteLink && status?.eligible && (
         <div className="grid gap-2">
           <div className="grid gap-1">
             <span className="font-semibold">Your invite link</span>
@@ -197,7 +200,7 @@ export function ShareEarn({
         >
           Share on Reddit
         </Button>
-        {!(showInviteLink && status) && copyButton}
+        {!ineligible && !(showInviteLink && status) && copyButton}
       </div>
       <ShareEarnStatus
         state={state}
