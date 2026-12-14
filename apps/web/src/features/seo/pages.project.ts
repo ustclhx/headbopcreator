@@ -1,4 +1,5 @@
 import type { TemplateConfig } from '@headbopcreator/config'
+import { PAGES } from '../headbop/content.ts'
 import type { SeoPage } from './metadata.ts'
 
 /**
@@ -21,12 +22,20 @@ import type { SeoPage } from './metadata.ts'
  *
  * 只有部分语言有译文的页面，缺失语言的条目写 `sourceLocale: <原语言>`（canonical 指向原语言、不进站点地图）。
  */
-export function projectPages(_context: {
+export function projectPages(context: {
   /** 当前生成的语言 */
   locale: string
   defaultLocale: string
   now: Date
   config: TemplateConfig
 }): SeoPage[] {
-  return []
+  // 首页由模板 staticPage('/') 生成（文案见 home-copy.ts），其余站内页从 content.ts 注册
+  return PAGES.filter((page) => page.path !== '/').map((page) => ({
+    path: page.path,
+    locale: context.locale,
+    title: page.title,
+    description: page.description,
+    titleMain: page.label,
+    parent: '/',
+  }))
 }

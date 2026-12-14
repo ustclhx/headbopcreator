@@ -1,7 +1,9 @@
 // 首页 SEO 文案（标题、描述）：staticPage('/') 与分享卡片默认分享图副标题共用。
 // 独立成小模块，分享卡片版式只依赖这里，不把 metadata.ts 拉进分享卡片的服务端模块图。
-export function homePageCopy(locale: string): [title: string, description: string] {
-  return locale === 'zh'
-    ? ['AI 工作空间', '在一个工作空间中使用 AI 对话、创作与团队协作。']
-    : ['Your AI workspace', 'AI conversations, creation and team collaboration in one workspace.']
+import { sitePage } from '../headbop/content.ts'
+
+export function homePageCopy(_locale: string): [title: string, description: string] {
+  // 本站只有英文；首页标题与描述和 llms.txt、结构化数据同源（features/headbop/content.ts）
+  const home = sitePage('/')
+  return [home.title, home.description]
 }

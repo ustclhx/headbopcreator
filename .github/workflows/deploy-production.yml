@@ -1,19 +1,18 @@
 name: Deploy production
 
-# production-deployment spec：只由 v* tag 触发；被发布的提交必须在 main 上且已成功发布到 staging，
-# 经 production environment 审批后按「解析资源（只查找）→ 构建 → 迁移 → jobs → web → 健康完整 SHA → 只读冒烟」串行执行。
-# 回滚从 main 的当前 workflow 执行并指定 tag，门禁脚本不取自旧 tag。
+# headbopcreator 纯静态站的生产发布，只手动触发（README「发布」）：在 main 上运行，默认发布 main 当前提交，
+# 也可填 tag 发布或回滚到指定版本。门禁：被发布的提交在 main 上、其 main push CI 成功，再经 production environment 审批；
+# 之后「构建 web → 去掉数据库等绑定 → 部署 web → 冒烟 9 页与爬虫文件」。没有 staging、数据库与 jobs。
+# 门禁脚本取自 main 的当前版本，不取自旧 tag。
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version tag to release (run this workflow on main for rollback)'
+        description: 'Tag or commit to release; empty releases the current main (use a previous tag to roll back)'
         type: string
         required: false
       bypass:
-        description: 'CI bypass (staging success and production approval still required)'
+        description: 'CI bypass (main history and production approval still required)'
         type: choice
         options: [none, hotfix]
         default: none
@@ -34,7 +33,7 @@ concurrency:
 
 jobs:
   verify:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.release.outputs.sha }}
@@ -46,7 +45,7 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Resolve version tag and verify main, staging and CI
+      - name: Resolve release commit and verify main and CI
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,13 +54,9 @@ jobs:
           RELEASE_BYPASS: ${{ inputs.bypass || 'none' }}
           RELEASE_REASON: ${{ inputs.reason }}
         run: |
-          release_ref="$GITHUB_REF"
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ -n "$TAG_INPUT" ]; then
-            release_ref="refs/tags/$TAG_INPUT"
-          fi
-          if [[ "$release_ref" != refs/tags/v* ]]; then
-            echo '::error::A v* version tag is required; dispatch on main with the tag input'
-            exit 1
+          release_ref=origin/main
+          if [ -n "$TAG_INPUT" ]; then
+            release_ref="$TAG_INPUT"
           fi
           sha=$(git rev-parse --verify "$release_ref^{commit}")
           node scripts/production/check-release.mjs "$sha"
@@ -75,7 +70,7 @@ jobs:
     env:
       DEPLOY_SHA: ${{ needs.verify.outputs.sha }}
       RELEASE_PHASE: ${{ vars.RELEASE_PHASE }}
-      PRODUCTION_URL: https://configure-production-url.invalid
+      PRODUCTION_URL: https://headbopcreator.com
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,8 +93,7 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # 生产域名先核对：新项目的生产自定义域名与 PRODUCTION_URL 由生成器设为占位值，忘了改时
-      # 首发会在挂自定义域名时失败，而迁移已经跑完；占位、非 https 站点根地址或与 APP_URL 不一致就在这里停下
+      # 生产域名先核对：PRODUCTION_URL、wrangler 生产域名与 APP_URL 不一致或是占位值时在这里停下
       - name: Check production domain
         id: domain
         run: node "$RELEASE_TOOLS/check-production-domain.mjs" --root "$GITHUB_WORKSPACE"
@@ -114,37 +108,17 @@ jobs:
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
         run: node "$RELEASE_TOOLS/release-policy.mjs" sentry
 
-      - name: Check rollback schema compatibility against running production
-        if: github.event_name == 'workflow_dispatch'
-        run: node "$RELEASE_TOOLS/check-rollback.mjs" "$DEPLOY_SHA"
-
-      # 生产只做 plan：按约定名称查找、不创建，缺资源即在构建前失败（已拍板事项 1）；
-      # 由维护者在本地运行 --apply --allow-production 补齐。production 令牌只需读取权限。
-      # 解析脚本取自 main 的发布工具，回滚到没有该脚本的旧 tag 时仍可运行。
-      - name: Resolve deployment resources (lookup only)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node "$RELEASE_TOOLS/../deploy/resources.mjs" --env production --root "$GITHUB_WORKSPACE"
-
-      - name: Build jobs
-        env:
-          APP_VERSION: ${{ env.DEPLOY_SHA }}
-        # 先按 template.config.ts 生成插件注册文件（scripts/plugins，已 gitignore），jobs 入口导入它
-        run: |
-          node scripts/plugins/generate.mjs
-          pnpm --filter @headbopcreator/jobs exec wrangler deploy --config wrangler.deploy.json --env production \
-            --dry-run --no-x-provision --outdir dist --var "APP_VERSION:$APP_VERSION"
-
       - name: Build web
         env:
           CLOUDFLARE_ENV: production
-          WRANGLER_DEPLOY_CONFIG: wrangler.deploy.json
           APP_VERSION: ${{ env.DEPLOY_SHA }}
-          # 与 staging 相同：预渲染只用不可达的本地占位连接，绝不指向真实数据库。
+          # 预渲染只用不可达的本地占位连接（本站没有数据库）。
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: 'postgres://app:app@127.0.0.1:1/unused'
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_CACHED: 'postgres://app:app@127.0.0.1:1/unused'
-        run: pnpm --filter @headbopcreator/web build
+        # 纯静态站：构建后去掉数据库、KV、R2、队列绑定再部署（README「发布」）
+        run: |
+          pnpm --filter @headbopcreator/web build
+          node apps/web/scripts/strip-deploy-bindings.mjs
 
       - name: Upload server source maps to Sentry
         env:
@@ -166,21 +140,6 @@ jobs:
           INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
         run: node "$RELEASE_TOOLS/submit-indexnow.mjs" snapshot "$RUNNER_TEMP/indexnow-before.json" "$PRODUCTION_URL"
 
-      - name: Migrate production database
-        env:
-          MIGRATION_DATABASE_URL: ${{ secrets.PRODUCTION_MIGRATION_DATABASE_URL }}
-        run: node "$RELEASE_TOOLS/migrate.mjs"
-
-      - name: Deploy built jobs
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          APP_VERSION: ${{ env.DEPLOY_SHA }}
-        run: >-
-          pnpm --filter @headbopcreator/jobs exec wrangler deploy dist/index.js --config wrangler.deploy.json
-          --env production --no-bundle --no-x-provision --var "APP_VERSION:$APP_VERSION"
-          --message "$APP_VERSION"
-
       - name: Deploy built web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -189,25 +148,14 @@ jobs:
           pnpm --filter @headbopcreator/web exec wrangler deploy --config dist/server/wrangler.json
           --no-bundle --no-x-provision --message "$DEPLOY_SHA"
 
-      - name: Confirm deployment health and version
-        run: node scripts/staging/wait-healthy.mjs "$PRODUCTION_URL/api/health" "$DEPLOY_SHA"
-
-      # P0 门禁：sitemap / canonical / 分析脚本不得指向他站（docs/analytics.md）
-      - name: Check site isolation
-        run: node scripts/staging/check-site-isolation.mjs production "$PRODUCTION_URL"
-
-      # 本地 action 必须位于 workspace，使用发布工具版本，兼容较旧的回滚 tag。
-      - name: Prepare Chromium installer
+      # 纯静态站没有 /api/health 与数据库：冒烟只查 9 页与爬虫文件
+      - name: Smoke test static pages
         run: |
-          mkdir .release-tools
-          cp -R "$RUNNER_TEMP/release-tools/.github/actions/install-chromium" .release-tools/
-
-      - uses: ./.release-tools/install-chromium
-
-      - name: Read-only smoke test production
-        env:
-          APP_VERSION: ${{ env.DEPLOY_SHA }}
-        run: pnpm --filter @headbopcreator/web exec playwright test --project production
+          for path in / /presets /how-to-make-headbop-animation /vector-headbop-guide /gif-export-tips /about /privacy /terms /contact /robots.txt /llms.txt /llms-full.txt /sitemap.xml; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$PRODUCTION_URL$path")
+            echo "$code $path"
+            test "$code" = 200
+          done
 
       # 只提交部署前后站点地图对比出的新增与 lastmod 变化的网址；失败只告警，不挡发版（docs/analytics.md §6）
       - name: Submit new and updated URLs to IndexNow
@@ -226,12 +174,12 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # 域名检查失败时还没迁移也没部署，不需要回滚（脚本已说明怎么改）
+      # 域名检查失败时还没部署，不需要回滚（脚本已说明怎么改）
       - name: Rollback hint
         if: failure() && steps.domain.outcome != 'failure'
         run: >-
           echo "::error::Production deploy failed. Roll back by re-running this workflow on the previous tag:
-          gh workflow run deploy-production.yml --ref main -f tag=<previous-tag>. Schema is not rolled back; see docs/runbooks/production-neon.md."
+          gh workflow run deploy-production.yml --ref main -f tag=<previous-tag-or-commit>."
 
       - name: Finalize Sentry release
         env:

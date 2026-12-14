@@ -1,0 +1,137 @@
+// 从 src/features/headbop/content.ts 生成 robots.txt、llms.txt、llms-full.txt、sitemap.xml 与 IndexNow 密钥文件，
+// 写入 public/（构建与开发前运行）。正文只在 content.ts 维护一份，这里只负责排版。
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { isMain } from '../../../scripts/lib/is-main.mjs'
+import { CHARACTERS } from '../src/features/headbop/characters.ts'
+import {
+  CONTACT_EMAIL,
+  CONTENT_UPDATED,
+  INDEXNOW_KEY,
+  PAGES,
+  type Section,
+  SITE_NAME,
+  SITE_SUMMARY,
+  SITE_URL,
+  type SitePage,
+} from '../src/features/headbop/content.ts'
+import { BACKGROUNDS, STYLES } from '../src/features/headbop/engine.ts'
+import { PRESETS } from '../src/features/headbop/presets.ts'
+
+const url = (path: string) => `${SITE_URL}${path}`
+
+const AI_CRAWLERS = [
+  'GPTBot',
+  'OAI-SearchBot',
+  'ChatGPT-User',
+  'ClaudeBot',
+  'Claude-SearchBot',
+  'PerplexityBot',
+  'Google-Extended',
+  'Applebot-Extended',
+  'Bingbot',
+  'Bytespider',
+]
+
+export function robotsTxt(): string {
+  return [
+    'User-agent: *',
+    'Allow: /',
+    '',
+    ...AI_CRAWLERS.flatMap((agent) => [`User-agent: ${agent}`, 'Allow: /', '']),
+    `# LLMs: ${url('/llms.txt')}`,
+    `Sitemap: ${url('/sitemap.xml')}`,
+    '',
+  ].join('\n')
+}
+
+const GROUPS: Record<SitePage['group'], string> = { tool: 'Tool', guides: 'Guides', site: 'About' }
+
+export function llmsTxt(): string {
+  const lines = [`# ${SITE_NAME}`, '', `> ${SITE_SUMMARY}`, '']
+  for (const [group, heading] of Object.entries(GROUPS)) {
+    lines.push(`## ${heading}`, '')
+    for (const page of PAGES.filter((entry) => entry.group === group))
+      lines.push(`- [${page.title}](${url(page.path)}): ${page.description}`)
+    lines.push('')
+  }
+  lines.push(
+    '## Optional',
+    '',
+    `- [Full text](${url('/llms-full.txt')}): All page text, tables and FAQ in one file`,
+    '',
+  )
+  return lines.join('\n')
+}
+
+function sectionText(section: Section): string[] {
+  const lines = [`### ${section.heading}`, '']
+  for (const text of section.paragraphs ?? []) lines.push(text, '')
+  for (const [index, step] of (section.steps ?? []).entries())
+    lines.push(`${index + 1}. ${step.name}: ${step.text}`)
+  if (section.steps) lines.push('')
+  for (const item of section.list ?? []) lines.push(`- ${item}`)
+  if (section.list) lines.push('')
+  if (section.table) {
+    const { head, rows, caption, note } = section.table
+    lines.push(caption, '', `| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`)
+    for (const row of rows) lines.push(`| ${row.join(' | ')} |`)
+    lines.push('')
+    if (note) lines.push(note, '')
+  }
+  return lines
+}
+
+export function llmsFullTxt(): string {
+  const lines = [`# ${SITE_NAME}`, '', `> ${SITE_SUMMARY}`, '', `Contact: ${CONTACT_EMAIL}`, '']
+  for (const page of PAGES) {
+    lines.push(`## ${page.title}`, '', `URL: ${url(page.path)}`, '', page.description, '')
+    if (page.intro) lines.push(page.intro, '')
+    for (const section of page.sections) lines.push(...sectionText(section))
+    if (page.faq) {
+      lines.push('### FAQ', '')
+      for (const item of page.faq) lines.push(`Q: ${item.q}`, `A: ${item.a}`, '')
+    }
+    if (page.path === '/presets') {
+      lines.push(
+        '### All presets',
+        '',
+        '| Preset | BPM | Motion | Character | Background | Open |',
+        '| --- | --- | --- | --- | --- | --- |',
+      )
+      for (const preset of PRESETS) {
+        const motion = STYLES.find((style) => style.id === preset.style)?.name ?? preset.style
+        const character =
+          CHARACTERS.find((entry) => entry.id === preset.character)?.name ?? preset.character
+        const background =
+          BACKGROUNDS.find((entry) => entry.id === preset.background)?.name ?? preset.background
+        lines.push(
+          `| ${preset.name} | ${preset.bpm} | ${motion} | ${character} | ${background} | ${url(preset.href)} |`,
+        )
+      }
+      lines.push('')
+    }
+  }
+  return lines.join('\n')
+}
+
+export function sitemapXml(): string {
+  const urls = PAGES.map(
+    (page) => `  <url><loc>${url(page.path)}</loc><lastmod>${CONTENT_UPDATED}</lastmod></url>`,
+  )
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
+}
+
+if (isMain(import.meta.url)) {
+  const dir = fileURLToPath(new URL('../public/', import.meta.url))
+  mkdirSync(dir, { recursive: true })
+  const files: Record<string, string> = {
+    'robots.txt': robotsTxt(),
+    'llms.txt': llmsTxt(),
+    'llms-full.txt': llmsFullTxt(),
+    'sitemap.xml': sitemapXml(),
+    [`${INDEXNOW_KEY}.txt`]: INDEXNOW_KEY,
+  }
+  for (const [name, body] of Object.entries(files)) writeFileSync(`${dir}${name}`, body)
+  console.log(`crawler files: ${Object.keys(files).join(', ')}`)
+}

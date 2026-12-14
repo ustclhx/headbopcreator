@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
-    "build": "vite build && node scripts/inline-critical-css.mjs && node scripts/check-home-bundle.mjs && node scripts/check-client-server-only.mjs",
-    "deploy:staging": "CLOUDFLARE_ENV=staging vite build && wrangler deploy",
+    "dev": "node scripts/generate-crawler-files.ts && vite dev",
+    "build": "node scripts/generate-crawler-files.ts && vite build && node scripts/inline-critical-css.mjs && node scripts/check-home-bundle.mjs && node scripts/check-client-server-only.mjs",
+    "deploy:staging": "node scripts/generate-crawler-files.ts && CLOUDFLARE_ENV=staging vite build && wrangler deploy",
+    "deploy:production": "CLOUDFLARE_ENV=production pnpm build && node scripts/strip-deploy-bindings.mjs && wrangler deploy",
     "preview": "vite preview",
     "check:links": "node scripts/check-links.mjs",
     "typecheck": "node ../../scripts/plugins/generate.mjs && node scripts/generate-route-tree.mjs && node scripts/compile-messages.mjs && node scripts/build-content.mjs && tsc -p tsconfig.json && tsc -p tsconfig.test.json && tsc -p tsconfig.node.json && tsc -p tsconfig.neutral.json",
@@ -48,6 +49,7 @@
     "drizzle-orm": "^0.45.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "webm-muxer": "5.1.4",
     "zod": "^4.6.5"
   },
   "devDependencies": {

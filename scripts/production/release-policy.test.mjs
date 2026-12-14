@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { checkRelease, stagingRunsViaGh } from './check-release.mjs'
 import { checkRollback } from './check-rollback.mjs'
 import { checkCi, checkSentry, ciRunsViaGh, workflowRunsViaGh } from './release-policy.mjs'
 
@@ -252,13 +251,6 @@ test('读运行记录：按 head_sha 查询、--paginate 逐页读完，请求�
   assert.equal(query.get('status'), null)
   // 第 101 条（第 2 页）的成功记录要算上
   assert.equal(await checkCi(sha, { ...quiet, ciRuns: () => ciRunsViaGh(sha, ci.exec) }), 0)
-
-  const staging = ghStub([[{ head_sha: sha, status: 'completed', conclusion: 'success' }]])
-  await stagingRunsViaGh(sha, staging.exec)
-  const stagingUrl = staging.calls[0]?.find((arg) => arg.startsWith('repos/'))
-  assert.match(stagingUrl ?? '', /workflows\/deploy-staging\.yml\/runs\?/)
-  assert.equal(new URLSearchParams((stagingUrl ?? '').split('?')[1]).get('status'), null)
-  assert.ok(staging.calls[0]?.includes('--paginate'))
 })
 
 test('同一提交多次运行：有一次已完成且成功即通过；只有进行中或失败、或成功的是别的提交都不通过', async () => {
@@ -283,32 +275,4 @@ test('同一提交多次运行：有一次已完成且成功即通过；只有�
     1,
   )
   assert.equal(await decide([]), 1)
-})
-
-test('预发查询：按 head_sha 查询；第 2 页（第 101 条起）的成功记录要算上；只看 conclusion 不够，要求已完成', async () => {
-  process.env.GITHUB_REPOSITORY = 'owner/repo'
-  const done = { head_sha: sha, status: 'completed', conclusion: 'success' }
-  const release = (pages) => {
-    const stub = ghStub(pages)
-    return {
-      stub,
-      result: checkRelease(sha, {
-        ...quiet,
-        isOnMain: async () => true,
-        stagingRuns: () => stagingRunsViaGh(sha, stub.exec),
-        ciRuns: async () => [success],
-      }),
-    }
-  }
-  // 查询带 head_sha
-  const first = release([[done]])
-  assert.equal(await first.result, 0)
-  const url = first.stub.calls[0]?.find((arg) => arg.startsWith('repos/'))
-  assert.equal(new URLSearchParams((url ?? '').split('?')[1]).get('head_sha'), sha)
-  // 第 1 页 100 条失败，第 2 页才有成功：读到第 101 条并通过
-  const failed = { ...done, conclusion: 'failure' }
-  assert.equal(await release([Array.from({ length: 100 }, () => failed), [done]]).result, 0)
-  // 进行中、排队中（即使 conclusion 写着 success）都不算
-  assert.equal(await release([[{ ...done, status: 'in_progress', conclusion: null }]]).result, 1)
-  assert.equal(await release([[{ ...done, status: 'queued' }]]).result, 1)
 })

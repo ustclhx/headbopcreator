@@ -144,3 +144,20 @@ pnpm dev        # web 默认 http://localhost:3000，jobs 默认 8788
 | `pnpm build` / `pnpm build:node` | Cloudflare 构建 / 自托管 Node 构建 |
 | `pnpm billing:seed` / `pnpm billing:sync` | 写入示例套餐 / 同步价格到支付平台 |
 | `pnpm create-project --help` | 新项目生成参数 |
+
+## 发布
+
+本站是纯静态站：生产只部署 web Worker，不建数据库、KV、R2 与队列，也不部署 jobs。
+
+GitHub 上手动运行「Deploy production」工作流（在 main 上，tag 留空即发布 main 当前提交，填旧 tag 或提交即回滚）：门禁是该提交在 main 上、main 的 CI 成功，再经 production 环境审批；需要仓库的 production 环境配置 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`。
+
+也可以在本机发布：
+
+```sh
+CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… \
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://app:app@localhost:5432/x \
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_CACHED=postgres://app:app@localhost:5432/x \
+pnpm --filter @headbopcreator/web deploy:production
+```
+
+Hyperdrive 本地连接串只给构建期预渲染的本地预览用，不会真的连接。构建后 `scripts/strip-deploy-bindings.mjs` 去掉数据库等绑定再部署。

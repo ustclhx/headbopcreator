@@ -332,7 +332,7 @@ async function post({ origin, host, key, urlList, fetchImpl, signal }) {
       method: 'POST',
       signal: signal ?? AbortSignal.timeout(TIMEOUT),
       headers: { 'content-type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ host, key, keyLocation: `${origin}/indexnow.txt`, urlList }),
+      body: JSON.stringify({ host, key, keyLocation: `${origin}/${key}.txt`, urlList }),
     })
   } catch (error) {
     // 请求已发出但没等到回复：对方可能收到了，结果未知

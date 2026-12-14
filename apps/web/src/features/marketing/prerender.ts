@@ -7,10 +7,26 @@ import { localePrefix, prefixLocale } from '../i18n/locale-url.ts'
  *
  * vite.config.ts 据此配置 TanStack Start 的 prerender.filter，因此这里不引用任何运行时模块。
  */
-export const PRERENDERED_PREFIXES = ['/blog', '/legal', '/docs', '/guides'] as const
+export const PRERENDERED_PREFIXES = [
+  '/blog',
+  '/legal',
+  '/docs',
+  '/guides',
+  // headbop 站内页（features/headbop/content.ts）
+  '/presets',
+  '/how-to-make-headbop-animation',
+  '/vector-headbop-guide',
+  '/gif-export-tips',
+  '/about',
+  '/privacy',
+  '/terms',
+  '/contact',
+] as const
 
 /** 去掉语言前缀后判断是否预渲染；`locales` 为模板配置中的全部语言 */
 export function isPrerenderedPath(path: string, locales: readonly string[]): boolean {
+  // 带查询串的地址（首页预设链接 /?c=…）与无查询版本写到同一个 HTML，不单独预渲染，免得覆盖默认首页
+  if (path.includes('?')) return false
   const pathname = (path.split(/[?#]/)[0] ?? '').replace(/\/+$/, '') || '/'
   const [, first = '', ...rest] = pathname.split('/')
   const delocalized = prefixLocale(first, locales)

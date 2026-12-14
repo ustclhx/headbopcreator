@@ -1,10 +1,8 @@
 name: Deploy staging
 
+# headbopcreator 是纯静态站，没有 staging 资源与数据库，不自动发布：生产用
+# `pnpm --filter @headbopcreator/web deploy:production` 手动发布（README「发布」）。本工作流只保留手动入口。
 on:
-  workflow_run:
-    workflows: [CI]
-    branches: [main]
-    types: [completed]
   workflow_dispatch:
     inputs:
       bypass:
