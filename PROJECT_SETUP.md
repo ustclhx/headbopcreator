@@ -24,7 +24,7 @@
 - [ ] Workers：headbopcreator-web、headbopcreator-jobs（staging 使用 -staging 后缀）
 - [ ] Hyperdrive：提供数据库 app 账号连接串，为 HYPERDRIVE（关缓存）和 HYPERDRIVE_CACHED（开缓存）准备计划列出的配置
 - [x] 邮件：线上走 cloudflare 通道（headbopcreator.com 已开通 Email Sending，不需要密钥，newsletter 不能走）；本地 EMAIL_TRANSPORT=log 不需要凭据
-- [ ] Turnstile：生产站点建好后填 web production 的 TURNSTILE_SITE_KEY，并设 TURNSTILE_SECRET_KEY；本地与 staging 用官方测试 key
+- [x] Turnstile：生产组件 headbopcreator-production 已建，web production 已填 TURNSTILE_SITE_KEY 并设 TURNSTILE_SECRET_KEY；本地与 staging 用官方测试 key
 - [ ] 域名 / DNS 与 Cloudflare 部署账号。核对 APP_URL、routes 和 CI 的 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID
 - [ ] Sentry：为 web / jobs 配置 DSN；CI 上传 source map 并使用部署提交 SHA 作为 release
 - [ ] 为 Plausible 配置自建实例 （未填写：在 web / jobs 的 wrangler vars 或 selfhost .env 配置 PLAUSIBLE_HOST 后才启用），生产 site 为 headbopcreator，staging 为 headbopcreator-staging。首次部署后接入，手工步骤见 [Plausible 新站开通](docs/analytics.md#新站开通)

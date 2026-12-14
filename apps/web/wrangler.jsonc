@@ -168,8 +168,9 @@
         "PVUV_SITE": "wtm9aiLj",
         "PVUV_SITES": "",
         "APP_URL": "https://headbopcreator.com",
-        // 生产 Turnstile 站点 key 待主人批准建站点后填写；留空时发布前的资源检查会报缺项
-        "TURNSTILE_SITE_KEY": "",
+        // Turnstile 组件 headbopcreator-production（managed，域名 headbopcreator.com 与 www）的公开站点 key；
+        // 对应 secret 为 web production 的 TURNSTILE_SECRET_KEY
+        "TURNSTILE_SITE_KEY": "0x4AAAAAAGvXLeczWT2RIKpw",
         "AI_TEXT_EGRESS": "direct",
         "R2_ACCOUNT_ID": "170a06d37ad50396b19943eb6b77a21d",
         "R2_FILES_BUCKET": "headbopcreator-files-production"
