@@ -59,6 +59,7 @@
     "packages/auth/test/auth.test.ts": ["cloudflare:workers"],
     "packages/auth/test/deletion.test.ts": ["cloudflare:workers"],
     "packages/auth/test/fresh-session.test.ts": ["cloudflare:workers"],
+    "packages/auth/test/oauth-invite.test.ts": ["cloudflare:workers"],
     "packages/auth/test/helpers.ts": ["cloudflare:workers"],
     "packages/auth/test/personal-workspace.test.ts": ["cloudflare:workers"],
     "packages/auth/test/session-cache-failure.test.ts": ["cloudflare:workers"],

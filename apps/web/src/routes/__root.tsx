@@ -15,6 +15,7 @@ import { isAppAreaPath } from '../features/i18n/app-area.ts'
 import { getDocumentLang } from '../features/i18n/document-lang.isomorphic.ts'
 import { LanguageAssist } from '../features/i18n/language-assist.tsx'
 import { LanguageControls } from '../features/i18n/language-controls.tsx'
+import { ReferralCapture } from '../features/referral/referral-capture.tsx'
 import { privateMeta } from '../features/seo/metadata.ts'
 import { getAnalyticsSites, getSeoOrigin } from '../features/seo/origin.functions.ts'
 import { getHtmlAttributes } from '../features/theme/html-attributes.isomorphic.ts'
@@ -131,6 +132,8 @@ function RootComponent() {
       <AnnouncementBanner initial={announcement} poll={!adminPage} />
       {templateConfig.i18n.enabled && !hasInlineControls && <LanguageControls />}
       <Outlet />
+      {/* 邀请链接 ?ref= 暂存与注册后归因：水合后在浏览器里运行，积分未开放时不挂载 */}
+      {templateConfig.credits.enabled && <ReferralCapture />}
       {/* 语言提示条与首页记住语言：只在公开页、水合后挂载，服务端 HTML 中没有（multilingual-seo 4.2、4.4） */}
       {templateConfig.i18n.enabled && publicPage && <LanguageAssist />}
       {/* 手机端没有站点页脚的公开页：设置行放在页面末尾，底部留 80px 给右下悬浮按钮；有页脚时由页脚渲染，这里隐藏 */}

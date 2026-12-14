@@ -57,7 +57,20 @@ const ENUMS = [
       'CUSTOMER.DISPUTE.CREATED',
     ],
   ],
-  [creditSourceLabel, ['subscription', 'purchase', 'signup', 'daily', 'admin', 'refund', 'promo']],
+  [
+    creditSourceLabel,
+    [
+      'subscription',
+      'purchase',
+      'signup',
+      'daily',
+      'admin',
+      'refund',
+      'promo',
+      'share',
+      'referral',
+    ],
+  ],
   [creditBatchStatusLabel, ['active', 'expired', 'revoked']],
   [
     ledgerTypeLabel,

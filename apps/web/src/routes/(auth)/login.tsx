@@ -17,6 +17,7 @@ import { finishSignIn } from '../../features/auth/sign-in-outcome.ts'
 import { useTurnstile } from '../../features/auth/turnstile.tsx'
 import { TwoFactorSignIn } from '../../features/auth/two-factor-sign-in.tsx'
 import { useAuthRequest } from '../../features/auth/use-auth-request.ts'
+import { inviteSignInData } from '../../features/referral/ref-link.ts'
 import { compactSearch, optionalString } from '../../features/routing/search.ts'
 import { m } from '../../paraglide/messages.js'
 
@@ -485,6 +486,8 @@ function OAuthButton({
       provider,
       callbackURL: signInCallbackURL(),
       errorCallbackURL: '/login',
+      // 邀请链接进站时暂存的邀请码：只在这次登录首次创建用户时归因
+      ...inviteSignInData(),
     })
     if (data?.url) {
       window.location.assign(data.url)

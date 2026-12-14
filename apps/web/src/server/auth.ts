@@ -1,6 +1,7 @@
 import { type AuthEnv, type CreateAuthDeps, createAuth } from '@headbopcreator/auth'
-import { grantSignupBonus } from '@headbopcreator/billing'
+import { grantSignupBonus, recordSignup } from '@headbopcreator/billing'
 import type { Database } from '@headbopcreator/db'
+import { REFERRAL_RULES } from '../features/referral/rules.ts'
 import { templateConfig } from './template-config.ts'
 import { resolveWorkspaceMaxSeats } from './workspace-data.ts'
 
@@ -10,6 +11,18 @@ export function createWebAuth(config: AuthEnv, db: Database, deps: Omit<CreateAu
     ...deps,
     config: templateConfig,
     resolveMaxSeats: deps.resolveMaxSeats ?? resolveWorkspaceMaxSeats,
+    // 首次实际创建用户时登记 Google 身份，并按注册时带来的邀请码归因（packages/billing/src/referral.ts）
+    onUserCreated:
+      deps.onUserCreated ??
+      (async (user, signup) => {
+        if (templateConfig.credits.enabled)
+          await recordSignup({
+            db,
+            userId: user.id,
+            inviteCode: signup.inviteCode,
+            rules: REFERRAL_RULES,
+          })
+      }),
     onEmailVerified:
       deps.onEmailVerified ??
       (async (user) => {

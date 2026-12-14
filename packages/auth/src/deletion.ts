@@ -359,6 +359,11 @@ export async function deleteAccount(options: Options) {
       await sql`delete from verification where id=${row.id}`
       // Verification is database-only; reusable email keys must never be deleted in KV.
     }
+    // 删 Google 登录方式前，在同一事务里补记注册身份（与迁移 0037、billing 的 googleIdentityHash 同一公式）：
+    // 首次注册时的登记即使失败过，删号后用同一 Google 身份重建也不算新用户，不能再被邀请归因
+    await sql`insert into signup_identity (identity_hash)
+      select encode(sha256(convert_to('google:' || account_id, 'UTF8')), 'hex') from account
+      where user_id=${current.id} and provider_id='google' on conflict do nothing`
     await sql`delete from account where user_id=${current.id}`
     await sql`delete from two_factor where user_id=${current.id}`
     await sql`delete from apikey where reference_id=${current.id}`
@@ -376,6 +381,8 @@ export async function deleteAccount(options: Options) {
     await sql`delete from waitlist where email in ${sql(emails)}`
     await sql`delete from notification where user_id=${current.id}`
     await sql`delete from user_attribution where user_id=${current.id}`
+    // 邀请码随删号作废；referral、signup_identity、share_bonus 保留：名额、Google 身份与邮箱摘要不因删号回收
+    await sql`delete from referral_code where user_id=${current.id}`
     await sql`delete from analytics_delivery where event_key=${`sign_up:${current.id}`}`
     await sql`update "user" set email=${`deleted+${current.id}@invalid`},name='',image=null,locale=null,timezone=null,email_verified=false,two_factor_enabled=false,banned=true,ban_reason='Account deleted',ban_expires=null,updated_at=now() where id=${current.id}`
     await sql`insert into audit_log (id,actor_user_id,action,target_type,target_id,ip,meta) values (${newId()},${current.id},'account.deleted','user',${current.id},${options.clientIp ?? null},${JSON.stringify({ anonymized: true, deletedPersonalWorkspaceIds: personal.map((workspace) => workspace.id) })}::jsonb)`

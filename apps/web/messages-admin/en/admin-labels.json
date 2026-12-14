@@ -36,6 +36,8 @@
   "admin_label_credit_source_admin": "Granted by admin",
   "admin_label_credit_source_refund": "Refund",
   "admin_label_credit_source_promo": "Promotion",
+  "admin_label_credit_source_share": "Share reward",
+  "admin_label_credit_source_referral": "Invite reward",
   "admin_label_credit_batch_active": "Active",
   "admin_label_credit_batch_expired": "Expired",
   "admin_label_credit_batch_revoked": "Revoked",

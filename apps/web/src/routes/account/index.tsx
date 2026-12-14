@@ -3,6 +3,7 @@ import { usePageAccount } from '../../features/auth/page-account.ts'
 import { SignupBonusSection } from '../../features/billing/signup-section.tsx'
 import { DeletionSection } from '../../features/deletion/deletion-section.tsx'
 import { useSignedInHint } from '../../features/i18n/signed-in.ts'
+import { ShareEarnSection } from '../../features/referral/share-earn.tsx'
 import { compactSearch, optionalString } from '../../features/routing/search.ts'
 import { getAccount } from '../../features/settings/account.functions.ts'
 import {
@@ -13,6 +14,7 @@ import {
   TwoFactorSection,
 } from '../../features/settings/account-sections.tsx'
 import { ACCOUNT_COPY } from '../../features/settings/copy.ts'
+import { templateConfig } from '../../server/template-config.ts'
 
 // 用户设置页（tasks.md 5.2）：不在 /app/$slug 下，属于用户本人而非某个空间
 export const Route = createFileRoute('/account/')({
@@ -45,6 +47,9 @@ function AccountPage() {
         verified={user.emailVerified}
         credits={account.signupBonusCredits}
       />
+      {templateConfig.credits.enabled && (
+        <ShareEarnSection text="Make free headbop animations with Headbop Creator" />
+      )}
       <PasswordSection user={user} hasPassword={account.hasPassword} />
       {account.twoFactorAvailable && (
         <TwoFactorSection user={user} hasPassword={account.hasPassword} />

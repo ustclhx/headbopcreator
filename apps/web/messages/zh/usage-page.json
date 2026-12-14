@@ -23,6 +23,8 @@
   "usage_page_source_admin": "管理员发放",
   "usage_page_source_refund": "退还",
   "usage_page_source_promo": "活动赠送",
+  "usage_page_source_share": "分享奖励",
+  "usage_page_source_referral": "邀请奖励",
   "usage_page_status_expired": "已过期",
   "usage_page_status_revoked": "已撤销",
   "usage_page_type_grant": "发放",
