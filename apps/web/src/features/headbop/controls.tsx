@@ -1,4 +1,5 @@
 // 工作台控制面板的小组件：分组卡片、滑杆、选项按钮。
+// 分组标题用 H2：工作台紧跟页面 H1，用 H3 会让标题层级跳级（On Page SEO 检查项）；字号由类名决定，视觉不变。
 import { Button } from '@headbopcreator/ui'
 import type { ReactNode } from 'react'
 import { ACCENT_DOT } from './art-colors.ts'
@@ -15,10 +16,10 @@ export function Group({
   return (
     <section className="grid gap-3 rounded-2xl border-2 bg-card p-3 sm:p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 font-black text-caption uppercase tracking-wider">
+        <h2 className="flex items-center gap-2 font-black text-caption uppercase tracking-wider">
           <span aria-hidden="true" className="size-3 rounded-full border-2" style={ACCENT_DOT} />
           {title}
-        </h3>
+        </h2>
         {aside}
       </div>
       {children}

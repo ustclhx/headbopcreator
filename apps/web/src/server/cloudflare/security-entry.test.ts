@@ -146,8 +146,10 @@ describe('Cloudflare 入口的爬虫上报', () => {
     mocks.projectGate.mockReturnValue(new Response('<html></html>', { status: 200 }))
     const pending: Promise<unknown>[] = []
     const response = await cloudflare.fetch(crawlerRequest(), env, {
-      waitUntil: (promise: Promise<unknown>) => pending.push(promise),
-    } as ExecutionContext)
+      waitUntil: (promise: Promise<unknown>) => {
+        pending.push(promise)
+      },
+    } as unknown as ExecutionContext)
     expect(response.status).toBe(200)
     expect(pending).toHaveLength(1)
     await expect(Promise.all(pending)).resolves.toBeDefined()
@@ -165,7 +167,11 @@ describe('Cloudflare 入口的爬虫上报', () => {
     const response = await cloudflare.fetch(
       crawlerRequest(),
       { PVUV_SITE: 'wtm9aiLj' } as Cloudflare.Env,
-      { waitUntil: (promise: Promise<unknown>) => pending.push(promise) } as ExecutionContext,
+      {
+        waitUntil: (promise: Promise<unknown>) => {
+          pending.push(promise)
+        },
+      } as unknown as ExecutionContext,
     )
     expect(response.status).toBe(200)
     expect(pending).toHaveLength(0)

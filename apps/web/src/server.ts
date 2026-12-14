@@ -97,7 +97,11 @@ export default {
 } satisfies ExportedHandler<Cloudflare.Env>
 
 /** 安全头、请求 ID 与日志上下文包住的完整处理：项目闸门与静态资源、环境校验、插件与 TanStack Start。 */
-function respond(request: Request, env: Cloudflare.Env, ctx: ExecutionContext): Promise<Response> {
+function respond(
+  request: Request<unknown, IncomingRequestCfProperties>,
+  env: Cloudflare.Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
   // 不信任入站的 x-request-id：可被客户端伪造，且会混入他人的检索结果
   const requestMeta = createCloudflareRequestMetadata(request)
   const context = { requestId: requestMeta.requestId, cfRay: requestMeta.cfRay }
