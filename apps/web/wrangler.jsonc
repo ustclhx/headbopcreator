@@ -18,6 +18,8 @@
   },
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Workers AI：AI 生成照片审核（features/headbop/ai/photo-review.ts），按调用量计费
+  "ai": { "binding": "AI" },
 
   // FILES 专用私有桶；顶层由 Miniflare 模拟，预签名配置必须与绑定一致。
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "headbopcreator-files" }],
@@ -89,6 +91,7 @@
     "staging": {
       "name": "headbopcreator-web-staging",
 
+      "ai": { "binding": "AI" },
       "r2_buckets": [{ "binding": "FILES", "bucket_name": "headbopcreator-files-staging" }],
       "vars": {
         "SENTRY_ENVIRONMENT": "staging",
@@ -152,6 +155,7 @@
         { "pattern": "www.headbopcreator.com", "custom_domain": true }
       ],
 
+      "ai": { "binding": "AI" },
       "r2_buckets": [{ "binding": "FILES", "bucket_name": "headbopcreator-files-production" }],
       "vars": {
         "SENTRY_ENVIRONMENT": "production",

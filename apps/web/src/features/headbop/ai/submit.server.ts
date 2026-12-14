@@ -6,6 +6,7 @@ import { AppError } from '@headbopcreator/shared'
 import type { Storage } from '@headbopcreator/storage'
 import { z } from 'zod'
 import { AI_MODES, AI_OPEN, type AiMode, HEADBOP_TERMS_VERSION } from './models.ts'
+import { type PhotoReview, type RunVisionModel, reviewPhoto } from './photo-review.ts'
 
 export const HEADBOP_MODEL_KEYS: ReadonlySet<string> = new Set(
   Object.values(AI_MODES).map((mode) => mode.modelKey),
@@ -45,11 +46,15 @@ export function headbopIdempotencyKey(
   return `headbop:${userId}:${input.workspaceId}:${AI_MODES[input.mode].modelKey}:${input.fileId}:${input.requestId}`
 }
 
+/**
+ * 送给 fal 的参数全部由服务端决定，浏览器只选模式和照片。fal 的安全检查写死开启：
+ * 视频模型 enable_safety_checker: true；头像模型（FLUX Kontext）没有这个参数，用 safety_tolerance 固定为默认档 "2"。
+ */
 export function prepareHeadbopParams(mode: AiMode, fileId: string): Record<string, unknown> {
   const config = AI_MODES[mode]
   return mode === 'video'
-    ? { prompt: config.prompt, image_url: fileId, duration: '6' }
-    : { prompt: config.prompt, image_url: fileId }
+    ? { prompt: config.prompt, image_url: fileId, duration: '6', enable_safety_checker: true }
+    : { prompt: config.prompt, image_url: fileId, safety_tolerance: '2' }
 }
 
 const tooLarge = () => new AppError('FILE_TOO_LARGE', 'Image must be under 10 MB.', { status: 413 })
@@ -97,20 +102,12 @@ export function sniffImageType(bytes: Uint8Array): string | null {
   return null
 }
 
-async function readHead(storage: Storage, key: string): Promise<Uint8Array> {
+async function readBytes(storage: Storage, key: string, length?: number): Promise<Uint8Array> {
   if (!storage.read)
     throw new AppError('STORAGE_UNAVAILABLE', 'File storage is unavailable', { status: 503 })
-  const object = await storage.read(key, { offset: 0, length: 32 })
+  const object = await storage.read(key, length === undefined ? undefined : { offset: 0, length })
   if (!object) throw new AppError('FILE_NOT_READY', 'Input file is not confirmed')
-  const reader = object.body.getReader()
-  const chunks: number[] = []
-  while (chunks.length < 32) {
-    const { done, value } = await reader.read()
-    if (done) break
-    chunks.push(...value)
-  }
-  await reader.cancel().catch(() => undefined)
-  return Uint8Array.from(chunks.slice(0, 32))
+  return new Uint8Array(await new Response(object.body).arrayBuffer())
 }
 
 /**
@@ -134,5 +131,41 @@ export async function checkHeadbopPhoto(
   if (!stored) throw new AppError('FILE_NOT_READY', 'Input file is not confirmed')
   if (stored.size !== row.size) throw new AppError('FILE_NOT_READY', 'Input file is not confirmed')
   if (stored.size > HEADBOP_PHOTO_MAX_BYTES) throw tooLarge()
-  if (sniffImageType(await readHead(storage, row.r2Key)) !== row.mime) throw wrongType()
+  if (sniffImageType(await readBytes(storage, row.r2Key, 32)) !== row.mime) throw wrongType()
+  return row
+}
+
+export interface PhotoReviewDeps {
+  readonly prompt: string | undefined
+  readonly config: string | undefined
+  readonly run: RunVisionModel | undefined
+}
+
+const BLOCKED: Record<Exclude<PhotoReview, 'approved'>, string> = {
+  public_figure: 'This photo may show a celebrity or public figure. Use a photo of yourself.',
+  sexual: 'This photo may contain nudity or sexual content.',
+  violent: 'This photo may contain violent or graphic content.',
+  unsure: "We couldn't confirm this photo is allowed. Try a clear photo of yourself.",
+  unavailable: "We couldn't check this photo right now. Try again in a few minutes.",
+}
+
+/**
+ * 照片审核（预扣前）：拦名人 / 公众人物、明显色情与暴力，判不准或审核不可用都拒绝。
+ * 本人 AI 头像的结果做视频时不再审核：它来自已审核的照片。
+ */
+export async function reviewHeadbopPhoto(
+  storage: Storage,
+  row: Pick<File, 'purpose' | 'r2Key' | 'mime' | 'size'>,
+  deps: PhotoReviewDeps,
+) {
+  if (row.purpose === 'ai_output') return
+  const bytes = await readBytes(storage, row.r2Key)
+  if (bytes.length !== row.size) throw new AppError('FILE_NOT_READY', 'Input file is not confirmed')
+  const review = await reviewPhoto({ bytes, mime: row.mime, ...deps })
+  if (review === 'approved') return
+  throw new AppError('PHOTO_BLOCKED', `${BLOCKED[review]} No credits were used.`, {
+    status: review === 'unavailable' ? 503 : 422,
+    details: { reason: review },
+    publicDetails: { reason: review },
+  })
 }

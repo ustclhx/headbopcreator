@@ -100,8 +100,27 @@ function memoryStorage() {
   return { storage, objects }
 }
 
-function dependencies() {
+const REVIEW_CONFIG = JSON.stringify({ model: '@cf/fixture/vision-model', minConfidence: 0.7 })
+const verdict = (flags: Record<string, boolean> = {}, confidence = 0.9) => ({
+  choices: [
+    {
+      message: {
+        content: JSON.stringify({
+          public_figure: false,
+          sexual_content: false,
+          graphic_violence: false,
+          identity_unclear: false,
+          ...flags,
+          confidence,
+        }),
+      },
+    },
+  ],
+})
+
+function dependencies(answer: unknown = verdict(), prompt: string | undefined = 'fixture prompt') {
   let started = 0
+  let reviewed = 0
   const provider: MediaProvider = {
     id: 'fal',
     capabilities: { idempotentSubmit: false },
@@ -115,10 +134,18 @@ function dependencies() {
     cancel: async () => {},
   }
   const { storage, objects } = memoryStorage()
-  const deps: MediaHttpDeps & { storage: Storage } = {
+  const deps: Parameters<typeof handleHeadbopSubmit>[1] = {
     db,
     auth,
     storage,
+    review: {
+      prompt,
+      config: REVIEW_CONFIG,
+      run: async () => {
+        reviewed++
+        return answer
+      },
+    },
     env: { MEDIA_WEBHOOK_SECRET: 'fixture-media-webhook-secret' },
     rateLimiter: createCloudflareRateLimiter({ RL_AI: { limit: async () => ({ success: true }) } }),
     providerFactory: () => provider,
@@ -146,7 +173,7 @@ function dependencies() {
       } as unknown as Parameters<typeof createCloudflareWorkflow>[0]),
     },
   }
-  return { deps, objects, started: () => started }
+  return { deps, objects, started: () => started, reviewed: () => reviewed }
 }
 
 async function upload(
@@ -173,7 +200,7 @@ async function upload(
 
 function generate(
   who: { workspaceId: string; cookie: string },
-  deps: MediaHttpDeps & { storage: Storage },
+  deps: Parameters<typeof handleHeadbopSubmit>[1],
   body: Record<string, unknown>,
 ) {
   return handleHeadbopSubmit(
@@ -225,7 +252,7 @@ afterAll(async () => {
 describe.skipIf(!templateConfig.plugins.media)('headbop AI generation', () => {
   it('creates one task per user action, even when the request is retried', async () => {
     const who = await account('retry')
-    const { deps, objects, started } = dependencies()
+    const { deps, objects, started, reviewed } = dependencies()
     const fileId = await upload(who, objects)
     const requestId = crypto.randomUUID()
     const first = await generate(who, deps, { fileId, requestId })
@@ -235,10 +262,19 @@ describe.skipIf(!templateConfig.plugins.media)('headbop AI generation', () => {
     const { taskId } = (await first.json()) as { taskId: string }
     expect(((await replay.json()) as { taskId: string }).taskId).toBe(taskId)
     expect(started()).toBe(1)
+    // 重试直接拿回原任务，不再审核
+    expect(reviewed()).toBe(1)
     expect(await scoped(db, who.workspaceId).count(aiTask)).toBe(1)
     expect(await getCreditBalance(db, who.workspaceId)).toMatchObject({ held: 3 })
     const [task] = await sql`select input from ai_task where id=${taskId}`
-    expect(task?.input.params).toMatchObject({ image_url: fileId })
+    // 送给 fal 的参数由服务端决定：固定提示词与安全检查；条款版本随任务保存
+    expect(task?.input.params).toEqual({
+      prompt: HEADBOP_MODEL_ROWS[0]?.paramsSchema.properties.prompt.default,
+      image_url: fileId,
+      output_format: 'png',
+      safety_tolerance: '2',
+    })
+    expect(task?.input.consent).toMatchObject({ termsVersion: HEADBOP_TERMS_VERSION })
 
     // 同一个键换了照片是另一项操作，不会拿回上一个任务
     const other = await upload(who, objects)
@@ -301,6 +337,57 @@ describe.skipIf(!templateConfig.plugins.media)('headbop AI generation', () => {
       )
       expect(response.status).toBe(404)
     }
+    await untouched(who.workspaceId, started())
+  })
+
+  it('视频任务固定开启 fal 安全检查，浏览器传来的参数一概不用', async () => {
+    const who = await account('video')
+    const { deps, objects } = dependencies()
+    const fileId = await upload(who, objects)
+    const response = await generate(who, deps, {
+      fileId,
+      mode: 'video',
+      params: { enable_safety_checker: false },
+    })
+    // 多余字段让请求整体无效
+    expect(response.status).toBe(400)
+    const ok = await generate(who, deps, { fileId, mode: 'video' })
+    expect(ok.status).toBe(202)
+    const { taskId } = (await ok.json()) as { taskId: string }
+    const [task] = await sql`select input from ai_task where id=${taskId}`
+    expect(task?.input.params).toMatchObject({
+      image_url: fileId,
+      duration: '6',
+      prompt_optimizer: false,
+      enable_safety_checker: true,
+    })
+  })
+
+  it.each([
+    ['a celebrity or public figure', verdict({ public_figure: true }), 'public_figure'],
+    ['sexual content', verdict({ sexual_content: true }), 'sexual'],
+    ['violent content', verdict({ graphic_violence: true }), 'violent'],
+    ['an answer the review is not sure about', verdict({}, 0.3), 'unsure'],
+    ['a person whose face cannot be seen', verdict({ identity_unclear: true }), 'unsure'],
+  ] as const)('blocks %s before reserving or starting', async (_, answer, reason) => {
+    const who = await account('blocked')
+    const { deps, objects, started } = dependencies(answer)
+    const fileId = await upload(who, objects)
+    const response = await generate(who, deps, { fileId })
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({
+      error: { code: 'PHOTO_BLOCKED', details: { reason } },
+    })
+    await untouched(who.workspaceId, started())
+  })
+
+  it('审核不可用（未配置提示词）时拒绝，不预扣', async () => {
+    const who = await account('unavailable')
+    const { deps, objects, started, reviewed } = dependencies(verdict(), '')
+    const fileId = await upload(who, objects)
+    const response = await generate(who, deps, { fileId })
+    expect(response.status).toBe(503)
+    expect(reviewed()).toBe(0)
     await untouched(who.workspaceId, started())
   })
 })

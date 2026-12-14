@@ -78,7 +78,9 @@ import {
   HEADBOP_MODEL_KEYS,
   headbopIdempotencyKey,
   headbopSubmitInput,
+  type PhotoReviewDeps,
   prepareHeadbopParams,
+  reviewHeadbopPhoto,
 } from '@web/features/headbop/ai/submit.server.ts'
 import { templateConfig } from '@web/server/template-config.ts'
 import type { ResolvedWorkspace } from '@web/server/workspace-context.ts'
@@ -355,12 +357,13 @@ export function handleMediaSubmit(request: Request, deps: MediaHttpDeps): Promis
 }
 
 /**
- * 站内 AI 生成（headbop 两款模型的唯一提交入口）。顺序：AI 是否开放 → 输入与条款版本 → 会话与空间 →
- * 照片校验（读存储里的实际大小与文件头）→ 带幂等键提交。照片不合格时不预扣、不建任务、不调用 fal。
+ * 站内 AI 生成（headbop 两款模型的唯一提交入口）。顺序：AI 是否开放 → 输入、条款版本与勾选 → 会话与空间 →
+ * 同一操作的重试直接返回原任务 → 照片校验（实际大小与文件头）→ 照片审核 → 带幂等键提交。
+ * 任何一步不通过都不预扣、不建任务、不调用 fal。条款版本与勾选随任务保存。
  */
 export function handleHeadbopSubmit(
   request: Request,
-  deps: MediaHttpDeps & { storage: Storage },
+  deps: MediaHttpDeps & { storage: Storage; review: PhotoReviewDeps },
 ): Promise<Response> {
   return response(async () => {
     assertHeadbopOpen()
@@ -371,12 +374,17 @@ export function handleHeadbopSubmit(
     const callbackOrigin = new URL(deps.env.APP_URL ?? request.url).origin
     const resolved = await context(request, input.workspaceId, deps, true)
     const userId = resolved.member.userId
-    await checkHeadbopPhoto(deps.db, deps.storage, input, userId)
+    const idempotencyKey = headbopIdempotencyKey(input, userId)
+    const replay = await findIdempotentTask(deps.db, resolved.workspace.id, idempotencyKey)
+    if (replay) return Response.json({ taskId: replay.id, status: replay.status }, { status: 202 })
+    const photo = await checkHeadbopPhoto(deps.db, deps.storage, input, userId)
+    await reviewHeadbopPhoto(deps.storage, photo, deps.review)
     const task = await submitWorkspaceMedia(
       {
         modelKey: AI_MODES[input.mode].modelKey,
         params: {},
-        idempotencyKey: headbopIdempotencyKey(input, userId),
+        idempotencyKey,
+        consent: { termsVersion: input.termsVersion, confirmedAt: new Date().toISOString() },
       },
       resolved,
       {
@@ -439,6 +447,8 @@ export async function submitWorkspaceMedia(
     idempotencyKey?: string | undefined
     /** 服务端提供的原始用户提示词，与送给模型的参数分开保存。 */
     userPrompt?: string
+    /** 站内 AI 生成：提交时确认的照片条款版本与时间，随任务保存 */
+    consent?: { termsVersion: string; confirmedAt: string }
   },
   resolved: ResolvedWorkspace,
   deps: WorkspaceMediaDeps,
@@ -577,6 +587,7 @@ export async function submitWorkspaceMedia(
           ...validated,
           ...(input.userPrompt === undefined ? {} : { userPrompt: input.userPrompt }),
           ...(idempotencyKey ? { idempotencyKey } : {}),
+          ...(input.consent ? { consent: input.consent } : {}),
           providerModelId: initial.providerModelId,
           ...(failover ? { failover } : {}),
           storageBytes,

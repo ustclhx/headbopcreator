@@ -19,6 +19,7 @@ import {
 } from './client.ts'
 import type { getHeadbopCreate } from './create.functions.ts'
 import {
+  AI_CONSENT,
   AI_MODES,
   AI_OPEN,
   AI_PHOTO_KEY,
@@ -161,7 +162,8 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
       setBusy(false)
       if (err instanceof AiRequestError) {
         pending.current = null
-        setError(errorText(err.code))
+        // 照片审核的拦截原因由服务端写好（含未扣积分）
+        setError(err.code === 'PHOTO_BLOCKED' && err.message ? err.message : errorText(err.code))
       } else setError(UNCONFIRMED)
     }
   }
@@ -259,12 +261,12 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
             <div className="flex items-start gap-3">
               <Checkbox id={termsId} checked={agreed} onCheckedChange={setAgreed} />
               <Label htmlFor={termsId} className="font-normal leading-snug">
-                This is a photo of me, or of my pet or a drawing I have the right to use.
+                {AI_CONSENT}
               </Label>
             </div>
             <p className="text-caption text-muted-foreground">
-              Only photos of yourself. No photos of others, no public figures, no one under 18, and
-              no nudity or sexual content. See{' '}
+              No celebrities or public figures, and no nudity, sexual, or violent content. We check
+              every photo before generating. See{' '}
               <a href="/terms" className="underline underline-offset-2">
                 Terms
               </a>

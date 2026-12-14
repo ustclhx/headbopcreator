@@ -14,8 +14,11 @@ export interface AiTask {
  * 断网、超时或无法解析的答复不是这种错误，结果不确定，重试要沿用同一个请求键。
  */
 export class AiRequestError extends Error {
-  constructor(readonly code: string) {
-    super(code)
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
   }
 }
 
@@ -23,8 +26,9 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(path, { ...init, cache: 'no-store' })
   const body: unknown = await response.json().catch(() => null)
   if (!response.ok) {
-    const code = (body as { error?: { code?: unknown } } | null)?.error?.code
-    if (typeof code === 'string') throw new AiRequestError(code)
+    const error = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error
+    if (typeof error?.code === 'string')
+      throw new AiRequestError(error.code, typeof error.message === 'string' ? error.message : '')
     throw new Error('AI_REQUEST_FAILED')
   }
   return body

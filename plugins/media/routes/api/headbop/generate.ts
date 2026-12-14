@@ -8,11 +8,20 @@ import { getFileMediaHttpDeps } from '../../../src/web/runtime.ts'
 export const Route = createFileRoute('/api/headbop/generate')({
   server: {
     handlers: {
-      POST: ({ request }) =>
-        handleHeadbopSubmit(request, {
+      POST: ({ request }) => {
+        const runtime = getWebRuntime()
+        const ai = runtime.ai?.available ? runtime.ai.value.workersAi : undefined
+        return handleHeadbopSubmit(request, {
           ...getFileMediaHttpDeps(),
-          storage: requireFileStorage(getWebRuntime()),
-        }),
+          storage: requireFileStorage(runtime),
+          review: {
+            prompt: runtime.config.MODERATION_PROMPT,
+            config: runtime.config.MODERATION_CONFIG,
+            // 绑定不接受中止信号；超时由审核自己的计时结束等待
+            run: ai?.available ? (model, input) => ai.value.run(model, input) : undefined,
+          },
+        })
+      },
     },
   },
 })

@@ -10,6 +10,10 @@ export const SITE_SUMMARY =
 export const BPM_MIN = 70
 export const BPM_MAX = 190
 /** AI 模式每次的积分价；模型配置（ai/models.ts）与功能表共用 */
+/** AI 生成提交前必须勾选的确认：生成页与 /terms 用同一句 */
+export const AI_CONSENT =
+  'I confirm I am 18+ and have my own or parental/guardian permission to upload this photo (no celebrities or unauthorized third parties).'
+
 export const AI_CREDITS = { avatar: 3, video: 8 } as const
 
 /** 首页标题下的要点：免费免登录只限 2D，AI 单列并注明用积分 */
@@ -410,7 +414,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'The free 2D maker runs entirely in your browser. Any photo you use there stays on your device—we never receive, store, or see it, your settings, or your exported files.',
           'If you sign in with Google, we store your email address, name, and credit balance to run your account.',
-          'If you use an AI mode, the photo you upload and the AI result are stored with your account and sent to our AI provider (fal.ai) to generate the result.',
+          'If you use an AI mode, the photo you upload and the AI result are stored with your account. Before generating, the photo is checked by an automated review that runs on Cloudflare Workers AI, then sent to our AI provider (fal.ai) to generate the result.',
           'Payments are handled by Stripe; we don’t see your card details.',
           'You can delete your account anytime in account settings.',
           'We use a privacy-friendly page counter (pvuv.ai) to count page views. It does not use cookies for advertising and does not build a profile of you.',
@@ -432,7 +436,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'The 2D maker is free to use; optional AI modes use paid credits. The service is provided as is, without warranties.',
           'Exports and AI results you generate are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports. If you use your own photo, make sure you have the right to use it.',
-          'AI modes: only upload a photo of yourself, or of your pet or a drawing you have the right to use. Photos of other people, of celebrities or public figures, or of anyone under 18 are not allowed, and neither is nudity or sexual content. We may remove content and close accounts that break these rules.',
+          `AI modes: before each upload you must confirm: “${AI_CONSENT}” Photos of celebrities or public figures, and nudity, sexual, or violent content are not allowed. We check every photo automatically before generating and reject it if we can’t confirm it’s allowed; rejected photos use no credits. We may remove content and close accounts that break these rules.`,
           'Credit packs are one-time purchases and expire 365 days after purchase. You can request a refund within 30 days of payment (subject to review); used credits are non-refundable. If an AI run fails, its credits are returned in full.',
           'Do not use the site to break the law or to overload the service.',
           `We may update these terms from time to time. Last updated ${CONTENT_UPDATED}.`,

@@ -30,6 +30,8 @@ export const HEADBOP_MODEL_ROWS = [
         prompt: promptParam(AI_MODES.avatar.prompt),
         image_url: imageParam,
         output_format: { enum: ['png'], type: 'string', title: 'Format', default: 'png' },
+        // fal 安全检查固定为默认档，用户与浏览器改不了（submit.server.ts 的 prepareHeadbopParams）
+        safety_tolerance: { enum: ['2'], type: 'string', title: 'Safety tolerance', default: '2' },
       },
     },
   },
@@ -57,6 +59,13 @@ export const HEADBOP_MODEL_ROWS = [
           type: 'boolean',
           title: 'Prompt optimizer',
           default: false,
+        },
+        // fal 安全检查固定开启
+        enable_safety_checker: {
+          enum: [true],
+          type: 'boolean',
+          title: 'Safety checker',
+          default: true,
         },
       },
     },
