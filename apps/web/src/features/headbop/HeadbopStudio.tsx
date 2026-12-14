@@ -36,92 +36,16 @@ import {
 } from './engine.ts'
 import { encodeGif } from './gif.ts'
 import { CharacterFace } from './PresetThumb.tsx'
+import {
+  BPM_MAX,
+  BPM_MIN,
+  clamp,
+  DEFAULTS,
+  parseSettings,
+  type Settings,
+  toQuery,
+} from './settings.ts'
 import { canEncodeOffline, encodeWebmOffline } from './webm-encode.ts'
-
-const BPM_MIN = 70
-const BPM_MAX = 190
-
-interface Settings {
-  c: CharacterId
-  s: StyleId
-  bpm: number
-  amp: number
-  bg: BackgroundId
-  bc: string
-  r: RatioId
-  top: string
-  bot: string
-  fx: boolean
-}
-
-const DEFAULTS: Settings = {
-  c: 'shiba',
-  s: 'classic',
-  bpm: 120,
-  amp: 1,
-  bg: 'radial',
-  bc: SOLID_COLORS[0],
-  r: '1:1',
-  top: '',
-  bot: '',
-  fx: false,
-}
-
-function clamp(v: number, lo: number, hi: number) {
-  return Math.min(hi, Math.max(lo, v))
-}
-
-function parseSettings(searchStr: string): Settings {
-  const q = new URLSearchParams(searchStr)
-  const pick = <T extends string>(key: string, list: readonly T[], fallback: T): T => {
-    const v = q.get(key)
-    return v !== null && (list as readonly string[]).includes(v) ? (v as T) : fallback
-  }
-  const num = (key: string, fallback: number, lo: number, hi: number) => {
-    const v = Number(q.get(key))
-    return q.get(key) !== null && Number.isFinite(v) ? clamp(v, lo, hi) : fallback
-  }
-  const bc = q.get('bc')
-  return {
-    c: resolveCharacterId(q.get('c')) ?? DEFAULTS.c,
-    s: pick(
-      's',
-      STYLES.map((x) => x.id),
-      DEFAULTS.s,
-    ),
-    bpm: Math.round(num('bpm', DEFAULTS.bpm, BPM_MIN, BPM_MAX)),
-    amp: Math.round(num('amp', DEFAULTS.amp, 0.2, 2) * 100) / 100,
-    bg: pick(
-      'bg',
-      BACKGROUNDS.map((x) => x.id),
-      DEFAULTS.bg,
-    ),
-    bc: bc && /^#[0-9a-f]{6}$/i.test(bc) ? bc.toLowerCase() : DEFAULTS.bc,
-    r: pick(
-      'r',
-      RATIOS.map((x) => x.id),
-      DEFAULTS.r,
-    ),
-    top: (q.get('top') ?? '').slice(0, 40),
-    bot: (q.get('bot') ?? '').slice(0, 40),
-    fx: q.get('fx') === '1',
-  }
-}
-
-function toQuery(s: Settings) {
-  const q = new URLSearchParams()
-  q.set('c', s.c)
-  q.set('s', s.s)
-  q.set('bpm', String(s.bpm))
-  if (s.amp !== DEFAULTS.amp) q.set('amp', String(s.amp))
-  q.set('bg', s.bg)
-  if (s.bg === 'solid') q.set('bc', s.bc)
-  if (s.r !== DEFAULTS.r) q.set('r', s.r)
-  if (s.top) q.set('top', s.top)
-  if (s.bot) q.set('bot', s.bot)
-  if (s.fx) q.set('fx', '1')
-  return q.toString()
-}
 
 const TEMPO_PRESETS: { label: string; bpm: number; style?: StyleId }[] = [
   { label: 'Chill', bpm: 95 },

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { BoundsPen } from '../../src/features/headbop/characters/bounds-pen.ts'
 import {
   CATEGORIES,
   CHARACTER_IDS,
@@ -10,8 +11,15 @@ import {
 import { REST_POSE } from '../../src/features/headbop/characters/pen.ts'
 import { recordSvg } from '../../src/features/headbop/characters/svg-pen.ts'
 import { PAGES, SITE_SUMMARY } from '../../src/features/headbop/content.ts'
-import { poseAt, STYLES } from '../../src/features/headbop/engine.ts'
+import {
+  captionSpace,
+  figureLayout,
+  poseAt,
+  RATIOS,
+  STYLES,
+} from '../../src/features/headbop/engine.ts'
 import { HOME_PRESETS, PRESETS } from '../../src/features/headbop/presets.ts'
+import { parseSettings, toQuery } from '../../src/features/headbop/settings.ts'
 
 describe('内置角色', () => {
   it('旧分享链接里的角色 id 仍然有效', () => {
@@ -34,6 +42,10 @@ describe('内置角色', () => {
     expect(resolveCharacterId('dj-skull')).toBe('rave-skull')
     expect(resolveCharacterId('smiley-ball')).toBe('spring-smile')
     expect(resolveCharacterId('nope')).toBeNull()
+    // 原型链上的键不能当成别名
+    for (const bad of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(resolveCharacterId(bad)).toBeNull()
+    }
   })
 
   it('6 个品类各至少 4 个角色，至少 24 个', () => {
@@ -72,4 +84,52 @@ describe('预设', () => {
     expect(HOME_PRESETS.map((p) => p.category)).toEqual(CATEGORIES.map((c) => c.id))
     expect(new Set(PRESETS.map((p) => p.id)).size).toBe(PRESETS.length)
   })
+})
+
+describe('页面入口的角色参数', () => {
+  it('非法 c 回到默认角色，重新生成的分享参数也是默认角色', () => {
+    for (const bad of ['constructor', 'toString', '__proto__', 'nope', '']) {
+      const settings = parseSettings(`c=${encodeURIComponent(bad)}&s=bounce`)
+      expect(settings.c).toBe('shiba')
+      expect(new URLSearchParams(toQuery(settings)).get('c')).toBe('shiba')
+    }
+  })
+
+  it('改过名的旧 id 打开新角色，分享链接写新 id', () => {
+    const settings = parseSettings('c=dj-skull')
+    expect(settings.c).toBe('rave-skull')
+    expect(new URLSearchParams(toQuery(settings)).get('c')).toBe('rave-skull')
+  })
+})
+
+describe('角色不出画布', () => {
+  it('全部角色 × 6 种律动 × 3 种画幅 × 默认与最大强度，整个循环都在画布（字幕之间）内', () => {
+    const misses: string[] = []
+    for (const c of CHARACTERS) {
+      for (const s of STYLES) {
+        for (const r of RATIOS) {
+          for (const amp of [1, 2]) {
+            for (const captions of [false, true]) {
+              const scene = { character: c.id, photo: null, style: s.id, amp }
+              const { unit, cx, neckY } = figureLayout(scene, r.w, r.h, captions, captions)
+              const cap = captions ? captionSpace(r.w, r.h) : 0
+              // 采样点与边界计算错开，检验采样够密
+              for (let i = 0; i < 41; i++) {
+                const pen = new BoundsPen()
+                pen.translate(cx, neckY)
+                pen.scale(unit, unit)
+                drawBuiltIn(pen, c.id, poseAt(s.id, 0.013 + (i * 2) / 41, amp))
+                const b = pen.box
+                if (b.minX < 0 || b.maxX > r.w || b.minY < cap || b.maxY > r.h - cap) {
+                  misses.push(`${c.id}/${s.id}/${r.id}/amp${amp}/cap${captions}`)
+                  break
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(misses).toEqual([])
+  }, 60_000)
 })

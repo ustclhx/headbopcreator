@@ -68,16 +68,17 @@ export type CharacterId = (typeof CHARACTERS)[number]['id']
 
 export const CHARACTER_IDS: readonly CharacterId[] = CHARACTERS.map((c) => c.id)
 
-/** 改过名的角色 id：旧分享链接里的 c 参数照常打开对应角色 */
-const RENAMED: Readonly<Record<string, CharacterId>> = {
-  'smiley-ball': 'spring-smile',
-  'dj-skull': 'rave-skull',
-}
+/** 改过名的角色 id：旧分享链接里的 c 参数照常打开对应角色。用 Map，不会查到 constructor 之类的原型键 */
+const RENAMED: ReadonlyMap<string, CharacterId> = new Map([
+  ['smiley-ball', 'spring-smile'],
+  ['dj-skull', 'rave-skull'],
+])
 
+/** 查询串里的角色值归一化成有效 id；未知值返回 null，由入口回到默认角色 */
 export function resolveCharacterId(id: string | null): CharacterId | null {
   if (id === null) return null
   if ((CHARACTER_IDS as readonly string[]).includes(id)) return id as CharacterId
-  return RENAMED[id] ?? null
+  return RENAMED.get(id) ?? null
 }
 
 export function getCharacter(id: string): CharacterDef<CharacterId> {
@@ -127,8 +128,8 @@ function drawPhotoHead(ctx: CanvasRenderingContext2D, photo: PhotoHead) {
   ctx.restore()
 }
 
-function drawPhotoBody(ctx: CanvasRenderingContext2D, pose: Pose) {
-  // 卡通颈肩：短脖子加圆肩，T 恤色
+/** 照片模式的卡通颈肩：短脖子加圆肩，T 恤色 */
+function photoBodyShape(ctx: Pen) {
   roundRect(ctx, -22, -14, 44, 40, 14)
   fillStroke(ctx, '#f5c9a6')
   ctx.beginPath()
@@ -139,6 +140,10 @@ function drawPhotoBody(ctx: CanvasRenderingContext2D, pose: Pose) {
   ctx.quadraticCurveTo(0, 44, -40, 18)
   ctx.closePath()
   fillStroke(ctx, '#5b8cff')
+}
+
+function drawPhotoBody(ctx: CanvasRenderingContext2D, pose: Pose) {
+  photoBodyShape(ctx)
   ctx.save()
   ctx.translate(0, 80 + pose.arm * 10)
   ctx.fillStyle = '#ffffff'
@@ -202,5 +207,31 @@ export function drawCharacter(
       if (photo.body) drawPhotoBody(ctx, pose)
     },
     () => drawPhotoHead(ctx, photo),
+  )
+}
+
+/** 只画轮廓用于量范围：内置角色照常画，照片头用同尺寸的椭圆代替 */
+export function drawFigureOutline(
+  ctx: Pen,
+  id: CharacterId,
+  pose: Pose,
+  photo?: Pick<PhotoHead, 'shape' | 'outline' | 'body'> | null,
+) {
+  if (!photo) {
+    drawBuiltIn(ctx, id, pose)
+    return
+  }
+  const rx = (photo.shape === 'circle' ? PHOTO_R : PHOTO_R * 0.82) + (photo.outline ? 14 : 0)
+  const ry = PHOTO_R + (photo.outline ? 14 : 0)
+  posed(
+    ctx,
+    pose,
+    () => {
+      if (photo.body) photoBodyShape(ctx)
+    },
+    () => {
+      ellipse(ctx, 0, 0, rx, ry)
+      ctx.fill()
+    },
   )
 }
