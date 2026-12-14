@@ -1,0 +1,403 @@
+name: CI
+
+on:
+  pull_request:
+    # labeled：打「可以合并」标签时跑合并前整套检查（scripts/ci/plan.mjs 的 READY_LABEL，docs/ci.md §2）。
+    # 其他标签的 labeled 事件只跑一个秒级的 result（显示为 CI ignored label），不进同一取消分组、不跑任何检查。
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      probe_sha:
+        description: 'Only log whether a main push of this SHA would reuse PR CI (always runs full)'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # PR 新提交取消旧运行；main 每个提交独立分组且不取消：被取消的 main 运行没有成功结论，
+  # 该 SHA 既不会触发 staging 发布，也无法通过生产发布门禁。
+  # 无关标签的 labeled 事件按 run_id 独立分组，不会取消正在跑的整套检查（标签字面量由 scripts/ci/workflows.test.mjs 核对）。
+  group: ci-${{ (github.event.action == 'labeled' && github.event.label.name != '可以合并') && github.run_id || (github.event_name == 'pull_request' && github.ref || github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == '可以合并') }}
+
+env:
+  # 恢复的缓存条目保留原 mtime；按年龄与体积淘汰，避免 restore-keys 链无限增长。
+  TURBO_CACHE_MAX_AGE: 7d
+  TURBO_CACHE_MAX_SIZE: 2GB
+
+jobs:
+  # 计划规则与安全条件见 scripts/ci/plan.mjs：
+  # full 跑全部 job；fast（PR 未打「可以合并」）只跑 lint、build 的类型检查、test-packages 与 test-web 的单元测试；
+  # docs 只跑 lint 里的文档校验（pnpm check:docs，不跑测试）；reuse 表示 PR 已在同一棵树上全量通过，跳过其余全部 job。
+  # 被 if 跳过的 job 不影响运行结论，workflow_run 与发布门禁看到的仍是 success。
+  changes:
+    # 无关标签的 labeled 事件：本 job 与其后全部检查跳过，只剩 result
+    if: github.event.action != 'labeled' || github.event.label.name == '可以合并'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          CI_PLAN_PROBE_SHA: ${{ inputs.probe_sha }}
+        run: node scripts/ci/plan.mjs
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.mode != 'reuse'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-workspace
+      # 只改文档：只做读取文档、技能与登记表的校验（biome、第三方登记表、技能一致性），不跑测试
+      - if: needs.changes.outputs.mode == 'docs'
+        run: pnpm check:docs
+      - name: Lint added migration SQL
+        if: needs.changes.outputs.mode != 'docs'
+        env:
+          MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$MIGRATION_BASE" ] || [[ "$MIGRATION_BASE" =~ ^0+$ ]]; then
+            MIGRATION_BASE=$(git hash-object -t tree /dev/null)
+          fi
+          node scripts/production/lint-migrations.mjs "$MIGRATION_BASE"
+      # lockfile 必须已去重，且 drizzle-orm / react 只有一个实例（scripts/check-singletons.mjs 说明了原因）
+      - if: needs.changes.outputs.mode != 'docs'
+        run: pnpm dedupe --check
+      - if: needs.changes.outputs.mode != 'docs'
+        run: pnpm check:singletons
+      - if: needs.changes.outputs.mode != 'docs'
+        run: pnpm check:deps
+      - if: needs.changes.outputs.mode != 'docs'
+        run: pnpm check
+      # 测试写死界面文字的存量基线只许减少：对照合并请求的目标提交（推送时对照推送前的提交）；
+      # 目标还没有基线时以目标提交上的实际扫描结果为上限
+      - name: Test copy baseline must not grow
+        if: needs.changes.outputs.mode != 'docs'
+        env:
+          COPY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # 新增的测试数据例外须在合并请求说明里逐条列出文件路径与原文
+          PR_BODY: ${{ github.event.pull_request.body }}
+          # 推送到主分支没有合并请求说明可读，新增例外已在合并请求的检查里核对过；只在合并请求上要求说明
+          CHECK_PR_DESCRIPTION: ${{ github.event_name == 'pull_request' }}
+        run: |
+          # 新建分支的首次推送没有推送前提交（全 0），只有这种情况跳过；读不到其他提交时脚本报错
+          if [ -z "$COPY_BASE" ] || [[ "$COPY_BASE" =~ ^0+$ ]]; then
+            echo "没有基准提交，跳过"
+            exit 0
+          fi
+          node scripts/check-test-copy.mjs --base "$COPY_BASE"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.mode == 'fast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TURBO_CACHE_DIR: ${{ github.workspace }}/.turbo/cache
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      # 未改动的包命中缓存；缓存安全依赖 turbo.json 的 inputs（scripts/check-turbo-inputs.mjs 检查）
+      - uses: actions/cache@v5
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm typecheck
+      # 生产构建与链接图只在合并前整套检查（full）里跑；fast 只做类型检查
+      # turbo run build：没有 build 脚本的包会被跳过
+      - if: needs.changes.outputs.mode == 'full'
+        run: pnpm build
+      # 构建后链接图检查（docs/seo-internal-linking.md）：复用上一步的 web 生产构建产物启动 vite preview 抓取，
+      # 不重复构建、不需要数据库；模式取 template.config.ts 的 seo.linking.mode（模板为 enforce）
+      - name: Check internal link graph
+        if: needs.changes.outputs.mode == 'full'
+        run: pnpm --filter @headbopcreator/web check:links
+
+  # pnpm test 拆成两个 job：web 的 vitest 最慢，且它与 jobs 共享 jobs.lastCronAt 键而在同一库中串行；
+  # 各用独立的临时 Postgres 后可以并行。两个 job 合起来仍是 turbo run test 的全部任务。
+  test-packages:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.mode == 'fast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # 集成测试（db、auth、billing、credits、entitlements、storage、jobs）使用的本地 Postgres，
+    # 账号与权限按 infra/local/initdb 的约定初始化。
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: headbopcreator_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d headbopcreator_ci"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # 设置后各包的 vitest.config.ts 才会运行集成测试（CI 中缺省或为空时跳过）；各包 test 任务须在 turbo.json 透传。
+      # fast 模式只跑单元测试：连接串留空，集成测试留给合并前的 full。
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: ${{ needs.changes.outputs.mode == 'full' && 'postgres://app:app@localhost:5432/headbopcreator_ci' || '' }}
+      MIGRATION_DATABASE_URL: ${{ needs.changes.outputs.mode == 'full' && 'postgres://migrator:migrator@localhost:5432/headbopcreator_ci' || '' }}
+      TURBO_CACHE_DIR: ${{ github.workspace }}/.turbo/cache
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+        with:
+          database: ${{ needs.changes.outputs.mode == 'full' && 'headbopcreator_ci' || '' }}
+      - uses: actions/cache@v5
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      # entitlements / jobs 的测试导入 apps/web 源码，需要 web typecheck 生成的路由、文案与内容
+      - name: Generate web route tree, messages and content
+        working-directory: apps/web
+        run: |
+          node scripts/generate-route-tree.mjs
+          node scripts/compile-messages.mjs
+          node scripts/build-content.mjs
+      - run: pnpm exec turbo run test --filter='!@headbopcreator/web'
+      # growth:provision 的 admin-token 步骤直连数据库签发令牌，用同一个临时库跑集成测试（不经 turbo）
+      - if: needs.changes.outputs.mode == 'full'
+        run: pnpm test:growth:db
+
+  test-web:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.mode == 'fast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: headbopcreator_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d headbopcreator_ci"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # 同 test-packages：fast 模式连接串留空，只跑单元测试
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: ${{ needs.changes.outputs.mode == 'full' && 'postgres://app:app@localhost:5432/headbopcreator_ci' || '' }}
+      MIGRATION_DATABASE_URL: ${{ needs.changes.outputs.mode == 'full' && 'postgres://migrator:migrator@localhost:5432/headbopcreator_ci' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+        with:
+          database: ${{ needs.changes.outputs.mode == 'full' && 'headbopcreator_ci' || '' }}
+      - name: Generate web route tree, messages and content
+        working-directory: apps/web
+        run: |
+          node scripts/generate-route-tree.mjs
+          node scripts/compile-messages.mjs
+          node scripts/build-content.mjs
+      # 每日领取提示的组件回归在 Chromium（默认 headless shell）中验证真实 effect 和重渲染；
+      # 复用浏览器缓存与 apt 超时重试，apt 镜像慢时曾让整步耗时 5 分钟以上。
+      - uses: ./.github/actions/install-chromium
+      # --only：依赖包的 typecheck / test 由 build 与 test-packages 覆盖；web 测试自行迁移本 job 的数据库
+      - run: pnpm exec turbo run test --filter=@headbopcreator/web --only
+      # 去掉全部可选插件再跑 web 类型检查与单元测试（本地约 30 秒）：核心测试写死插件的路由、文案键或栏目时，
+      # 生成项目按需去掉插件后会失败。单测要本 job 装的 Chromium；只在整套检查跑；
+      # 临时改写 template.config.ts，放在本 job 最后，结束后恢复
+      - name: Web typecheck and unit tests without optional plugins
+        if: needs.changes.outputs.mode == 'full'
+        run: pnpm check:without-plugins
+
+  # Node 目标拆成三组并行；与 CF job 完全独立的临时数据服务，不读取 staging secrets 或执行部署。
+  node-web:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services: &node-services
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: headbopcreator_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d headbopcreator_ci"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env: &node-env
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgres://app:app@localhost:5432/headbopcreator_ci
+      MIGRATION_DATABASE_URL: postgres://migrator:migrator@localhost:5432/headbopcreator_ci
+      TEST_VALKEY_URL: redis://localhost:6379
+      APP_VERSION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+        with:
+          database: headbopcreator_ci
+      - name: Run Node unit and isolated business integration tests
+        run: pnpm --filter @headbopcreator/web test:node
+
+  node-jobs:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services: *node-services
+    env: *node-env
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+        with:
+          database: headbopcreator_ci
+      - name: Run Node jobs tests
+        run: pnpm --filter @headbopcreator/jobs test:node
+      - name: Smoke Node jobs production entry
+        run: pnpm --filter @headbopcreator/jobs test:node:integration
+
+  node-build:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services: *node-services
+    env: *node-env
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+        with:
+          database: headbopcreator_ci
+      - name: Build Node production outputs
+        run: pnpm build:node
+      # 拆分前由同 job 的前序测试迁移业务库与 DBOS 系统表（apps/jobs/test/node-jobs-setup.ts）；
+      # 生产入口不自行迁移，独立 job 需显式执行，否则 jobs 以 JOB_ENGINE_START_FAILED 退出。
+      - name: Migrate temporary database
+        run: |
+          pnpm --filter @headbopcreator/db db:migrate
+          pnpm --filter @headbopcreator/platform dbos:migrate
+      - name: Smoke Node production HTTP server
+        run: pnpm --filter @headbopcreator/web test:node:production
+
+  # 合并前整套检查里的端到端冒烟（GitHub 机器）。公开仓库不注册自建执行机（docs/ci.md §8）。
+  e2e-smoke:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    # 正常约 2–3 分钟；留出 apt 镜像偶发缓慢的余量，单步再设上限避免挂死占满整个 job。
+    timeout-minutes: 16
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: headbopcreator_ci_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d headbopcreator_ci_e2e"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgres://app:app@localhost:5432/headbopcreator_ci_e2e
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_CACHED: postgres://app:app@localhost:5432/headbopcreator_ci_e2e
+      MIGRATION_DATABASE_URL: postgres://migrator:migrator@localhost:5432/headbopcreator_ci_e2e
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare-local-tests
+        with:
+          database: headbopcreator_ci_e2e
+      - name: Run local e2e smoke
+        run: pnpm --filter @headbopcreator/web test:e2e:smoke
+      # 只上传 HTML report；冒烟配置禁用 trace、video 和 screenshot，不上传服务器日志。
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: playwright-smoke-report
+          path: apps/web/playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # 全量模式下全部 job 成功的记录。job 名携带被测合并树，main push 据此判断能否复用
+  # （scripts/ci/plan.mjs 的 findReuse）；增删上面的 job 时同步 needs。
+  tested:
+    name: tested-tree ${{ needs.changes.outputs.tree }}
+    needs: [changes, lint, build, test-packages, test-web, node-web, node-jobs, node-build, e2e-smoke]
+    if: needs.changes.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "全部 job 已在树 $TREE 上通过"
+        env:
+          TREE: ${{ needs.changes.outputs.tree }}
+
+  # 合并前必须通过的总检查（分支保护只要求它）：汇总上面全部 job，跳过的不算失败，
+  # 所以只改文档的 PR 也会出结果。fast 模式下改名为「CI quick checks」，不产生「CI result」，
+  # 分支保护会一直等到打「可以合并」标签后的整套检查给出结果。增删上面的 job 时同步 needs。
+  # 无关标签事件里本 job 照常运行（不跳过）并改名「CI ignored label」：跳过的 job 会以 skipped 结论
+  # 出现在检查列表，若沿用「CI result」这个名字会被分支保护当成通过。
+  result:
+    name: ${{ (github.event.action == 'labeled' && github.event.label.name != '可以合并') && 'CI ignored label' || (needs.changes.outputs.mode == 'fast' && 'CI quick checks' || 'CI result') }}
+    needs: [changes, lint, build, test-packages, test-web, node-web, node-jobs, node-build, e2e-smoke, tested]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          MODE: ${{ needs.changes.outputs.mode }}
+          RESULTS: ${{ toJSON(needs.*.result) }}
+          IGNORED_LABEL: ${{ (github.event.action == 'labeled' && github.event.label.name != '可以合并') && github.event.label.name || '' }}
+        run: |
+          if [ -n "$IGNORED_LABEL" ]; then
+            echo "标签「$IGNORED_LABEL」与合并前检查无关，本次不跑检查" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "模式：${MODE:-未知}；各 job：$RESULTS"
+          if [ -z "$MODE" ] || jq -e 'any(.[]; . == "failure" or . == "cancelled")' <<< "$RESULTS" > /dev/null; then
+            echo "::error::有 job 失败、被取消，或没算出 CI 模式"
+            exit 1
+          fi
+          if [ "$MODE" = fast ]; then
+            echo "快检查已通过；合并前给 PR 打「可以合并」标签，跑整套检查（docs/ci.md §2）" >> "$GITHUB_STEP_SUMMARY"
+          fi

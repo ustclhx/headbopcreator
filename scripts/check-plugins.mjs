@@ -1,0 +1,235 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { PLUGIN_ADMIN_MESSAGES_DIR, pluginsForTarget, resolvePlugins } from '@headbopcreator/config'
+import { adminMatchProblems, adminSectionProblems } from '@headbopcreator/config/admin-sections'
+import * as ts from 'typescript/unstable/ast'
+import { parseFiles } from './check-deps.mjs'
+import { isMain } from './lib/is-main.mjs'
+import { loadPluginManifests, loadTemplateConfig, REPO_ROOT } from './plugins/plugins.mjs'
+import { parseJsonc } from './production/check-wrangler-envs.mjs'
+
+function checkManifestPaths(loaded) {
+  const problems = []
+  for (const { manifest, dir } of loaded) {
+    const paths = [
+      ...Object.entries(manifest.entries ?? {}).map(([kind, path]) => [
+        `entries.${kind}`,
+        path,
+        'file',
+      ]),
+      ...(manifest.routes ? [['routes.dir', manifest.routes.dir, 'directory']] : []),
+      ...(manifest.messages ? [['messages', manifest.messages, 'directory']] : []),
+      ...(manifest.adminMessages ? [['adminMessages', manifest.adminMessages, 'directory']] : []),
+    ]
+    for (const [field, path, kind] of paths) {
+      const info = statSync(join(dir, path), { throwIfNoEntry: false })
+      const location = `plugins/${manifest.id}/plugin.ts: ${field} ${path}`
+      if (!info) problems.push(`${location} does not exist`)
+      else if (kind === 'file' ? !info.isFile() : !info.isDirectory())
+        problems.push(`${location} must be a ${kind}`)
+    }
+    // 有后台文案目录却没声明时，构建不编译它，后台页面取不到这些文案
+    if (
+      !manifest.adminMessages &&
+      statSync(join(dir, PLUGIN_ADMIN_MESSAGES_DIR), { throwIfNoEntry: false })?.isDirectory()
+    )
+      problems.push(
+        `plugins/${manifest.id}/plugin.ts: has ${PLUGIN_ADMIN_MESSAGES_DIR}/ but does not declare adminMessages: '${PLUGIN_ADMIN_MESSAGES_DIR}'`,
+      )
+  }
+  return problems
+}
+
+function wranglerBindings(env) {
+  const sections = {
+    ai: env.ai ? [env.ai] : [],
+    durable_object: env.durable_objects?.bindings ?? [],
+    hyperdrive: env.hyperdrive ?? [],
+    kv: env.kv_namespaces ?? [],
+    queue: env.queues?.producers ?? [],
+    r2: env.r2_buckets ?? [],
+    rate_limit: env.ratelimits ?? [],
+    service: env.services ?? [],
+    workflow: env.workflows ?? [],
+  }
+  return Object.entries(sections).flatMap(([kind, bindings]) =>
+    bindings.map((binding) => ({
+      kind,
+      name: kind === 'durable_object' || kind === 'rate_limit' ? binding.name : binding.binding,
+      className: binding.class_name,
+    })),
+  )
+}
+
+function pluginClassOwners(loaded) {
+  const owners = new Map()
+  for (const { manifest } of loaded) {
+    for (const binding of [...(manifest.bindings?.web ?? []), ...(manifest.bindings?.jobs ?? [])]) {
+      if (!binding.className) continue
+      const key = `${binding.kind}:${binding.className}`
+      if (!owners.has(key)) owners.set(key, new Set())
+      owners.get(key).add(manifest.id)
+    }
+  }
+  return owners
+}
+
+const literal = (node) =>
+  node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : null
+
+/** 读 web 入口里 adminNav 的 section / to / matches 与 adminSections 的 id（按语法树，只认字面量） */
+function readAdminSections(source) {
+  const found = { nav: [], sections: [], dynamic: [] }
+  const visit = (node) => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      ts.isIdentifier(node.name) &&
+      (node.name.text === 'adminNav' || node.name.text === 'adminSections') &&
+      ts.isArrayLiteralExpression(node.initializer)
+    ) {
+      const nav = node.name.text === 'adminNav'
+      for (const element of node.initializer.elements) {
+        if (!ts.isObjectLiteralExpression(element)) {
+          found.dynamic.push(node.name.text)
+          continue
+        }
+        const props = new Map()
+        for (const prop of element.properties)
+          if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name))
+            props.set(prop.name.text, prop.initializer)
+        const key = nav ? 'section' : 'id'
+        const value = literal(props.get(key))
+        if (value === null) found.dynamic.push(`${node.name.text}.${key}`)
+        else if (nav) {
+          const item = { to: literal(props.get('to')) ?? '?', section: value }
+          const matches = props.get('matches')
+          if (matches && !ts.isArrayLiteralExpression(matches))
+            found.dynamic.push('adminNav.matches')
+          else if (matches) {
+            item.matches = []
+            for (const prefix of matches.elements) {
+              const text = literal(prefix)
+              if (text === null) found.dynamic.push('adminNav.matches')
+              else item.matches.push(text)
+            }
+          }
+          found.nav.push(item)
+        } else found.sections.push(value)
+      }
+      return
+    }
+    node.forEachChild(visit)
+  }
+  visit(source)
+  return found
+}
+
+/** 核心后台页面地址（apps/web/src/routes/admin 的文件路由，不含带参数的详情页） */
+function coreAdminAddresses(root) {
+  const dir = join(root, 'apps/web/src/routes/admin')
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return []
+  const addresses = new Set()
+  for (const file of readdirSync(dir, { recursive: true })) {
+    if (!/\.tsx?$/.test(file) || file.includes('$')) continue
+    const segments = file.replace(/\.tsx?$/, '').split(/[/.]/)
+    if (['index', 'route'].includes(segments.at(-1))) segments.pop()
+    addresses.add(['/admin', ...segments].join('/'))
+  }
+  return [...addresses]
+}
+
+/** 启用插件的后台菜单栏目（admin-charts-console 决策 6）：与 web 扩展单测同一规则 */
+function checkAdminSections(root, included) {
+  const files = {}
+  for (const { manifest } of included) {
+    const web = manifest.entries?.web
+    // 入口文件不存在时 checkManifestPaths 已报出
+    const path = web && join(root, 'plugins', manifest.id, web)
+    if (path && statSync(path, { throwIfNoEntry: false })?.isFile())
+      files[`plugins/${manifest.id}/${web}`] = readFileSync(path, 'utf8')
+  }
+  const parsed = parseFiles(files, readAdminSections)
+  const nav = []
+  const sections = []
+  const problems = []
+  for (const { manifest } of included) {
+    const web = manifest.entries?.web
+    const found = web && parsed.get(`plugins/${manifest.id}/${web}`)
+    if (!found) continue
+    nav.push(...found.nav.map((item) => ({ plugin: manifest.id, ...item })))
+    sections.push(...found.sections.map((id) => ({ plugin: manifest.id, id })))
+    for (const field of found.dynamic)
+      problems.push(
+        `plugins/${manifest.id}/${web}: ${field} 须写字符串字面量，插件检查才能核对栏目`,
+      )
+  }
+  return [
+    ...problems,
+    ...adminSectionProblems({ nav, sections }),
+    ...adminMatchProblems({ core: coreAdminAddresses(root), nav }),
+  ]
+}
+
+export async function checkPlugins(root = REPO_ROOT) {
+  const [config, loaded] = await Promise.all([loadTemplateConfig(root), loadPluginManifests(root)])
+  const resolved = resolvePlugins(
+    config,
+    loaded.map(({ manifest }) => manifest),
+  )
+  const { included } = pluginsForTarget(resolved, 'cloudflare')
+  const enabled = new Set(included.map(({ manifest }) => manifest.id))
+  const owners = pluginClassOwners(loaded)
+  const problems = [...checkManifestPaths(loaded), ...checkAdminSections(root, included)]
+
+  for (const app of ['web', 'jobs']) {
+    const file = `apps/${app}/wrangler.jsonc`
+    const wrangler = parseJsonc(readFileSync(join(root, file), 'utf8'))
+    const { staging = {}, production = {}, ...other } = wrangler.env ?? {}
+    const environments = [
+      ['top-level', wrangler],
+      ['env.staging', staging],
+      ['env.production', production],
+      ...Object.entries(other).map(([name, env]) => [`env.${name}`, env]),
+    ]
+    for (const [environment, env] of environments) {
+      const bindings = wranglerBindings(env)
+      const location = `${file} ${environment}`
+      for (const { manifest } of included) {
+        for (const declared of manifest.bindings?.[app] ?? []) {
+          const matches = bindings.filter(({ name }) => name === declared.name)
+          const label = `${location}: plugin ${manifest.id} binding ${declared.name}`
+          if (matches.length === 0 && !declared.optional)
+            problems.push(`${label} is missing (expected ${declared.kind})`)
+          for (const binding of matches) {
+            if (binding.kind !== declared.kind)
+              problems.push(`${label} has kind ${binding.kind}, expected ${declared.kind}`)
+            else if (declared.className && binding.className !== declared.className)
+              problems.push(
+                `${label} references ${binding.className ?? 'no class'}, expected ${declared.className}`,
+              )
+          }
+        }
+      }
+      // 跨 Worker 绑定可以改名，按实际引用的类标识所属插件。
+      for (const { name, kind, className } of bindings) {
+        const plugins = owners.get(`${kind}:${className}`)
+        if (plugins && ![...plugins].some((id) => enabled.has(id)))
+          problems.push(
+            `${location}: remove ${kind} binding ${name} (${className} belongs to disabled plugin ${[...plugins].join(', ')})`,
+          )
+      }
+    }
+  }
+  return problems
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    const problems = await checkPlugins()
+    for (const problem of problems) console.error(problem)
+    if (problems.length) process.exitCode = 1
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error)
+    process.exitCode = 1
+  }
+}

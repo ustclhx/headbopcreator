@@ -1,0 +1,18 @@
+Acme
+
+
+Verify your email
+
+Hi Ada,
+
+Click below to verify your email for Acme.
+
+Verify email https://acme.test/api/auth/verify-email?token=tok_verify
+
+Copy this link if the button does not work:
+
+https://acme.test/api/auth/verify-email?token=tok_verify
+
+----------------------------------------
+
+If you did not create a Acme account, ignore this email.

@@ -1,0 +1,5 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "ui_preview_share_cards_desc": "Live-rendered share cards from sample data. Compare with share-cards/Card.dc.html.",
+  "ui_preview_share_cards_alt": "Share card preview: {variant}, {mode}"
+}

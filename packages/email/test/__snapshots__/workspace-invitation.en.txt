@@ -1,0 +1,20 @@
+Acme
+
+
+Join the team account Research Lab
+
+Hi,
+
+Grace has invited you to join the team account Research Lab on Acme as an admin.
+
+This invitation expires in 7 days.
+
+Accept invitation https://acme.test/invite/0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+
+Copy this link if the button does not work:
+
+https://acme.test/invite/0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+
+----------------------------------------
+
+If you were not expecting this invitation, you can ignore this email.

@@ -1,0 +1,14 @@
+{
+  "app_workspace_not_found": "未找到账户",
+  "app_workspace_no_access": "账户不存在，或你没有访问权限。",
+  "app_go_workspace": "返回工作台",
+  "app_document_title": "{name} · 账户",
+  "app_personal_workspace": "个人账户",
+  "app_team_workspace": "团队账户",
+  "app_role": "你的角色：{role}",
+  "app_readonly": "团队功能已关闭，此团队账户目前只能查看。",
+  "app_chat": "对话",
+  "app_workspace_settings": "账户设置",
+  "app_billing": "计费",
+  "app_usage": "用量"
+}

@@ -1,0 +1,39 @@
+{
+  "name": "@headbopcreator/plugin-media",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/web/ai-media/client.ts",
+    "./parameter-form": "./src/web/ai-media/parameter-form.tsx",
+    "./polling": "./src/web/ai-media/polling.ts",
+    "./schema": "./src/web/ai-media/schema.ts",
+    "./submit.server": "./src/web/submit.server.ts",
+    "./tasks-client": "./src/web/ai-media/tasks-client.ts"
+  },
+  "dependencies": {
+    "@headbopcreator/ai": "workspace:*",
+    "@headbopcreator/auth": "workspace:*",
+    "@headbopcreator/billing": "workspace:*",
+    "@headbopcreator/config": "workspace:*",
+    "@headbopcreator/credits": "workspace:*",
+    "@headbopcreator/db": "workspace:*",
+    "@headbopcreator/entitlements": "workspace:*",
+    "@headbopcreator/platform": "workspace:*",
+    "@headbopcreator/shared": "workspace:*",
+    "@headbopcreator/storage": "workspace:*",
+    "@headbopcreator/ui": "workspace:*",
+    "@sentry/cloudflare": "^11.6.0",
+    "@tanstack/react-router": "^1.170.41",
+    "@tanstack/react-start": "^1.168.60",
+    "drizzle-orm": "^0.45.3",
+    "react": "^19.3.0",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "vitest": "^4.1.11"
+  }
+}

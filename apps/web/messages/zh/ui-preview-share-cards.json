@@ -1,0 +1,5 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "ui_preview_share_cards_desc": "用示例数据实时渲染的分享卡片，对照设计稿 share-cards/Card.dc.html。",
+  "ui_preview_share_cards_alt": "分享卡片预览：{variant}，{mode}"
+}
