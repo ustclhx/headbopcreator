@@ -102,17 +102,28 @@ export default {
     return withSecurityNonce(nonce, () =>
       withLogContext(context, async () => {
         try {
-          const invalid = checkEnv(env)
+          // 环境校验延后到真正需要时：项目闸门与命中的预渲染静态资源先于校验返回，不触发校验与 env.invalid 日志
+          // （headbopcreator 纯静态部署按设计校验不通过）。staticFirst 为 false 或动态请求时才校验。
+          let checked: Response | null | undefined
+          const envInvalid = () => {
+            if (checked === undefined) checked = checkEnv(env)
+            return checked
+          }
           // 公开页面优先（public-site-availability）：项目闸门与命中的预渲染静态资源先于环境校验结果返回，
           // 静态 HTML 不使用运行时绑定；只有动态请求因校验失败返回 500。项目可用 staticFirst 关闭。
-          const asset = await responseBeforeRuntime(request, { env, envValid: !invalid })
+          const asset = await responseBeforeRuntime(request, {
+            env,
+            get envValid() {
+              return !envInvalid()
+            },
+          })
           if (asset) {
             const response = await withStaticSecurityHeaders(asset, security)
             response.headers.set('x-request-id', context.requestId)
             return response
           }
           const response =
-            invalid ??
+            envInvalid() ??
             (await withWebRuntime(createCloudflareWebRuntime(env, requestMeta, ctx), () =>
               worker.fetch(request, env, ctx),
             ))

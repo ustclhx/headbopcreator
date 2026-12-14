@@ -552,7 +552,15 @@ export default function HeadbopStudio() {
           track.requestFrame()
           pushed++
         }
-        // 最后一帧保留一帧时长再停
+        // MediaRecorder 停止时会丢掉最后推入的一帧：到点后再推一帧（循环的首帧，与第 total 帧相同），
+        // 让第 total - 1 帧完整保留一帧时长，然后再停
+        if (!hidden) {
+          const due = start + (total * 1000) / FPS
+          const wait = due - performance.now()
+          if (wait > 1) await new Promise((r) => setTimeout(r, wait))
+          renderFrame(ctx, sc, size.w, size.h, total / FPS, { preview: false })
+          track.requestFrame()
+        }
         await new Promise((r) => setTimeout(r, 1000 / FPS))
       } finally {
         document.removeEventListener('visibilitychange', onVis)
@@ -575,7 +583,7 @@ export default function HeadbopStudio() {
       }
       download(blob, `${baseName}.webm`)
       setStatus(
-        `WebM saved · ${(pushed / FPS).toFixed(1)}s · ${pushed} frames${base.bg === 'transparent' ? ' (white background)' : ''}`,
+        `WebM saved · ${beats} beats · ~${seconds.toFixed(1)}s${base.bg === 'transparent' ? ' (white background)' : ''}`,
       )
     } catch {
       setStatus('Couldn’t export WebM. Try downloading a GIF instead.')
