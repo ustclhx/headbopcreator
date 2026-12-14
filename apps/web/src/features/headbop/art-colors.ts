@@ -51,5 +51,9 @@ export const STAGE_FRAME = {
   boxShadow: `6px 6px 0 ${STUDIO.ink}`,
 } as const
 
-export const SELECTED_TILE = { backgroundColor: STUDIO.accent, borderColor: STUDIO.ink } as const
+/** 选中的角色格：内描边，不会被横滑容器裁掉 */
+export const SELECTED_TILE = {
+  backgroundColor: STUDIO.accent,
+  boxShadow: `inset 0 0 0 3px ${STUDIO.ink}`,
+} as const
 export const ACCENT_DOT = { backgroundColor: STUDIO.accent, borderColor: STUDIO.ink } as const
