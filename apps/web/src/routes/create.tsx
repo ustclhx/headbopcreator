@@ -1,6 +1,7 @@
 import { createFileRoute, isRedirect, redirect } from '@tanstack/react-router'
 import { getHeadbopCreate } from '../features/headbop/ai/create.functions.ts'
 import { HeadbopCreatePage } from '../features/headbop/ai/create-page.tsx'
+import { useSignedInHint } from '../features/i18n/signed-in.ts'
 import { MarketingShell } from '../features/marketing/marketing-shell.tsx'
 import { compactSearch, optionalEnum } from '../features/routing/search.ts'
 
@@ -28,6 +29,8 @@ export const Route = createFileRoute('/create')({
 })
 
 function CreateRoute() {
+  // 本页需要登录：记下客户端登录标记，页头据此显示 Account 而不是 Sign in
+  useSignedInHint()
   const page = Route.useLoaderData()
   const { mode } = Route.useSearch()
   return (
