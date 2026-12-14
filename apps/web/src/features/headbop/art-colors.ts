@@ -34,3 +34,22 @@ export const ART = {
   cfff: '#fff',
   blush: 'rgba(255,120,140,0.55)',
 } as const
+
+/** 工作台强调色：沿用插画的暖黄与深紫描边 */
+export const STUDIO = { accent: '#ffd23f', ink: '#2a1f3d' } as const
+
+/** 在工作台范围内覆盖主色 token：主按钮、选中态、滑块都变成暖黄底配深紫字 */
+export const STUDIO_THEME = {
+  '--primary': STUDIO.accent,
+  '--primary-foreground': STUDIO.ink,
+} as Record<string, string>
+
+/** 舞台外框：暖黄底、深紫描边、贴纸式硬阴影 */
+export const STAGE_FRAME = {
+  backgroundColor: STUDIO.accent,
+  borderColor: STUDIO.ink,
+  boxShadow: `6px 6px 0 ${STUDIO.ink}`,
+} as const
+
+export const SELECTED_TILE = { backgroundColor: STUDIO.accent, borderColor: STUDIO.ink } as const
+export const ACCENT_DOT = { backgroundColor: STUDIO.accent, borderColor: STUDIO.ink } as const

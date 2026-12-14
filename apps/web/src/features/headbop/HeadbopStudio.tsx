@@ -24,6 +24,7 @@ import {
   STYLES,
   type StyleId,
 } from './engine.ts'
+import { ACCENT_DOT, SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
 import { encodeGif } from './gif.ts'
 import { CharacterFace } from './PresetThumb.tsx'
 
@@ -246,6 +247,10 @@ export default function HeadbopStudio() {
   const [beatFlash, setBeatFlash] = useState(false)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const miniRef = useRef<HTMLCanvasElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [showMini, setShowMini] = useState(false)
   const sceneRef = useRef<Scene | null>(null)
   const phaseRef = useRef(0)
   const tapsRef = useRef<number[]>([])
@@ -326,12 +331,57 @@ export default function HeadbopStudio() {
         renderFrame(ctx, sc, canvas.width, canvas.height, (phaseRef.current * 60) / sc.bpm, {
           preview: true,
         })
+        // 手机上预览滚出屏幕时，顶部缩小预览直接复制主画布
+        const mini = miniRef.current
+        if (mini && mini.offsetParent !== null) {
+          const mctx = mini.getContext('2d')
+          if (mctx) {
+            if (mini.width !== canvas.width / 4 || mini.height !== canvas.height / 4) {
+              mini.width = canvas.width / 4
+              mini.height = canvas.height / 4
+            }
+            mctx.clearRect(0, 0, mini.width, mini.height)
+            mctx.drawImage(canvas, 0, 0, mini.width, mini.height)
+          }
+        }
       }
       last = now
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
+  }, [])
+
+  // 预览滚出视口、编辑区仍在屏幕上时显示顶部缩小预览；离开编辑区收起
+  useEffect(() => {
+    const stage = stageRef.current
+    const root = rootRef.current
+    if (!stage || !root) return
+    let stageVisible = true
+    let rootVisible = true
+    let stageAbove = false
+    const update = () => setShowMini(!stageVisible && stageAbove && rootVisible)
+    const so = new IntersectionObserver(([e]) => {
+      if (!e) return
+      stageVisible = e.isIntersecting
+      stageAbove = e.boundingClientRect.top < 0
+      update()
+    })
+    // 编辑区底部还要留出缩小预览的高度才算在屏幕上
+    const ro = new IntersectionObserver(
+      ([e]) => {
+        if (!e) return
+        rootVisible = e.isIntersecting
+        update()
+      },
+      { rootMargin: '-140px 0px 0px 0px' },
+    )
+    so.observe(stage)
+    ro.observe(root)
+    return () => {
+      so.disconnect()
+      ro.disconnect()
+    }
   }, [])
 
   // 释放上传图片的对象地址
@@ -531,13 +581,35 @@ export default function HeadbopStudio() {
   }
 
   const stageWidth =
-    settings.r === '9:16' ? 'max-w-sm' : settings.r === '1:1' ? 'max-w-xl' : 'max-w-full'
+    settings.r === '9:16'
+      ? 'max-w-60 sm:max-w-sm'
+      : settings.r === '1:1'
+        ? 'max-w-xs sm:max-w-xl'
+        : 'max-w-full'
 
   return (
-    <div className="grid w-full gap-4 lg:grid-cols-5">
-      {/* 舞台 */}
-      <div className="grid content-start gap-3 lg:col-span-3">
-        <div className="rounded-3xl border bg-muted p-2 sm:p-3">
+    <div ref={rootRef} className="grid w-full gap-4 lg:grid-cols-5" style={STUDIO_THEME}>
+      {/* 手机：预览滚出屏幕时固定在顶部的缩小预览 */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          'fixed inset-x-0 top-0 z-40 flex h-32 items-center justify-center gap-4 border-b-2 bg-background/95 p-2 backdrop-blur transition-transform duration-200 lg:hidden',
+          showMini ? 'translate-y-0' : '-translate-y-full',
+        )}
+        style={{ borderColor: STAGE_FRAME.borderColor }}
+      >
+        <canvas
+          ref={miniRef}
+          className="h-full w-auto rounded-xl border-2"
+          style={{ aspectRatio: `${size.w} / ${size.h}`, borderColor: STAGE_FRAME.borderColor }}
+        />
+        <span className="font-black text-title tabular-nums">
+          {settings.bpm} <span className="font-normal text-caption text-muted-foreground">BPM</span>
+        </span>
+      </div>
+      {/* 舞台：桌面上随右栏滚动保持可见 */}
+      <div className="grid content-start gap-3 lg:sticky lg:top-4 lg:col-span-3 lg:self-start">
+        <div ref={stageRef} className="rounded-3xl border-2 p-2 sm:p-3" style={STAGE_FRAME}>
           <div
             className={cn('relative mx-auto w-full overflow-hidden rounded-2xl', stageWidth)}
             style={{ aspectRatio: `${size.w} / ${size.h}` }}
@@ -559,22 +631,34 @@ export default function HeadbopStudio() {
             />
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-3">
           <div className="flex items-baseline gap-1">
             <span
               className={cn(
                 'font-black text-heading-lg tabular-nums transition-transform duration-100',
-                beatFlash ? 'scale-105 text-primary-text' : 'scale-100',
+                beatFlash ? 'scale-110' : 'scale-100',
               )}
             >
               {settings.bpm}
             </span>
             <span className="text-caption text-muted-foreground">BPM</span>
           </div>
-          <Button type="button" variant="primary" size="lg" onClick={tap} className="min-w-28">
+          <Button type="button" variant="outline" size="lg" onClick={tap}>
             Tap tempo
           </Button>
-          <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="primary"
+            size="lg"
+            className="ml-auto font-bold"
+            disabled={busy !== null}
+            aria-busy={busy === 'gif'}
+            onClick={exportGif}
+          >
+            Download GIF
+          </Button>
+        </div>
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0">
             {TEMPO_PRESETS.map((t) => (
               <Chip
                 key={t.label}
@@ -586,7 +670,6 @@ export default function HeadbopStudio() {
                 {t.label}
               </Chip>
             ))}
-          </div>
         </div>
       </div>
 
@@ -603,7 +686,7 @@ export default function HeadbopStudio() {
             <TabsItem index={1} label="Your photo" />
           </Tabs>
           {mode === 'character' ? (
-            <div className="grid grid-cols-5 gap-2">
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-5 sm:px-0">
               {CHARACTERS.map((ch) => (
                 <button
                   key={ch.id}
@@ -613,9 +696,10 @@ export default function HeadbopStudio() {
                   title={ch.name}
                   onClick={() => set('c', ch.id)}
                   className={cn(
-                    'grid aspect-square place-items-center rounded-xl border-2 bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring)',
-                    settings.c === ch.id ? 'border-primary scale-105' : 'border-transparent',
+                    'grid aspect-square size-16 shrink-0 place-items-center rounded-xl border-2 border-transparent bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring) sm:size-auto',
+                    settings.c === ch.id && 'scale-105',
                   )}
+                  style={settings.c === ch.id ? SELECTED_TILE : undefined}
                 >
                   <CharacterFace id={ch.id} className="size-full" />
                 </button>
