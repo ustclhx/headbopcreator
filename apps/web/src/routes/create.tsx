@@ -1,14 +1,13 @@
 import { createFileRoute, isRedirect, redirect } from '@tanstack/react-router'
-import { z } from 'zod'
 import { getHeadbopCreate } from '../features/headbop/ai/create.functions.ts'
 import { HeadbopCreatePage } from '../features/headbop/ai/create-page.tsx'
 import { MarketingShell } from '../features/marketing/marketing-shell.tsx'
-
-const search = z.object({ mode: z.enum(['avatar', 'video']).optional().catch(undefined) })
+import { compactSearch, optionalEnum } from '../features/routing/search.ts'
 
 // AI 生成页需要登录：未登录时去 /login，登录后回到本页（含所选模式）
 export const Route = createFileRoute('/create')({
-  validateSearch: search,
+  validateSearch: (search: Record<string, unknown>) =>
+    compactSearch({ mode: optionalEnum(search.mode, ['avatar', 'video'] as const) }),
   loaderDeps: ({ search }) => ({ mode: search.mode }),
   loader: async ({ deps }) => {
     try {
