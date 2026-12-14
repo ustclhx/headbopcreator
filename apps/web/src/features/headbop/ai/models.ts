@@ -15,6 +15,9 @@ export function creditsText(count: number) {
 }
 
 /** 生成照片规则（条款「AI photos」一节）的版本；改规则时换新日期，旧页面提交会被要求重新同意 */
+/** 照片每边最多的像素：浏览器上传前按它缩小（photo-prepare.ts），服务端解码时按它拒收（photo-decode.ts） */
+export const HEADBOP_PHOTO_MAX_SIDE = 2048
+
 export const HEADBOP_TERMS_VERSION = '2026-12-14'
 
 export { AI_CONSENT } from '../content.ts'

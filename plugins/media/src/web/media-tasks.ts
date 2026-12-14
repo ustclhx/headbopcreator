@@ -378,7 +378,7 @@ export function handleHeadbopSubmit(
     const replay = await findIdempotentTask(deps.db, resolved.workspace.id, idempotencyKey)
     if (replay) return Response.json({ taskId: replay.id, status: replay.status }, { status: 202 })
     const photo = await checkHeadbopPhoto(deps.db, deps.storage, input, userId)
-    await reviewHeadbopPhoto(deps.storage, photo, deps.review)
+    await reviewHeadbopPhoto(photo, deps.review)
     const task = await submitWorkspaceMedia(
       {
         modelKey: AI_MODES[input.mode].modelKey,

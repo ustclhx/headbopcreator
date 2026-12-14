@@ -5,14 +5,22 @@ import { aiTask, type Database, type File, file, notFound, scoped } from '@headb
 import { AppError } from '@headbopcreator/shared'
 import type { Storage } from '@headbopcreator/storage'
 import { z } from 'zod'
-import { AI_MODES, AI_OPEN, type AiMode, HEADBOP_TERMS_VERSION } from './models.ts'
+import {
+  AI_MODES,
+  AI_OPEN,
+  type AiMode,
+  HEADBOP_PHOTO_MAX_SIDE,
+  HEADBOP_TERMS_VERSION,
+} from './models.ts'
+import { decodePhoto } from './photo-decode.ts'
 import { type PhotoReview, type RunVisionModel, reviewPhoto } from './photo-review.ts'
 
 export const HEADBOP_MODEL_KEYS: ReadonlySet<string> = new Set(
   Object.values(AI_MODES).map((mode) => mode.modelKey),
 )
 export const HEADBOP_PHOTO_MAX_BYTES = 10 * 1024 * 1024
-const PHOTO_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/webp']
+// 服务端能整张解码的格式；WebP 等其他格式由浏览器上传前转成 JPEG（create-page.tsx）
+const PHOTO_TYPES: readonly string[] = ['image/png', 'image/jpeg']
 
 export const headbopSubmitInput = z.strictObject({
   workspaceId: z.uuid(),
@@ -59,7 +67,13 @@ export function prepareHeadbopParams(mode: AiMode, fileId: string): Record<strin
 
 const tooLarge = () => new AppError('FILE_TOO_LARGE', 'Image must be under 10 MB.', { status: 413 })
 const wrongType = () =>
-  new AppError('FILE_TYPE_NOT_ALLOWED', 'Use a PNG, JPG, or WebP image.', { status: 422 })
+  new AppError('FILE_TYPE_NOT_ALLOWED', 'Use a PNG or JPG image.', { status: 422 })
+const tooManyPixels = () =>
+  new AppError(
+    'IMAGE_DIMENSIONS_TOO_LARGE',
+    `Image must be ${HEADBOP_PHOTO_MAX_SIDE} x ${HEADBOP_PHOTO_MAX_SIDE} pixels or smaller.`,
+    { status: 422 },
+  )
 
 /**
  * 文件行的同步检查，提交事务内对锁定后读到的行再查一遍：本人文件、已就绪、类型白名单、大小上限。
@@ -79,39 +93,18 @@ export function assertHeadbopFile(
   if (row.size > HEADBOP_PHOTO_MAX_BYTES) throw tooLarge()
 }
 
-/** 按文件头判断实际格式；与声明的类型不符或不是这三种图片时返回 null */
-export function sniffImageType(bytes: Uint8Array): string | null {
-  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to))
-  if (
-    bytes.length >= 16 &&
-    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every(
-      (value, index) => bytes[index] === value,
-    ) &&
-    ascii(12, 16) === 'IHDR'
-  )
-    return 'image/png'
-  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
-    return 'image/jpeg'
-  if (
-    bytes.length >= 16 &&
-    ascii(0, 4) === 'RIFF' &&
-    ascii(8, 12) === 'WEBP' &&
-    ['VP8 ', 'VP8L', 'VP8X'].includes(ascii(12, 16))
-  )
-    return 'image/webp'
-  return null
-}
-
-async function readBytes(storage: Storage, key: string, length?: number): Promise<Uint8Array> {
+async function readBytes(storage: Storage, key: string): Promise<Uint8Array> {
   if (!storage.read)
     throw new AppError('STORAGE_UNAVAILABLE', 'File storage is unavailable', { status: 503 })
-  const object = await storage.read(key, length === undefined ? undefined : { offset: 0, length })
+  const object = await storage.read(key)
   if (!object) throw new AppError('FILE_NOT_READY', 'Input file is not confirmed')
   return new Uint8Array(await new Response(object.body).arrayBuffer())
 }
 
 /**
- * 预扣前的照片检查：文件行规则、存储里的实际大小，以及文件头确实是声明的图片格式。
+ * 预扣前的照片检查：文件行规则、存储里的实际大小，再把整张对象读出来实际解码，
+ * 格式须与声明一致、每边不超过上限。返回文件行和读出的字节：审核用的就是这份通过解码的内容，
+ * 生成时 fal 读的是同一个存储对象（上传地址签了 If-None-Match: *，确认后不能被覆盖）。
  * 不合格时抛错，调用方不会预扣积分，也不会把文件交给 fal。
  */
 export async function checkHeadbopPhoto(
@@ -125,14 +118,25 @@ export async function checkHeadbopPhoto(
   assertHeadbopFile(row, userId, input.mode)
   if (row.purpose === 'ai_output') {
     const source = await tenant.findById(aiTask, row.sourceTaskId as string)
-    if (source.userId !== userId || source.modelKey !== AI_MODES.avatar.modelKey) throw wrongType()
+    // 来源须是本人经站内入口（记有条款确认）生成的 AI 头像
+    const consent = (source.input as { consent?: { termsVersion?: unknown } } | null)?.consent
+    if (
+      source.userId !== userId ||
+      source.modelKey !== AI_MODES.avatar.modelKey ||
+      typeof consent?.termsVersion !== 'string'
+    )
+      throw wrongType()
   }
   const stored = await storage.head(row.r2Key)
   if (!stored) throw new AppError('FILE_NOT_READY', 'Input file is not confirmed')
   if (stored.size !== row.size) throw new AppError('FILE_NOT_READY', 'Input file is not confirmed')
   if (stored.size > HEADBOP_PHOTO_MAX_BYTES) throw tooLarge()
-  if (sniffImageType(await readBytes(storage, row.r2Key, 32)) !== row.mime) throw wrongType()
-  return row
+  const bytes = await readBytes(storage, row.r2Key)
+  if (bytes.length !== row.size) throw new AppError('FILE_NOT_READY', 'Input file is not confirmed')
+  const decoded = decodePhoto(bytes)
+  if (!decoded.ok) throw decoded.reason === 'dimensions' ? tooManyPixels() : wrongType()
+  if (decoded.mime !== row.mime) throw wrongType()
+  return { row, bytes }
 }
 
 export interface PhotoReviewDeps {
@@ -156,13 +160,11 @@ const BLOCKED: Record<Exclude<PhotoReview, 'approved'>, string> = {
  * 本人 AI 头像的结果做视频时不再审核：它来自已审核的照片。
  */
 export async function reviewHeadbopPhoto(
-  storage: Storage,
-  row: Pick<File, 'purpose' | 'r2Key' | 'mime' | 'size'>,
+  photo: { row: Pick<File, 'purpose' | 'mime'>; bytes: Uint8Array },
   deps: PhotoReviewDeps,
 ) {
+  const { row, bytes } = photo
   if (row.purpose === 'ai_output') return
-  const bytes = await readBytes(storage, row.r2Key)
-  if (bytes.length !== row.size) throw new AppError('FILE_NOT_READY', 'Input file is not confirmed')
   const review = await reviewPhoto({ bytes, mime: row.mime, ...deps })
   if (review === 'approved') return
   throw new AppError('PHOTO_BLOCKED', `${BLOCKED[review]} No credits were used.`, {

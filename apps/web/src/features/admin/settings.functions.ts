@@ -36,7 +36,7 @@ export const saveAdminSettings = createServerFn({ method: 'POST' })
         // 已经保存：带回规范化后的公告（输入校验已去掉首尾空白），页面横幅据此更新
         announcement: data.announcement,
         error:
-          'Settings were saved, but cache refresh failed. Save again to make sure the announcement shows to visitors.',
+          'Settings were saved, but the announcement may not have updated for visitors. Try saving again.',
       }
     }
     log.info('admin.settings_updated', { actorUserId: context.admin.id })

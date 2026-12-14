@@ -27,18 +27,21 @@ import {
   creditsText,
   HEADBOP_TERMS_VERSION,
 } from './models.ts'
+import { preparePhotoForUpload } from './photo-prepare.ts'
 import { createSubmitGate } from './submit-gate.ts'
 
 type Page = Awaited<ReturnType<typeof getHeadbopCreate>>
 
 const MODES: readonly AiMode[] = ['avatar', 'video']
-const MAX_BYTES = 10 * 1024 * 1024
+// 选图时的大小上限：上传前会缩小重画（photo-prepare.ts），实际上传的照片远小于服务端的 10 MB
+const MAX_BYTES = 25 * 1024 * 1024
 
 /** 服务端明确拒收或任务明确失败时的说明：这两种情况都没有扣积分（失败任务的预扣已退回） */
 function errorText(code: string) {
   if (code === 'INSUFFICIENT_CREDITS' || code === 'CREDIT_DEBT') return 'Not enough credits.'
-  if (code === 'FILE_TOO_LARGE') return 'Image must be under 10 MB.'
-  if (code === 'FILE_TYPE_NOT_ALLOWED') return 'Use a PNG, JPG, or WebP image.'
+  if (code === 'FILE_TOO_LARGE') return 'Photo must be 25 MB or smaller.'
+  if (code === 'FILE_TYPE_NOT_ALLOWED' || code === 'IMAGE_DIMENSIONS_TOO_LARGE')
+    return "We couldn't open this file. Try another PNG, JPG, or WebP photo."
   if (code === 'RATE_LIMITED') return 'Too many requests. Wait a moment and try again.'
   if (code === 'STORAGE_QUOTA_EXCEEDED') return 'Storage limit reached.'
   if (code === 'WORKSPACE_READ_ONLY') return 'This account is read-only.'
@@ -127,8 +130,10 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
           let fileId = sourceFileId
           if (!fileId) {
             const photo = file as File
-            if (uploaded.current?.file !== photo)
-              uploaded.current = { file: photo, id: await uploadImage(page.workspaceId, photo) }
+            if (uploaded.current?.file !== photo) {
+              const prepared = await preparePhotoForUpload(photo)
+              uploaded.current = { file: photo, id: await uploadImage(page.workspaceId, prepared) }
+            }
             fileId = uploaded.current.id
           }
           return { mode, fileId }
@@ -246,7 +251,7 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
               <span className="grid gap-1 p-4">
                 <span className="font-semibold">Choose a photo</span>
                 <span className="text-caption text-muted-foreground">
-                  One person or pet facing the camera. PNG, JPG, or WebP, up to 10 MB.
+                  One person or pet facing the camera. PNG, JPG, or WebP, up to 25 MB.
                 </span>
               </span>
             )}

@@ -11,6 +11,8 @@ import {
 } from '@headbopcreator/platform/cloudflare'
 import { newId } from '@headbopcreator/shared'
 import type { Storage } from '@headbopcreator/storage'
+import { encode as encodePng } from 'fast-png'
+import { encode as encodeJpeg } from 'jpeg-js'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   handleHeadbopSubmit,
@@ -66,10 +68,36 @@ async function account(name: string) {
   return { userId: user.id, workspaceId: user.id, cookie }
 }
 
-const PNG = Uint8Array.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
-])
+/** 可解码的小照片：实际编码出来的 PNG 与 JPEG */
+const pixels = (width: number, height: number, channels: 3 | 4) =>
+  new Uint8Array(width * height * channels).fill(200)
+const pngOf = (width: number, height: number) =>
+  encodePng({ width, height, data: pixels(width, height, 4), channels: 4, depth: 8 })
+const jpegOf = (width: number, height: number) =>
+  Uint8Array.from(encodeJpeg({ width, height, data: pixels(width, height, 4) }, 90).data)
+const PNG = pngOf(16, 16)
+const JPEG = jpegOf(16, 16)
 const NOT_AN_IMAGE = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+/** 文件头正确、内容坏掉：截掉图像数据 */
+const BROKEN_PNG = PNG.subarray(0, 40)
+const BROKEN_JPEG = Uint8Array.from([...JPEG.subarray(0, 200), ...new Uint8Array(200).fill(0x41)])
+/** 只有几十字节，IHDR 却声明 100000 × 100000 */
+const HUGE_HEADER_PNG = (() => {
+  const bytes = Uint8Array.from(PNG)
+  const view = new DataView(bytes.buffer)
+  view.setUint32(16, 100_000)
+  view.setUint32(20, 100_000)
+  return bytes
+})()
+const WEBP = Uint8Array.from([
+  ...new TextEncoder().encode('RIFF'),
+  0x1a,
+  0,
+  0,
+  0,
+  ...new TextEncoder().encode('WEBPVP8L'),
+  ...new Uint8Array(14),
+])
 
 /** 对象存储替身：按键保存实际字节，head 返回实际大小 */
 function memoryStorage() {
@@ -121,6 +149,7 @@ const verdict = (flags: Record<string, boolean> = {}, confidence = 0.9) => ({
 function dependencies(answer: unknown = verdict(), prompt: string | undefined = 'fixture prompt') {
   let started = 0
   let reviewed = 0
+  let reviewedImage = ''
   const provider: MediaProvider = {
     id: 'fal',
     capabilities: { idempotentSubmit: false },
@@ -141,8 +170,9 @@ function dependencies(answer: unknown = verdict(), prompt: string | undefined = 
     review: {
       prompt,
       config: REVIEW_CONFIG,
-      run: async () => {
+      run: async (_model, input) => {
         reviewed++
+        reviewedImage = JSON.stringify(input)
         return answer
       },
     },
@@ -173,7 +203,13 @@ function dependencies(answer: unknown = verdict(), prompt: string | undefined = 
       } as unknown as Parameters<typeof createCloudflareWorkflow>[0]),
     },
   }
-  return { deps, objects, started: () => started, reviewed: () => reviewed }
+  return {
+    deps,
+    objects,
+    started: () => started,
+    reviewed: () => reviewed,
+    reviewedImage: () => reviewedImage,
+  }
 }
 
 async function upload(
@@ -302,17 +338,96 @@ describe.skipIf(!templateConfig.plugins.media)('headbop AI generation', () => {
     expect(await getCreditBalance(db, who.workspaceId)).toMatchObject({ held: 3 })
   })
 
+  it('accepts a decodable JPEG and reviews exactly the stored bytes', async () => {
+    const who = await account('jpeg')
+    const { deps, objects, started, reviewedImage } = dependencies()
+    const fileId = await upload(who, objects, { bytes: JPEG, mime: 'image/jpeg' })
+    const response = await generate(who, deps, { fileId })
+    expect(response.status).toBe(202)
+    expect(started()).toBe(1)
+    expect(reviewedImage()).toContain(Buffer.from(JPEG).toString('base64'))
+  })
+
   it.each([
-    ['a type outside PNG, JPEG and WebP', { mime: 'image/gif' }, 'FILE_TYPE_NOT_ALLOWED'],
+    ['a type outside PNG and JPEG', { mime: 'image/gif' }, 'FILE_TYPE_NOT_ALLOWED'],
+    [
+      'a WebP file (the browser converts it before upload)',
+      { bytes: WEBP, mime: 'image/webp' },
+      'FILE_TYPE_NOT_ALLOWED',
+    ],
     ['a file over 10 MiB', { size: 10 * 1024 * 1024 + 1 }, 'FILE_TOO_LARGE'],
     ['content that is not the declared image', { bytes: NOT_AN_IMAGE }, 'FILE_TYPE_NOT_ALLOWED'],
-  ] as const)('rejects %s before reserving or starting', async (_, options, code) => {
+    ['a JPEG declared as PNG', { bytes: JPEG }, 'FILE_TYPE_NOT_ALLOWED'],
+    ['a PNG header with truncated image data', { bytes: BROKEN_PNG }, 'FILE_TYPE_NOT_ALLOWED'],
+    [
+      'a JPEG header with garbage after it',
+      { bytes: BROKEN_JPEG, mime: 'image/jpeg' },
+      'FILE_TYPE_NOT_ALLOWED',
+    ],
+    ['a PNG wider than 2048 px', { bytes: pngOf(2049, 1) }, 'IMAGE_DIMENSIONS_TOO_LARGE'],
+    [
+      'a JPEG taller than 2048 px',
+      { bytes: jpegOf(1, 2049), mime: 'image/jpeg' },
+      'IMAGE_DIMENSIONS_TOO_LARGE',
+    ],
+    [
+      'a tiny PNG that declares 100000 × 100000',
+      { bytes: HUGE_HEADER_PNG },
+      'IMAGE_DIMENSIONS_TOO_LARGE',
+    ],
+  ] as const)('rejects %s before reviewing, reserving or starting', async (_, options, code) => {
     const who = await account('invalid')
-    const { deps, objects, started } = dependencies()
+    const { deps, objects, started, reviewed } = dependencies()
     const fileId = await upload(who, objects, options)
     const response = await generate(who, deps, { fileId })
     expect(((await response.json()) as { error: { code: string } }).error.code).toBe(code)
+    expect(reviewed()).toBe(0)
     await untouched(who.workspaceId, started())
+  })
+
+  it('视频可用本人站内生成的头像结果，不再审核；来源任务没有条款确认的不收', async () => {
+    const who = await account('avatar-source')
+    const { deps, objects, started, reviewed } = dependencies()
+    const output = async (input: Record<string, unknown>) => {
+      const sourceTaskId = newId()
+      await scoped(db, who.workspaceId).insert(aiTask, {
+        id: sourceTaskId,
+        userId: who.userId,
+        kind: 'image',
+        modelKey: HEADBOP_MODEL_ROWS[0]?.key as string,
+        pricing: HEADBOP_MODEL_ROWS[0]?.pricing as never,
+        status: 'succeeded',
+        input,
+        provider: 'fal',
+        providerRequestKey: newId(),
+        deadlineAt: new Date(),
+      })
+      const id = newId()
+      const r2Key = `ws/${who.workspaceId}/${id}`
+      await scoped(db, who.workspaceId).insert(file, {
+        id,
+        userId: who.userId,
+        purpose: 'ai_output',
+        sourceTaskId,
+        status: 'ready',
+        r2Key,
+        mime: 'image/png',
+        size: PNG.length,
+      })
+      objects.set(r2Key, { bytes: PNG, mime: 'image/png' })
+      return id
+    }
+    const bare = await output({})
+    const refused = await generate(who, deps, { fileId: bare, mode: 'video' })
+    expect(((await refused.json()) as { error: { code: string } }).error.code).toBe(
+      'FILE_TYPE_NOT_ALLOWED',
+    )
+    expect(started()).toBe(0)
+    const consented = await output({ consent: { termsVersion: HEADBOP_TERMS_VERSION } })
+    const ok = await generate(who, deps, { fileId: consented, mode: 'video' })
+    expect(ok.status).toBe(202)
+    expect(started()).toBe(1)
+    expect(reviewed()).toBe(0)
   })
 
   it('rejects a stored object whose size differs from the record', async () => {
