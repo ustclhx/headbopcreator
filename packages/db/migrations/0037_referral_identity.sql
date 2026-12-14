@@ -19,7 +19,9 @@ CREATE TABLE "signup_identity" (
 --> statement-breakpoint
 ALTER TABLE "referral" ADD COLUMN "inviter_identity_hash" text;--> statement-breakpoint
 ALTER TABLE "referral" ADD COLUMN "referred_identity_hash" text;--> statement-breakpoint
+-- squawk-ignore require-concurrent-index-creation -- reason: drizzle 迁移在事务内执行无法 CONCURRENTLY；referral 是 0036 新建的表、行数极少，新列全为 NULL，索引构建只扫描一次
 CREATE INDEX "referral_inviter_identity_hash_idx" ON "referral" USING btree ("inviter_identity_hash");--> statement-breakpoint
+-- squawk-ignore constraint-missing-not-valid,disallowed-unique-constraint -- reason: 约束只涉及本迁移新增、全为 NULL 的列，referral 是 0036 新建的小表，建唯一索引与锁表都只在毫秒级
 ALTER TABLE "referral" ADD CONSTRAINT "referral_referred_identity_hash_unique" UNIQUE("referred_identity_hash");--> statement-breakpoint
 -- 已有 Google 账号都算已注册过：删号后用同一 Google 身份重建不算新用户
 INSERT INTO "signup_identity" ("identity_hash")
