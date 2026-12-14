@@ -2,15 +2,16 @@
 // 写入 public/（构建与开发前运行）。正文只在 content.ts 维护一份，这里只负责排版。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { isMain } from '../../../scripts/lib/is-main.mjs'
 import {
   CONTACT_EMAIL,
   CONTENT_UPDATED,
   INDEXNOW_KEY,
   PAGES,
+  type Section,
   SITE_NAME,
   SITE_SUMMARY,
   SITE_URL,
-  type Section,
   type SitePage,
 } from '../src/features/headbop/content.ts'
 
@@ -51,14 +52,20 @@ export function llmsTxt(): string {
       lines.push(`- [${page.title}](${url(page.path)}): ${page.description}`)
     lines.push('')
   }
-  lines.push('## Optional', '', `- [Full text](${url('/llms-full.txt')}): All page text, tables and FAQ in one file`, '')
+  lines.push(
+    '## Optional',
+    '',
+    `- [Full text](${url('/llms-full.txt')}): All page text, tables and FAQ in one file`,
+    '',
+  )
   return lines.join('\n')
 }
 
 function sectionText(section: Section): string[] {
   const lines = [`### ${section.heading}`, '']
   for (const text of section.paragraphs ?? []) lines.push(text, '')
-  section.steps?.forEach((step, index) => lines.push(`${index + 1}. ${step.name}: ${step.text}`))
+  for (const [index, step] of (section.steps ?? []).entries())
+    lines.push(`${index + 1}. ${step.name}: ${step.text}`)
   if (section.steps) lines.push('')
   for (const item of section.list ?? []) lines.push(`- ${item}`)
   if (section.list) lines.push('')
@@ -93,7 +100,7 @@ export function sitemapXml(): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const dir = fileURLToPath(new URL('../public/', import.meta.url))
   mkdirSync(dir, { recursive: true })
   const files: Record<string, string> = {

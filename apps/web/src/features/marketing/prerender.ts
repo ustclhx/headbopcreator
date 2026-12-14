@@ -25,6 +25,8 @@ export const PRERENDERED_PREFIXES = [
 
 /** 去掉语言前缀后判断是否预渲染；`locales` 为模板配置中的全部语言 */
 export function isPrerenderedPath(path: string, locales: readonly string[]): boolean {
+  // 带查询串的地址（首页预设链接 /?c=…）与无查询版本写到同一个 HTML，不单独预渲染，免得覆盖默认首页
+  if (path.includes('?')) return false
   const pathname = (path.split(/[?#]/)[0] ?? '').replace(/\/+$/, '') || '/'
   const [, first = '', ...rest] = pathname.split('/')
   const delocalized = prefixLocale(first, locales)

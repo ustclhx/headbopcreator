@@ -6,6 +6,7 @@ import { faqData, howToData, SitePageView } from '../features/headbop/site-page.
 const PATH = '/how-to-make-headbop-animation'
 
 export const Route = createFileRoute('/how-to-make-headbop-animation')({
-  head: ({ matches }) => siteHead(PATH, matches, (page) => [howToData(page), faqData(page.faq ?? [])]),
+  head: ({ matches }) =>
+    siteHead(PATH, matches, (page) => [howToData(page), faqData(page.faq ?? [])]),
   component: () => <SitePageView page={sitePage(PATH)} />,
 })

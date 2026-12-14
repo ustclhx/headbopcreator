@@ -554,9 +554,12 @@ test('gate expectations for pvuv follow the env vars and turn off only with anal
   assert.deepEqual(await expected("features: { analytics: 'posthog' }"), on)
   assert.deepEqual(await expected('features: { blog: true }'), on)
   assert.deepEqual(await expected('features: { analytics: false }'), ['', ''])
-  // 模板自己的配置：两个环境都为空值
-  for (const environment of ['staging', 'production']) {
+  // 本站配置：只有生产配置 pvuv site
+  for (const [environment, site] of [
+    ['staging', ''],
+    ['production', 'wtm9aiLj'],
+  ]) {
     const { pvuvSite, pvuvSites } = expectedFromWrangler(environment)
-    assert.deepEqual([pvuvSite, pvuvSites], ['', ''])
+    assert.deepEqual([pvuvSite, pvuvSites], [site, ''])
   }
 })

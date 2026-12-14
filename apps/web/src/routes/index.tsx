@@ -29,7 +29,7 @@ export const Route = createFileRoute('/')({
 function HomePage() {
   return (
     <MarketingShell>
-      <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-8 md:px-8 md:py-12">
+      <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-8 md:px-8 md:py-12">
         <header className="grid gap-2">
           <h1 className="font-semibold text-heading-lg">{page.title}</h1>
         </header>
@@ -48,13 +48,16 @@ function HomePage() {
               </li>
             ))}
             <li className="shrink-0">
-              <a href="/presets" className="inline-flex px-3 py-1.5 text-body text-primary hover:underline">
+              <a
+                href="/presets"
+                className="inline-flex px-3 py-1.5 text-body text-primary hover:underline"
+              >
                 All presets
               </a>
             </li>
           </ul>
         </nav>
-        <div className="mx-auto grid w-full max-w-3xl gap-10">
+        <div className="mx-auto grid w-full max-w-3xl gap-12">
           {page.sections.map((section) => (
             <ContentSection key={section.heading} section={section} />
           ))}

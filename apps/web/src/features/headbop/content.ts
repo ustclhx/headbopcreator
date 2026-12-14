@@ -56,7 +56,14 @@ export function bpmRow(bpm: number): string[] {
 
 const bpmTable: Table = {
   caption: 'BPM to beat length and whole-beat loop duration',
-  head: ['BPM', 'One beat', '4-beat loop', '8-beat loop', 'Frames per beat at 30 fps', 'Frames per beat at 24 fps'],
+  head: [
+    'BPM',
+    'One beat',
+    '4-beat loop',
+    '8-beat loop',
+    'Frames per beat at 30 fps',
+    'Frames per beat at 24 fps',
+  ],
   rows: BPM_VALUES.map(bpmRow),
   note: 'Beat length = 60 ÷ BPM seconds. A loop that lasts a whole number of beats repeats without a visible jump.',
 }
@@ -115,10 +122,19 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'How to make a headbop',
         steps: [
-          { name: 'Pick a character', text: 'Choose a character, or start from one of the presets.' },
+          {
+            name: 'Pick a character',
+            text: 'Choose a character, or start from one of the presets.',
+          },
           { name: 'Set the beat', text: 'Type the BPM of your track or tap along to find it.' },
-          { name: 'Choose style and background', text: 'Switch the nod style, colors and backdrop until it fits.' },
-          { name: 'Export', text: 'Download a looping GIF for chats and emotes, or WebM for video and the web.' },
+          {
+            name: 'Choose style and background',
+            text: 'Switch the nod style, colors and backdrop until it fits.',
+          },
+          {
+            name: 'Export',
+            text: 'Download a looping GIF for chats and emotes, or WebM for video and the web.',
+          },
         ],
       },
     ],
@@ -129,7 +145,8 @@ export const PAGES: readonly SitePage[] = [
     title: 'Headbop Presets',
     label: 'Presets',
     group: 'tool',
-    description: 'Ready-made headbop setups with tempo, style and background. Open one in the maker and tweak it.',
+    description:
+      'Ready-made headbop setups with tempo, style and background. Open one in the maker and tweak it.',
     sections: [],
   },
   {
@@ -145,11 +162,26 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'Steps',
         steps: [
-          { name: 'Find the tempo', text: 'Look up the BPM of the track, or tap along with the beat in the maker.' },
-          { name: 'Pick a loop length', text: 'Use 4 or 8 beats. The table below gives the exact duration for common tempos.' },
-          { name: 'Choose the character and style', text: 'A small nod reads as calm; a deep bounce reads as hype.' },
-          { name: 'Set the canvas size', text: 'Square for emotes and chat, 9:16 for vertical video.' },
-          { name: 'Export and test', text: 'Export GIF or WebM, then play it next to the track to check that each nod lands on the beat.' },
+          {
+            name: 'Find the tempo',
+            text: 'Look up the BPM of the track, or tap along with the beat in the maker.',
+          },
+          {
+            name: 'Pick a loop length',
+            text: 'Use 4 or 8 beats. The table below gives the exact duration for common tempos.',
+          },
+          {
+            name: 'Choose the character and style',
+            text: 'A small nod reads as calm; a deep bounce reads as hype.',
+          },
+          {
+            name: 'Set the canvas size',
+            text: 'Square for emotes and chat, 9:16 for vertical video.',
+          },
+          {
+            name: 'Export and test',
+            text: 'Export GIF or WebM, then play it next to the track to check that each nod lands on the beat.',
+          },
         ],
       },
       { heading: 'BPM to loop length', table: bpmTable },
@@ -159,9 +191,24 @@ export const PAGES: readonly SitePage[] = [
           caption: 'Common sizes for short vertical video',
           head: ['Platform', 'Aspect ratio', 'Size (pixels)', 'Note'],
           rows: [
-            ['TikTok', '9:16', '1080 × 1920', 'Keep the character away from the bottom caption area'],
-            ['Instagram Reels', '9:16', '1080 × 1920', 'The feed preview crops to 4:5, keep the head centered'],
-            ['YouTube Shorts', '9:16', '1080 × 1920', 'Square 1:1 also uploads but shows with bars'],
+            [
+              'TikTok',
+              '9:16',
+              '1080 × 1920',
+              'Keep the character away from the bottom caption area',
+            ],
+            [
+              'Instagram Reels',
+              '9:16',
+              '1080 × 1920',
+              'The feed preview crops to 4:5, keep the head centered',
+            ],
+            [
+              'YouTube Shorts',
+              '9:16',
+              '1080 × 1920',
+              'Square 1:1 also uploads but shows with bars',
+            ],
           ],
           note: 'Sizes are the commonly recommended upload sizes. Check each platform for its current limits.',
         },
@@ -185,14 +232,34 @@ export const PAGES: readonly SitePage[] = [
           caption: '2D vector or cut-out animation compared with AI video',
           head: ['', '2D vector / cut-out', 'AI video'],
           rows: [
-            ['Beat timing', 'Exact: each nod is one beat at the BPM you set', 'Approximate; motion rarely lands on a set tempo'],
-            ['Seamless loop', 'Built in when the loop is a whole number of beats', 'Often needs trimming or cross-fades'],
-            ['File size', 'Small; flat colors compress well in GIF and WebM', 'Large; photographic detail costs bytes'],
-            ['Transparent background', 'Easy with WebM or GIF', 'Usually needs background removal afterwards'],
+            [
+              'Beat timing',
+              'Exact: each nod is one beat at the BPM you set',
+              'Approximate; motion rarely lands on a set tempo',
+            ],
+            [
+              'Seamless loop',
+              'Built in when the loop is a whole number of beats',
+              'Often needs trimming or cross-fades',
+            ],
+            [
+              'File size',
+              'Small; flat colors compress well in GIF and WebM',
+              'Large; photographic detail costs bytes',
+            ],
+            [
+              'Transparent background',
+              'Easy with WebM or GIF',
+              'Usually needs background removal afterwards',
+            ],
             ['Speed', 'Instant preview in the browser', 'Seconds to minutes per generation'],
             ['Cost', 'Free', 'Usually paid per generation'],
             ['Look', 'Clean, graphic, consistent', 'Realistic or painterly, varies between runs'],
-            ['Best for', 'Emotes, reaction GIFs, music loops on a fixed tempo', 'One-off clips where realism matters more than timing'],
+            [
+              'Best for',
+              'Emotes, reaction GIFs, music loops on a fixed tempo',
+              'One-off clips where realism matters more than timing',
+            ],
           ],
         },
       },
@@ -221,12 +288,48 @@ export const PAGES: readonly SitePage[] = [
           caption: 'GIF and WebM settings by platform',
           head: ['Use', 'Format', 'Size', 'Frame rate', 'File size'],
           rows: [
-            ['Discord custom emoji', 'GIF', '128 × 128 (suggested)', '15–20 fps (suggested)', 'Up to 256 KB (limit)'],
-            ['Discord chat upload', 'GIF or WebM', '480 px wide (suggested)', '20–30 fps (suggested)', 'Up to 10 MB on free accounts (limit)'],
-            ['Twitch animated emote', 'GIF', '112 × 112, with 56 and 28 versions (limit)', 'Max 60 frames (limit)', 'Up to 1 MB (limit)'],
-            ['Slack custom emoji', 'GIF', '128 × 128 (suggested)', '10–15 fps (suggested)', 'Under 128 KB (limit)'],
-            ['Short vertical video', 'WebM or MP4', '1080 × 1920 (suggested)', '30 fps (suggested)', 'Keep under 50 MB (suggested)'],
-            ['Website or blog', 'WebM', '720 px wide (suggested)', '30 fps (suggested)', 'Under 2 MB (suggested)'],
+            [
+              'Discord custom emoji',
+              'GIF',
+              '128 × 128 (suggested)',
+              '15–20 fps (suggested)',
+              'Up to 256 KB (limit)',
+            ],
+            [
+              'Discord chat upload',
+              'GIF or WebM',
+              '480 px wide (suggested)',
+              '20–30 fps (suggested)',
+              'Up to 10 MB on free accounts (limit)',
+            ],
+            [
+              'Twitch animated emote',
+              'GIF',
+              '112 × 112, with 56 and 28 versions (limit)',
+              'Max 60 frames (limit)',
+              'Up to 1 MB (limit)',
+            ],
+            [
+              'Slack custom emoji',
+              'GIF',
+              '128 × 128 (suggested)',
+              '10–15 fps (suggested)',
+              'Under 128 KB (limit)',
+            ],
+            [
+              'Short vertical video',
+              'WebM or MP4',
+              '1080 × 1920 (suggested)',
+              '30 fps (suggested)',
+              'Keep under 50 MB (suggested)',
+            ],
+            [
+              'Website or blog',
+              'WebM',
+              '720 px wide (suggested)',
+              '30 fps (suggested)',
+              'Under 2 MB (suggested)',
+            ],
           ],
           note: 'Platforms change their limits. Check the current help page of the platform before a big upload.',
         },

@@ -378,12 +378,12 @@ test('pvuv vars: PVUV_SITES must parse, PVUV_SITE must be one id, staging and pr
     checkEnvs('web', config({ PVUV_SITE: 'a b' }, {})).join(),
     /env\.staging PVUV_SITE "a b" is not a valid site id/,
   )
-  // 模板自己的 wrangler 两个环境都为空值
+  // 本站 wrangler：只有生产配置 pvuv site
   const web = wrangler('web')
-  for (const environment of ['staging', 'production']) {
-    assert.equal(web.env[environment].vars.PVUV_SITE, '')
+  assert.equal(web.env.staging.vars.PVUV_SITE, '')
+  assert.equal(web.env.production.vars.PVUV_SITE, 'wtm9aiLj')
+  for (const environment of ['staging', 'production'])
     assert.equal(web.env[environment].vars.PVUV_SITES, '')
-  }
   assert.deepEqual(checkEnvs('web', web), [])
 })
 

@@ -164,27 +164,28 @@ export function drawGenericBody(ctx: Ctx, pose: Pose, fill: string, belly?: stri
   fillStroke(ctx, fill)
   ellipse(ctx, 32, FEET_Y - 8, 24, 13)
   fillStroke(ctx, fill)
-  // 手
-  for (const side of [-1, 1] as const) {
-    ctx.save()
-    ctx.translate(side * 52, 40)
-    ctx.rotate(side * (0.5 + pose.arm))
-    ellipse(ctx, 0, 24, 15, 30)
-    fillStroke(ctx, fill)
-    ctx.restore()
-  }
   // 躯干
   ctx.beginPath()
-  ctx.moveTo(-44, 0)
-  ctx.bezierCurveTo(-66, 30, -76, 110, -58, 136)
+  // 躯干顶端藏在头后面，头转动时颈部不露缝
+  ctx.moveTo(-40, -30)
+  ctx.bezierCurveTo(-66, 20, -76, 110, -58, 136)
   ctx.quadraticCurveTo(0, 156, 58, 136)
-  ctx.bezierCurveTo(76, 110, 66, 30, 44, 0)
+  ctx.bezierCurveTo(76, 110, 66, 20, 40, -30)
   ctx.closePath()
   fillStroke(ctx, fill)
   if (belly) {
     ellipse(ctx, 0, 92, 36, 38)
     ctx.fillStyle = belly
     ctx.fill()
+  }
+  // 手画在躯干外侧
+  for (const side of [-1, 1] as const) {
+    ctx.save()
+    ctx.translate(side * 58, 44)
+    ctx.rotate(side * (0.55 + pose.arm))
+    ellipse(ctx, 0, 22, 14, 28)
+    fillStroke(ctx, fill)
+    ctx.restore()
   }
 }
 
@@ -365,7 +366,7 @@ const robot: CharacterDef = {
       fillStroke(ctx, '#8fb3cf')
       ctx.restore()
     }
-    roundRect(ctx, -20, -8, 40, 20, 6)
+    roundRect(ctx, -20, -26, 40, 38, 6)
     fillStroke(ctx, '#6b8aa6')
     roundRect(ctx, -62, 6, 124, 132, 26)
     fillStroke(ctx, '#8fb3cf')
@@ -419,16 +420,16 @@ const duck: CharacterDef = {
       ctx.closePath()
       fillStroke(ctx, '#ff9a3c')
     }
+    ellipse(ctx, 0, 70, 68, 80)
+    fillStroke(ctx, '#ffd44a')
     for (const side of [-1, 1] as const) {
       ctx.save()
-      ctx.translate(side * 56, 50)
+      ctx.translate(side * 62, 46)
       ctx.rotate(side * (0.9 + pose.arm))
-      ellipse(ctx, 0, 20, 16, 34)
+      ellipse(ctx, 0, 20, 15, 32)
       fillStroke(ctx, '#ffc61f')
       ctx.restore()
     }
-    ellipse(ctx, 0, 76, 68, 70)
-    fillStroke(ctx, '#ffd44a')
   },
 }
 
@@ -536,12 +537,12 @@ const ghost: CharacterDef = {
     // 飘带式身体，下摆随节拍摆动
     const w = pose.arm * 40
     ctx.beginPath()
-    ctx.moveTo(-58, 0)
-    ctx.bezierCurveTo(-70, 60, -64, 110, -54, 130)
+    ctx.moveTo(-50, -40)
+    ctx.bezierCurveTo(-70, 40, -64, 110, -54, 130)
     ctx.quadraticCurveTo(-36 + w * 0.3, 150, -20, 128)
     ctx.quadraticCurveTo(0 + w * 0.3, 156, 20, 128)
     ctx.quadraticCurveTo(36 + w * 0.3, 150, 54, 130)
-    ctx.bezierCurveTo(64, 110, 70, 60, 58, 0)
+    ctx.bezierCurveTo(64, 110, 70, 40, 50, -40)
     ctx.closePath()
     fillStroke(ctx, '#f3efff')
     for (const side of [-1, 1] as const) {

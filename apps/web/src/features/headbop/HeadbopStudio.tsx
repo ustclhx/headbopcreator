@@ -453,7 +453,7 @@ export default function HeadbopStudio() {
     try {
       const base = sceneRef.current!
       const sc: Scene =
-        base.bg === 'transparent' ? { ...base, bg: 'solid', solid: '#ffffff' } : base
+        base.bg === 'transparent' ? { ...base, bg: 'solid', solid: SOLID_COLORS[5] } : base
       const { seconds, beats } = loopBeats(videoSec, sc.bpm)
       const canvas = document.createElement('canvas')
       canvas.width = size.w

@@ -60,7 +60,7 @@ export function DataTable({ table }: { table: Table }) {
                       {cell}
                     </th>
                   ) : (
-                    <td key={`${index}-${cell}`} className="px-3 py-2 text-muted-foreground">
+                    <td key={table.head[index]} className="px-3 py-2 text-muted-foreground">
                       {cell}
                     </td>
                   ),
@@ -70,7 +70,9 @@ export function DataTable({ table }: { table: Table }) {
           </tbody>
         </table>
       </div>
-      {table.note && <figcaption className="text-caption text-muted-foreground">{table.note}</figcaption>}
+      {table.note && (
+        <figcaption className="text-caption text-muted-foreground">{table.note}</figcaption>
+      )}
     </figure>
   )
 }
@@ -96,7 +98,7 @@ export function ContentSection({ section }: { section: Section }) {
         </ol>
       )}
       {section.list && (
-        <ul className="grid list-disc gap-2 pl-5 text-muted-foreground">
+        <ul className="grid list-disc gap-2 pl-6 text-muted-foreground">
           {section.list.map((item) => (
             <li key={item}>{item}</li>
           ))}
@@ -146,7 +148,7 @@ function GuideLinks({ current }: { current: string }) {
 export function SitePageView({ page, children }: { page: SitePage; children?: ReactNode }) {
   return (
     <MarketingShell>
-      <article className="mx-auto grid w-full max-w-3xl gap-10 px-4 py-10 md:px-8 md:py-14">
+      <article className="mx-auto grid w-full max-w-3xl gap-12 px-4 py-8 md:px-8 md:py-12">
         <header className="grid gap-3">
           <h1 className="font-semibold text-heading-lg">{page.title}</h1>
           {page.intro && <p className="text-muted-foreground text-subtitle">{page.intro}</p>}
