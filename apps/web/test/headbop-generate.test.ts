@@ -307,7 +307,7 @@ describe.skipIf(!templateConfig.plugins.media)('headbop AI generation', () => {
     expect(task?.input.params).toEqual({
       prompt: HEADBOP_MODEL_ROWS[0]?.paramsSchema.properties.prompt.default,
       image_url: fileId,
-      output_format: 'png',
+      output_format: 'jpeg',
       safety_tolerance: '2',
     })
     expect(task?.input.consent).toMatchObject({ termsVersion: HEADBOP_TERMS_VERSION })
