@@ -1,14 +1,16 @@
 // 渲染引擎：律动姿态、背景、粒子、字幕，全部是拍相位 p = t * bpm / 60 的函数。
 // 所有周期都能整除 2 拍，所以任何偶数拍的片段首尾无缝。
+import { BoundsPen, type Box, emptyBox, unionBox } from './characters/bounds-pen.ts'
 import {
   type CharacterId,
   drawCharacter,
+  drawFigureOutline,
   FEET_Y,
   HEAD_OFFSET,
   type PhotoHead,
   type Pose,
   REST_POSE,
-} from './characters.ts'
+} from './characters/index.ts'
 
 export type StyleId = 'classic' | 'snappy' | 'groove' | 'bounce' | 'squash' | 'double'
 export type BackgroundId = 'transparent' | 'solid' | 'radial' | 'grid' | 'gradient' | 'green'
@@ -97,7 +99,7 @@ function blinkAt(p: number) {
 export function poseAt(style: StyleId, p: number, amp: number): Pose {
   const a = amp
   const b = frac(p)
-  const pose: Pose = { ...REST_POSE, blink: blinkAt(p) }
+  const pose: Pose = { ...REST_POSE, blink: blinkAt(p), beat: p }
   switch (style) {
     case 'classic': {
       // 一拍左一拍右，拍点处到达最大角度，拍间平滑过渡
@@ -383,6 +385,61 @@ function drawCaption(
   ctx.restore()
 }
 
+const boundsCache = new Map<string, Box>()
+/** 每 2 拍采样的帧数：所有律动与小动作都以 2 拍为周期 */
+const BOUND_SAMPLES = 96
+
+/** 角色在当前律动与强度下、整个 2 拍循环里覆盖的范围（颈部为原点的角色单位），含描边与配饰 */
+export function motionBounds(scene: Pick<Scene, 'character' | 'photo' | 'style' | 'amp'>): Box {
+  const ph = scene.photo
+  const who = ph ? `photo:${ph.shape}:${ph.outline}:${ph.body}` : scene.character
+  const key = `${who}|${scene.style}|${scene.amp.toFixed(3)}`
+  let box = boundsCache.get(key)
+  if (!box) {
+    box = emptyBox()
+    for (let i = 0; i < BOUND_SAMPLES; i++) {
+      const pen = new BoundsPen()
+      const pose = poseAt(scene.style, (i * 2) / BOUND_SAMPLES, scene.amp)
+      drawFigureOutline(pen, scene.character, pose, ph)
+      box = unionBox(box, pen.box)
+    }
+    if (boundsCache.size > 500) boundsCache.clear()
+    boundsCache.set(key, box)
+  }
+  return box
+}
+
+/** 字幕高度（含上下留白） */
+export function captionSpace(w: number, h: number) {
+  return Math.min(w, h) * 0.085 * 1.8
+}
+
+/**
+ * 角色的缩放与位置：常规大小沿用原来的比例；整个运动范围放不下时整体缩小，
+ * 颈部保持水平居中，运动范围在字幕之间的区域里垂直居中。一个循环内固定，预览与全部导出共用。
+ */
+export function figureLayout(
+  scene: Pick<Scene, 'character' | 'photo' | 'style' | 'amp'>,
+  w: number,
+  h: number,
+  hasTop: boolean,
+  hasBot: boolean,
+) {
+  const cap = captionSpace(w, h)
+  const topSpace = hasTop ? cap : 0
+  const availH = h - topSpace - (hasBot ? cap : 0)
+  const b = motionBounds(scene)
+  const pad = Math.min(w, h) * 0.025
+  const half = Math.max(-b.minX, b.maxX)
+  const unit = Math.min(
+    (w * 0.78) / 300,
+    (availH * 0.82) / 400,
+    (w / 2 - pad) / half,
+    (availH - pad * 2) / (b.maxY - b.minY),
+  )
+  return { unit, cx: w / 2, neckY: topSpace + availH / 2 - ((b.minY + b.maxY) / 2) * unit }
+}
+
 export interface RenderOptions {
   /** 预览：画棋盘格与节拍脉冲环 */
   preview: boolean
@@ -407,13 +464,9 @@ export function renderFrame(
   const hasTop = !opts.stickerOnly && scene.top.trim() !== ''
   const hasBot = !opts.stickerOnly && scene.bot.trim() !== ''
   const capSize = Math.min(w, h) * 0.085
-  const topSpace = hasTop ? capSize * 1.8 : 0
-  const botSpace = hasBot ? capSize * 1.8 : 0
-  // 角色整体高约 400 单位（头顶 ~ -230 到脚底 150）
-  const availH = h - topSpace - botSpace
-  const unit = Math.min((w * 0.78) / 300, (availH * 0.82) / 400)
-  const cx = w / 2
-  const neckY = topSpace + availH / 2 + ((230 - 150) / 2) * unit + 10 * unit
+  const topSpace = hasTop ? captionSpace(w, h) : 0
+  const botSpace = hasBot ? captionSpace(w, h) : 0
+  const { unit, cx, neckY } = figureLayout(scene, w, h, hasTop, hasBot)
 
   if (opts.preview && !opts.stickerOnly) {
     // 节拍脉冲环

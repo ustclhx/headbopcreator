@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { isMain } from '../../../scripts/lib/is-main.mjs'
-import { CHARACTERS } from '../src/features/headbop/characters.ts'
+import { CHARACTERS } from '../src/features/headbop/characters/index.ts'
 import {
   CONTACT_EMAIL,
   CONTENT_UPDATED,
