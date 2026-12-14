@@ -328,16 +328,17 @@ it('passes native production requests to all auth endpoints without clone failur
   expect(session.status).toBe(200)
   const identity = (await session.json()) as { user?: { id?: string } } | null
   expect(identity?.user?.id).toBe(userId)
-  // 请求体要被完整读取后才会得到这些明确错误，都不调用外部服务：开着邮箱密码登录与 Turnstile 时不提供 token，
-  // 防刷拒绝；关着邮箱密码登录（如只开 Google 登录的站点）时由 Better Auth 读完请求体后拒绝。
+  // 这些明确错误都不调用外部服务：开着 Turnstile 时不提供 token，防刷先拒绝（与是否开邮箱密码登录无关，
+  // 只开验证码与 Google 登录的站点同样如此）；关着 Turnstile 且关着邮箱密码登录（如只开 Google 登录的站点）时，
+  // 由 Better Auth 读完请求体后拒绝。带有效 token 的放行分支需要真实 siteverify，这里不测（见 packages/auth 的 protection 测试）。
   const { emailPassword, turnstile } = templateConfig.auth
   if (emailPassword && !turnstile)
     throw new Error('Add the expected auth rejection for email/password without Turnstile')
   const rejections = {
-    'sign-up/email': emailPassword
+    'sign-up/email': turnstile
       ? { status: 403, code: 'TURNSTILE_FAILED' }
       : { status: 400, code: 'EMAIL_PASSWORD_SIGN_UP_DISABLED' },
-    'sign-in/email': emailPassword
+    'sign-in/email': turnstile
       ? { status: 403, code: 'TURNSTILE_FAILED' }
       : { status: 400, code: 'EMAIL_PASSWORD_DISABLED' },
   }
