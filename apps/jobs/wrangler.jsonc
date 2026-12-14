@@ -84,6 +84,10 @@
         "R2_ACCOUNT_ID": "",
         "R2_FILES_BUCKET": "headbopcreator-files-staging",
         "SENTRY_ENVIRONMENT": "staging",
+        // 验证码等事务邮件经 Cloudflare Email Sending 发出（发件域名已开通），回信转到 contact@
+        "EMAIL_TRANSPORT": "cloudflare",
+        "EMAIL_FROM": "Headbop Creator <noreply@headbopcreator.com>",
+        "EMAIL_REPLY_TO": "contact@headbopcreator.com",
         "APP_URL": "https://staging.headbopcreator.com",
         "PLAUSIBLE_DOMAIN": "",
         "PLAUSIBLE_HOST": "",
@@ -158,6 +162,10 @@
         "R2_ACCOUNT_ID": "170a06d37ad50396b19943eb6b77a21d",
         "R2_FILES_BUCKET": "headbopcreator-files-production",
         "SENTRY_ENVIRONMENT": "production",
+        // 验证码等事务邮件经 Cloudflare Email Sending 发出（发件域名已开通），回信转到 contact@
+        "EMAIL_TRANSPORT": "cloudflare",
+        "EMAIL_FROM": "Headbop Creator <noreply@headbopcreator.com>",
+        "EMAIL_REPLY_TO": "contact@headbopcreator.com",
         "PAYMENT_MODE": "live",
         "APP_URL": "https://headbopcreator.com",
         "PLAUSIBLE_DOMAIN": "",
