@@ -2,15 +2,17 @@
 // SSR 安全：首渲染只读路由里的查询串，不碰 window/document；Canvas 在 effect 里启动。
 import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
 import { useLocation } from '@tanstack/react-router'
+import { type ChangeEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
+import { SoundPanel } from './audio/SoundPanel.tsx'
+import { useSound } from './audio/use-sound.ts'
 import {
-  type ChangeEvent,
-  type PointerEvent,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
-import { ACCENT_DOT, SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
+  type Container,
+  canEncodeAudioTrack,
+  canEncodeMp4Video,
+  canEncodeOffline,
+  exportVideo,
+} from './audio/video-export.ts'
 import {
   CATEGORIES,
   type CategoryId,
@@ -20,6 +22,7 @@ import {
   type PhotoHead,
   resolveCharacterId,
 } from './characters/index.ts'
+import { Chip, Group, Range } from './controls.tsx'
 import {
   BACKGROUNDS,
   type BackgroundId,
@@ -45,7 +48,6 @@ import {
   type Settings,
   toQuery,
 } from './settings.ts'
-import { canEncodeOffline, encodeWebmOffline } from './webm-encode.ts'
 
 const TEMPO_PRESETS: { label: string; bpm: number; style?: StyleId }[] = [
   { label: 'Chill', bpm: 95 },
@@ -55,7 +57,8 @@ const TEMPO_PRESETS: { label: string; bpm: number; style?: StyleId }[] = [
   { label: 'Double-Beat', bpm: 128, style: 'double' },
 ]
 
-const VIDEO_SECONDS = [3, 5, 8] as const
+/** 视频导出的拍数；时长 = 拍数 × 60 / BPM */
+const EXPORT_BEATS = [8, 16, 24] as const
 
 interface PhotoState {
   url: string
@@ -87,90 +90,6 @@ function pickVideoMime() {
   return null
 }
 
-function Group({
-  title,
-  children,
-  aside,
-}: {
-  title: string
-  children: ReactNode
-  aside?: ReactNode
-}) {
-  return (
-    <section className="grid gap-3 rounded-2xl border-2 bg-card p-3 sm:p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 font-black text-caption uppercase tracking-wider">
-          <span aria-hidden="true" className="size-3 rounded-full border-2" style={ACCENT_DOT} />
-          {title}
-        </h3>
-        {aside}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-function Range({
-  label,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-  display,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step: number
-  onChange: (v: number) => void
-  display: string
-}) {
-  return (
-    <label className="grid gap-1">
-      <span className="flex items-center justify-between text-body">
-        <span>{label}</span>
-        <span className="font-semibold tabular-nums">{display}</span>
-      </span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="h-8 w-full cursor-pointer accent-primary pointer-coarse:h-11"
-      />
-    </label>
-  )
-}
-
-function Chip({
-  active,
-  onClick,
-  children,
-  label,
-}: {
-  active: boolean
-  onClick: () => void
-  children: ReactNode
-  label?: string
-}) {
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant={active ? 'primary' : 'secondary'}
-      aria-pressed={active}
-      aria-label={label}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
-  )
-}
-
 export default function HeadbopStudio() {
   const searchStr = useLocation({ select: (l) => l.searchStr })
   // 首轮渲染用默认值，与预渲染的 HTML 一致；挂载后再读查询串（避免水合不一致）
@@ -181,8 +100,11 @@ export default function HeadbopStudio() {
   const [pickedCategory, setPickedCategory] = useState<CategoryId | null>(null)
   const category = pickedCategory ?? getCharacter(settings.c).category
   const [photo, setPhoto] = useState<PhotoState | null>(null)
-  const [videoSec, setVideoSec] = useState<(typeof VIDEO_SECONDS)[number]>(5)
-  const [busy, setBusy] = useState<null | 'gif' | 'webm' | 'png'>(null)
+  const [exportBeats, setExportBeats] = useState<(typeof EXPORT_BEATS)[number]>(8)
+  const [canMp4, setCanMp4] = useState(false)
+  // 首轮按能写音轨处理，挂载后探测；不支持时导出区改说明为无声
+  const [canAudio, setCanAudio] = useState(true)
+  const [busy, setBusy] = useState<null | 'gif' | Container | 'png'>(null)
   const [status, setStatus] = useState('')
   const [beatFlash, setBeatFlash] = useState(false)
 
@@ -196,6 +118,7 @@ export default function HeadbopStudio() {
   const tapsRef = useRef<number[]>([])
   const dragRef = useRef<{ x: number; y: number } | null>(null)
   const lastSearch = useRef<string | null>(null)
+  const videoExportRef = useRef<HTMLDivElement>(null)
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setSettings((s) => ({ ...s, [key]: value }))
@@ -253,7 +176,35 @@ export default function HeadbopStudio() {
 
   const size = ratioSize(settings.r)
 
-  // 预览循环：拍相位累加，改 BPM 时相位连续
+  const sound = useSound({
+    bpm: settings.bpm,
+    seconds: (exportBeats * 60) / settings.bpm,
+    onTempo: (bpm, style) =>
+      setSettings((s) => ({
+        ...s,
+        bpm: Math.round(clamp(bpm, BPM_MIN, BPM_MAX)),
+        ...(style && { s: style }),
+      })),
+  })
+  const soundRef = useRef(sound)
+  soundRef.current = sound
+
+  useEffect(() => {
+    void canEncodeAudioTrack().then(setCanAudio)
+  }, [])
+
+  // MP4 只在浏览器能编 H.264 时提供
+  useEffect(() => {
+    let alive = true
+    void canEncodeMp4Video(size.w, size.h).then((ok) => {
+      if (alive) setCanMp4(ok)
+    })
+    return () => {
+      alive = false
+    }
+  }, [size.w, size.h])
+
+  // 预览循环：拍相位累加，改 BPM 时相位连续；有声音在播时直接用音频时钟的相位，画面与声音同拍
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -266,7 +217,9 @@ export default function HeadbopStudio() {
       const sc = sceneRef.current
       if (sc) {
         const dt = Math.min(0.1, (now - last) / 1000)
-        phaseRef.current += (dt * sc.bpm) / 60
+        const heard = soundRef.current.phase()
+        if (heard !== null) phaseRef.current = heard
+        else phaseRef.current += (dt * sc.bpm) / 60
         const beat = Math.floor(phaseRef.current)
         if (beat !== lastBeat) {
           lastBeat = beat
@@ -428,7 +381,9 @@ export default function HeadbopStudio() {
         (r) => setStatus(`Creating GIF… ${Math.round(r * 100)}%`),
       )
       download(blob, `${baseName}.gif`)
-      setStatus(`GIF saved · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`)
+      setStatus(
+        `GIF saved${sound.choice === 'mute' ? '' : ' (no sound)'} · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`,
+      )
     } catch {
       setStatus('Couldn’t export GIF. Try again or use another browser.')
     } finally {
@@ -436,39 +391,70 @@ export default function HeadbopStudio() {
     }
   }
 
-  async function exportWebm() {
-    // 优先离线逐帧编码（webm-encode.ts）：帧数、帧间隔与时长固定，不受设备忙或切后台影响
+  /** 「Export video」：滚到视频导出的拍数与格式，并把焦点放到当前拍数上 */
+  function showVideoExport() {
+    const el = videoExportRef.current
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus({
+      preventScroll: true,
+    })
+  }
+
+  async function exportClip(container: Container) {
+    const label = container === 'mp4' ? 'MP4' : 'WebM'
+    const base = sceneRef.current!
+    // 视频没有透明通道：透明背景换成白底
+    const sc: Scene =
+      base.bg === 'transparent' ? { ...base, bg: 'solid', solid: SOLID_COLORS[5] } : base
+    const beats = exportBeats
+    const FPS = 30
+    // 视频按帧取整；音轨取理论拍长与视频长的较短者，编码器末尾的补齐（Opus 约 20ms）也落在一帧以内
+    const loopSeconds = (beats * 60) / sc.bpm
+    const frames = Math.round(loopSeconds * FPS)
+    const seconds = frames / FPS
+    const audioSeconds = Math.min(loopSeconds, seconds)
+    const whiteNote = base.bg === 'transparent' ? ' (white background)' : ''
+    // 优先离线逐帧编码：帧数、帧间隔与时长固定，不受设备忙或切后台影响；声音一起写进去
     if (canEncodeOffline()) {
-      setBusy('webm')
+      setBusy(container)
       try {
-        const base = sceneRef.current!
-        const sc: Scene =
-          base.bg === 'transparent' ? { ...base, bg: 'solid', solid: SOLID_COLORS[5] } : base
-        const { seconds, beats } = loopBeats(videoSec, sc.bpm)
-        const FPS = 30
-        const blob = await encodeWebmOffline({
+        setStatus(`Creating ${label}…`)
+        const audio = await sound.renderForExport(audioSeconds)
+        const result = await exportVideo({
+          container,
           width: size.w,
           height: size.h,
           fps: FPS,
-          frames: Math.round(seconds * FPS),
-          draw: (ctx, i) => renderFrame(ctx, sc, size.w, size.h, i / FPS, { preview: false }),
-          onProgress: (r) => setStatus(`Creating WebM… ${Math.round(r * 100)}%`),
+          frames,
+          audio,
+          draw: (ctx, i) =>
+            renderFrame(ctx, sc, size.w, size.h, sound.exportTime(i / FPS), { preview: false }),
+          onProgress: (r) => setStatus(`Creating ${label}… ${Math.round(r * 100)}%`),
         })
-        if (blob) {
-          download(blob, `${baseName}.webm`)
-          setStatus(
-            `WebM saved · ${beats} beats · ~${seconds.toFixed(1)}s${base.bg === 'transparent' ? ' (white background)' : ''}`,
-          )
+        if (result) {
+          download(result.blob, `${baseName}.${container}`)
+          const silent =
+            audio && !result.withAudio ? ' · no sound (this browser can’t export audio)' : ''
+          setStatus(`${label} saved · ${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`)
           return
         }
       } catch {
-        setStatus('Couldn’t export WebM. Try downloading a GIF instead.')
+        setStatus(
+          container === 'mp4'
+            ? 'Couldn’t export MP4. Try WebM or GIF instead.'
+            : 'Couldn’t export WebM. Try GIF instead.',
+        )
         return
       } finally {
         setBusy(null)
       }
     }
-    // 不支持 WebCodecs 的浏览器：退回实时录制
+    if (container === 'mp4') {
+      setStatus('This browser can’t export MP4. Try WebM or GIF instead.')
+      return
+    }
+    // 不支持 WebCodecs 的浏览器：退回实时录制（无声）
     const mime = pickVideoMime()
     const probe = document.createElement('canvas')
     if (!mime || typeof probe.captureStream !== 'function') {
@@ -479,18 +465,13 @@ export default function HeadbopStudio() {
     }
     setBusy('webm')
     try {
-      const base = sceneRef.current!
-      const sc: Scene =
-        base.bg === 'transparent' ? { ...base, bg: 'solid', solid: SOLID_COLORS[5] } : base
-      const { seconds, beats } = loopBeats(videoSec, sc.bpm)
       const canvas = document.createElement('canvas')
       canvas.width = size.w
       canvas.height = size.h
       const ctx = canvas.getContext('2d')!
       renderFrame(ctx, sc, size.w, size.h, 0, { preview: false })
       // 逐帧推帧：画面按帧号取时间，帧数固定，不依赖 requestAnimationFrame 的实际频率
-      const FPS = 30
-      const total = Math.round(seconds * FPS)
+      const total = frames
       const stream = canvas.captureStream(0)
       const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined
       if (!track || typeof track.requestFrame !== 'function') throw new Error('requestFrame')
@@ -560,11 +541,10 @@ export default function HeadbopStudio() {
         return
       }
       download(blob, `${baseName}.webm`)
-      setStatus(
-        `WebM saved · ${beats} beats · ~${seconds.toFixed(1)}s${base.bg === 'transparent' ? ' (white background)' : ''}`,
-      )
+      const silent = sound.choice === 'mute' ? '' : ' · no sound (this browser can’t export audio)'
+      setStatus(`WebM saved · ${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`)
     } catch {
-      setStatus('Couldn’t export WebM. Try downloading a GIF instead.')
+      setStatus('Couldn’t export WebM. Try GIF instead.')
     } finally {
       setBusy(null)
     }
@@ -597,7 +577,16 @@ export default function HeadbopStudio() {
     const url = `${window.location.origin}${window.location.pathname}?${toQuery(settings)}`
     try {
       await navigator.clipboard.writeText(url)
-      setStatus(mode === 'photo' ? 'Link copied (your photo isn’t included)' : 'Link copied')
+      // 照片与声音都不进链接，提示一下
+      const left = [
+        mode === 'photo' && photo && 'your photo',
+        sound.choice !== 'mute' && 'sound',
+      ].filter(Boolean)
+      setStatus(
+        left.length
+          ? `Link copied (${left.join(' and ')} ${left.length > 1 ? 'aren’t' : 'isn’t'} included)`
+          : 'Link copied',
+      )
     } catch {
       setStatus(`Copy this link: ${url}`)
     }
@@ -669,16 +658,29 @@ export default function HeadbopStudio() {
           <Button type="button" variant="outline" onClick={tap}>
             Tap tempo
           </Button>
-          <Button
-            type="button"
-            variant="primary"
-            className="ml-auto font-bold"
-            disabled={busy !== null}
-            aria-busy={busy === 'gif'}
-            onClick={exportGif}
-          >
-            Download GIF
-          </Button>
+          {sound.choice === 'mute' ? (
+            <Button
+              type="button"
+              variant="primary"
+              className="ml-auto font-bold"
+              disabled={busy !== null}
+              aria-busy={busy === 'gif'}
+              onClick={exportGif}
+            >
+              Download GIF
+            </Button>
+          ) : (
+            // 有声音时主按钮带到视频导出（拍数与格式），GIF 没有声音
+            <Button
+              type="button"
+              variant="primary"
+              className="ml-auto font-bold"
+              disabled={busy !== null}
+              onClick={showVideoExport}
+            >
+              Export video
+            </Button>
+          )}
         </div>
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0">
           {TEMPO_PRESETS.map((t) => (
@@ -819,6 +821,10 @@ export default function HeadbopStudio() {
           />
         </Group>
 
+        <Group title="Sound">
+          <SoundPanel sound={sound} />
+        </Group>
+
         <Group title="Look">
           <Tabs
             aria-label="Aspect ratio"
@@ -899,28 +905,50 @@ export default function HeadbopStudio() {
               PNG sticker
             </Button>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {VIDEO_SECONDS.map((sec) => (
-              <Chip
-                key={sec}
-                active={videoSec === sec}
-                onClick={() => setVideoSec(sec)}
-                label={`${sec} seconds`}
-              >
-                {sec}s
-              </Chip>
-            ))}
+          <div ref={videoExportRef} className="grid scroll-mt-36 gap-2">
+            <div className="flex items-center justify-between gap-2 text-body">
+              <span>Video length</span>
+              <span className="font-semibold tabular-nums">
+                {((exportBeats * 60) / settings.bpm).toFixed(1)}s
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {EXPORT_BEATS.map((n) => (
+                <Chip key={n} active={exportBeats === n} onClick={() => setExportBeats(n)}>
+                  {n} beats
+                </Chip>
+              ))}
+            </div>
+          </div>
+          <div className={cn('grid gap-2', canMp4 && 'grid-cols-2')}>
             <Button
               type="button"
               variant="secondary"
-              className="grow"
               disabled={busy !== null}
               aria-busy={busy === 'webm'}
-              onClick={exportWebm}
+              onClick={() => exportClip('webm')}
             >
               Download WebM
             </Button>
+            {canMp4 && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy !== null}
+                aria-busy={busy === 'mp4'}
+                onClick={() => exportClip('mp4')}
+              >
+                Download MP4
+              </Button>
+            )}
           </div>
+          {sound.choice !== 'mute' && (
+            <p className="text-caption text-muted-foreground">
+              {canAudio
+                ? `GIFs are silent. Download ${canMp4 ? 'WebM or MP4' : 'WebM'} to keep the sound.`
+                : 'This browser can’t add sound to videos, so videos and GIFs download without sound. Try a recent Chrome or Edge for sound.'}
+            </p>
+          )}
           <Button type="button" variant="outline" onClick={copyLink}>
             Copy share link
           </Button>

@@ -31,7 +31,7 @@
     "^node-telegram-bot-api$",
     "^discord\\.js$",
     "turnstile",
-    "^webm-muxer$"
+    "^mediabunny$"
   ],
   "packages": {
     "stripe": "Stripe",
@@ -54,7 +54,7 @@
     "@cloudflare/workers-types": "Cloudflare Workers",
     "wrangler": "Cloudflare Workers",
     "ioredis": "Redis 与 Valkey",
-    "webm-muxer": "webm-muxer"
+    "mediabunny": "Mediabunny"
   },
   "ignore": {
     "@ai-sdk/react": "只提供前端 hooks，经本项目接口通信，不直接连接第三方服务",
