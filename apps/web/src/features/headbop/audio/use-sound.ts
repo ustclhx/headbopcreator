@@ -14,14 +14,19 @@ export interface LocalAudio {
   detectedBpm: number | null
 }
 
-/** 本地音频大小上限（解码后整段都在内存里） */
+/** 本地音频大小上限：对应最长时长 5 分钟的 48kHz 立体声 16 位 WAV（约 57.6 MB），解码前就拒 */
 const MAX_FILE_BYTES = 60 * 1024 * 1024
 /** 本地音频时长上限：解码后 48kHz 立体声浮点约 23 MB/分钟，5 分钟约 115 MB */
 export const MAX_AUDIO_SECONDS = 5 * 60
 const TOO_LONG =
   'That audio is longer than 5 minutes. Trim it to the part you need, then try again.'
+const UNKNOWN_LENGTH =
+  'Couldn’t check how long that audio is. Save it as MP3, WAV, or M4A, then try again.'
 
-/** 解码前先用媒体元素读本地文件的时长（不发网络请求）；读不到返回 null，解码后再查一次 */
+/**
+ * 解码前先用媒体元素读本地文件的时长（不发网络请求）。没写时长的文件（如边录边存的 WebM）先报 Infinity，
+ * 这时跳到末尾让浏览器扫出真实时长；仍读不到返回 null，由调用方拒绝，不整段解码。
+ */
 function probeDuration(file: File): Promise<number | null> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file)
@@ -35,7 +40,16 @@ function probeDuration(file: File): Promise<number | null> {
     }
     const timer = setTimeout(() => done(null), 5000)
     el.preload = 'metadata'
-    el.onloadedmetadata = () => done(Number.isFinite(el.duration) ? el.duration : null)
+    el.onloadedmetadata = () => {
+      if (Number.isFinite(el.duration)) {
+        done(el.duration)
+        return
+      }
+      el.ondurationchange = () => {
+        if (Number.isFinite(el.duration)) done(el.duration)
+      }
+      el.currentTime = 1e9
+    }
     el.onerror = () => done(null)
     el.src = url
   })
@@ -171,7 +185,11 @@ export function useSound({
     setMessage('')
     try {
       const known = await probeDuration(input)
-      if (known !== null && known > MAX_AUDIO_SECONDS) {
+      if (known === null) {
+        setMessage(UNKNOWN_LENGTH)
+        return
+      }
+      if (known > MAX_AUDIO_SECONDS) {
         setMessage(TOO_LONG)
         return
       }

@@ -5,7 +5,7 @@ export const SITE_NAME = 'Headbop Creator'
 export const SITE_URL = 'https://headbopcreator.com'
 export const CONTACT_EMAIL = 'contact@headbopcreator.com'
 export const SITE_SUMMARY =
-  'Free in-browser tool for making headbop animations synced to any BPM. Pick one of 29 original characters in 6 styles (animals, pixel & retro, doodles, cyber & street, food & things, and pop shapes) or use your own local photo, choose a motion and background (including green screen), add a copyright-free built-in beat or your own local audio, and export a looping GIF, a WebM or MP4 video (with or without sound), or a transparent PNG sticker. No sign-up, no server uploads, no AI.'
+  'Free in-browser tool for making headbop animations synced to any BPM. Pick one of 29 original characters in 6 styles (animals, pixel & retro, doodles, cyber & street, food & things, and pop shapes) or use your own local photo, choose a motion and background (including green screen), add a copyright-free built-in beat or your own local audio, and export a looping GIF, a WebM or MP4 video (with sound in browsers that support WebCodecs audio encoding), or a transparent PNG sticker. No sign-up, no server uploads, no AI.'
 /** 站点地图 lastmod：正文的最后更新日期 */
 export const CONTENT_UPDATED = '2026-12-14'
 
@@ -91,7 +91,7 @@ const homeFaq: Faq[] = [
   },
   {
     q: 'Which export format should I pick?',
-    a: 'Use GIF for chat apps and emotes (supports transparent backgrounds, always silent). Use WebM or MP4 (where your browser supports it) for social posts and video editors—they’re sharper, use a solid background, last 8, 16, or 24 beats, and include your beat or audio in supported browsers. Pick Green screen under Look to remove the background in a video editor. Use PNG sticker for a transparent still image without background or text.',
+    a: 'Use GIF for chat apps and emotes (supports transparent backgrounds, always silent). Use WebM or MP4 (where your browser supports it) for social posts and video editors—they’re sharper, use a solid background, last 8, 16, or 24 beats, and include your beat or audio in browsers that support WebCodecs audio encoding. Pick Green screen under Look to remove the background in a video editor. Use PNG sticker for a transparent still image without background or text.',
   },
   {
     q: 'Can I share a setup with someone?',
@@ -121,7 +121,7 @@ export const PAGES: readonly SitePage[] = [
     label: 'Headbop maker',
     group: 'tool',
     description:
-      'Make a character or photo nod on beat. Add a copyright-free built-in beat or your own audio, then export a GIF, video with sound, or PNG sticker. Free, no sign-up.',
+      'Make a character or photo nod on beat. Add a copyright-free built-in beat or your own audio, then export a GIF, video (with sound in browsers that support WebCodecs audio encoding), or PNG sticker. Free, no sign-up.',
     sections: [
       {
         heading: 'How to make a headbop',
@@ -187,7 +187,7 @@ export const PAGES: readonly SitePage[] = [
           },
           {
             name: 'Export and test',
-            text: 'Export a GIF, or a WebM or MP4 video with sound included, and check that each nod lands on the beat.',
+            text: 'Export a GIF, or a WebM or MP4 video with sound included (sound needs one of the browsers that support WebCodecs audio encoding), and check that each nod lands on the beat.',
           },
         ],
       },
@@ -256,7 +256,7 @@ export const PAGES: readonly SitePage[] = [
             ],
             [
               'Sound',
-              'Built-in copyright-free beats or your own local audio in WebM/MP4',
+              'Built-in copyright-free beats or your own local audio in WebM/MP4, in browsers that support WebCodecs audio encoding',
               'Usually silent or needs audio added separately',
             ],
             ['Speed', 'Instant preview in the browser', 'Seconds to minutes per generation'],
@@ -354,7 +354,7 @@ export const PAGES: readonly SitePage[] = [
         heading: 'When to use WebM or MP4',
         paragraphs: [
           'WebM is usually 5 to 10 times smaller than a GIF of the same clip and keeps smooth edges and full color. Use it for websites, video editors and anywhere a video file is accepted. Use GIF where only images are allowed, such as emoji slots, or when you need a transparent background.',
-          'Need sound? GIFs are always silent. WebM and MP4 exports (MP4 appears where your browser supports it) can include a built-in beat or your local audio for 8, 16, or 24 beats. If your browser can’t encode audio, the video is saved without sound and the maker tells you. Choose MP4 for phones and social apps that don’t accept WebM.',
+          'Need sound? GIFs are always silent. WebM and MP4 exports (MP4 appears where your browser supports it) can include a built-in beat or your local audio for 8, 16, or 24 beats. Sound needs one of the browsers that support WebCodecs audio encoding; in other browsers the video is saved without sound and the maker tells you. Choose MP4 for phones and social apps that don’t accept WebM.',
         ],
       },
     ],

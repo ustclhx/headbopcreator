@@ -8,6 +8,7 @@ import { SoundPanel } from './audio/SoundPanel.tsx'
 import { useSound } from './audio/use-sound.ts'
 import {
   type Container,
+  canEncodeAudioTrack,
   canEncodeMp4Video,
   canEncodeOffline,
   exportVideo,
@@ -101,6 +102,8 @@ export default function HeadbopStudio() {
   const [photo, setPhoto] = useState<PhotoState | null>(null)
   const [exportBeats, setExportBeats] = useState<(typeof EXPORT_BEATS)[number]>(8)
   const [canMp4, setCanMp4] = useState(false)
+  // 首轮按能写音轨处理，挂载后探测；不支持时导出区改说明为无声
+  const [canAudio, setCanAudio] = useState(true)
   const [busy, setBusy] = useState<null | 'gif' | Container | 'png'>(null)
   const [status, setStatus] = useState('')
   const [beatFlash, setBeatFlash] = useState(false)
@@ -185,6 +188,10 @@ export default function HeadbopStudio() {
   })
   const soundRef = useRef(sound)
   soundRef.current = sound
+
+  useEffect(() => {
+    void canEncodeAudioTrack().then(setCanAudio)
+  }, [])
 
   // MP4 只在浏览器能编 H.264 时提供
   useEffect(() => {
@@ -937,7 +944,9 @@ export default function HeadbopStudio() {
           </div>
           {sound.choice !== 'mute' && (
             <p className="text-caption text-muted-foreground">
-              GIFs are silent. Download {canMp4 ? 'WebM or MP4' : 'WebM'} to keep the sound.
+              {canAudio
+                ? `GIFs are silent. Download ${canMp4 ? 'WebM or MP4' : 'WebM'} to keep the sound.`
+                : 'This browser can’t add sound to videos, so videos and GIFs download without sound. Try a recent Chrome or Edge for sound.'}
             </p>
           )}
           <Button type="button" variant="outline" onClick={copyLink}>

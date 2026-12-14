@@ -48,6 +48,22 @@ async function pickAudioCodec(container: Container, audio: AudioBuffer) {
   })
 }
 
+/** 这个浏览器能不能把音轨编进视频（WebM 用 Opus）；只用原生 AudioEncoder 探测，不加载导出库 */
+export async function canEncodeAudioTrack() {
+  if (typeof AudioEncoder === 'undefined') return false
+  try {
+    const { supported } = await AudioEncoder.isConfigSupported({
+      codec: 'opus',
+      sampleRate: 48000,
+      numberOfChannels: 2,
+      bitrate: AUDIO_BITRATE,
+    })
+    return supported === true
+  } catch {
+    return false
+  }
+}
+
 /** H.264 的常见编码串，用来在不加载导出库的情况下探测 MP4 能力 */
 const AVC_PROBES = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028']
 
