@@ -48,6 +48,7 @@ describe('ShareEarn 读不到分享状态时', () => {
       shareClaimed: false,
       invited: 0,
       eligible: true,
+      gmail: false,
     })
     screen.getAllByRole('button')[3]?.click()
     await waitFor(() =>
@@ -59,12 +60,13 @@ describe('ShareEarn 读不到分享状态时', () => {
 })
 
 describe('ShareEarn 只用邮箱验证码登录的账号', () => {
-  it('不承诺奖励：分享不去领积分，状态区给出用 Google 登录的入口', async () => {
+  it('Gmail 邮箱：分享不去领积分，状态区给出用同一邮箱的 Google 登录入口', async () => {
     getShareEarn.mockResolvedValueOnce({
       code: 'abcd2345',
       shareClaimed: false,
       invited: 0,
       eligible: false,
+      gmail: true,
     })
     stubClipboard()
     const { container } = render(<ShareEarn text="t" link={() => 'https://example.test/'} />)
@@ -80,12 +82,33 @@ describe('ShareEarn 只用邮箱验证码登录的账号', () => {
     await waitFor(() => expect(startGoogleSignIn).toHaveBeenCalledTimes(1))
   })
 
+  it('非 Gmail 邮箱：不承诺用同邮箱的 Google 登录会并入，没有登录入口，分享也不去领积分', async () => {
+    getShareEarn.mockResolvedValueOnce({
+      code: 'abcd2345',
+      shareClaimed: false,
+      invited: 0,
+      eligible: false,
+      gmail: false,
+    })
+    stubClipboard()
+    const { container } = render(<ShareEarn text="t" link={() => 'https://example.test/'} />)
+    // 状态出来后只有三个分享按钮：没有 Google 登录按钮，也没有奖励两行
+    await waitFor(() => expect(container.querySelector('p.min-h-10')?.textContent).toBeTruthy())
+    expect(screen.getAllByRole('button')).toHaveLength(3)
+    expect(container.querySelector('.tabular-nums')).toBeNull()
+    screen.getAllByRole('button')[2]?.click()
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1))
+    expect(claimShareCredits).not.toHaveBeenCalled()
+    expect(startGoogleSignIn).not.toHaveBeenCalled()
+  })
+
   it('有 Google 身份的账号照常显示奖励并在分享后领取', async () => {
     getShareEarn.mockResolvedValueOnce({
       code: 'abcd2345',
       shareClaimed: false,
       invited: 2,
       eligible: true,
+      gmail: false,
     })
     claimShareCredits.mockResolvedValueOnce({ status: 'granted', credits: 3 })
     stubClipboard()

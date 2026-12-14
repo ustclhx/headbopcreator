@@ -6,8 +6,17 @@ import { startGoogleSignIn } from '../headbop/google-sign-in.ts'
 import { usePageLocale } from '../i18n/page-locale.ts'
 import { withRef } from './ref-link.ts'
 
-/** eligible：绑定了 Google 身份才能领分享与邀请奖励；只用邮箱验证码登录的账号为 false */
-type ReferralStatus = { code: string; shareClaimed: boolean; invited: number; eligible: boolean }
+/**
+ * eligible：绑定了 Google 身份才能领分享与邀请奖励；只用邮箱验证码登录的账号为 false。
+ * gmail：账号邮箱是 Gmail，用同一邮箱登 Google 会并入当前账号；其他邮箱不保证并入，不给这个承诺。
+ */
+type ReferralStatus = {
+  code: string
+  shareClaimed: boolean
+  invited: number
+  eligible: boolean
+  gmail: boolean
+}
 /** loading：还在读；guest：未登录（或积分未开放）；error：读取失败，登录状态不明，按钮保持禁用直到重读成功 */
 type State = ReferralStatus | 'loading' | 'guest' | 'error'
 
@@ -209,8 +218,9 @@ export function ShareEarn({
 }
 
 /**
- * 积分状态：访客提示登录后分享；没有 Google 身份的账号说明领不到并引导用同一邮箱的 Google 登录
- * （Better Auth 按已验证的同一邮箱把 Google 身份并入当前账号）；有资格时分两行显示分享奖励与邀请人数
+ * 积分状态：访客提示登录后分享；没有 Google 身份的账号说明领不到：Gmail 邮箱引导用同一邮箱的 Google 登录
+ * （只有 Gmail 或 Workspace 托管域会按同邮箱并入当前账号，packages/auth/src/oauth-email.ts），
+ * 其他邮箱只说明需要 Google 账号、不给登录入口；有资格时分两行显示分享奖励与邀请人数
  */
 function ShareEarnStatus({
   state,
@@ -253,10 +263,16 @@ function ShareEarnStatus({
         , then share once for +{SHARE_EARN.share} credits.
       </p>
     )
+  if (!state.eligible && !state.gmail)
+    return (
+      <p className="min-h-10 text-caption text-muted-foreground">
+        This account can’t earn share or invite credits because it uses email-code sign-in instead
+        of Google.
+      </p>
+    )
   if (!state.eligible)
     return (
       <p className="min-h-10 text-caption text-muted-foreground">
-        Share and invite credits require Google sign-in.{' '}
         <button
           type="button"
           disabled={pending}
@@ -266,7 +282,7 @@ function ShareEarnStatus({
         >
           Sign in with Google
         </button>{' '}
-        with the same email to unlock them.
+        using this account’s Gmail address to unlock share and invite credits.
       </p>
     )
   const invited = Math.min(state.invited, SHARE_EARN.maxInvites)
