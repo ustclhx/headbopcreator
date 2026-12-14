@@ -1,0 +1,815 @@
+// Headbop 工作台：Canvas 预览 + 控制面板 + 导出（GIF / WebM / PNG / 分享链接）。
+// SSR 安全：首渲染只读路由里的查询串，不碰 window/document；Canvas 在 effect 里启动。
+import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
+import { useLocation } from '@tanstack/react-router'
+import {
+  type ChangeEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
+import { CHARACTER_IDS, CHARACTERS, type CharacterId, type PhotoHead } from './characters.ts'
+import {
+  BACKGROUNDS,
+  type BackgroundId,
+  loopBeats,
+  RATIOS,
+  type RatioId,
+  ratioSize,
+  renderFrame,
+  type Scene,
+  SOLID_COLORS,
+  STYLES,
+  type StyleId,
+} from './engine.ts'
+import { encodeGif } from './gif.ts'
+import { CharacterFace } from './PresetThumb.tsx'
+
+const BPM_MIN = 70
+const BPM_MAX = 190
+
+interface Settings {
+  c: CharacterId
+  s: StyleId
+  bpm: number
+  amp: number
+  bg: BackgroundId
+  bc: string
+  r: RatioId
+  top: string
+  bot: string
+  fx: boolean
+}
+
+const DEFAULTS: Settings = {
+  c: 'shiba',
+  s: 'classic',
+  bpm: 120,
+  amp: 1,
+  bg: 'radial',
+  bc: SOLID_COLORS[0],
+  r: '1:1',
+  top: '',
+  bot: '',
+  fx: false,
+}
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.min(hi, Math.max(lo, v))
+}
+
+function parseSettings(searchStr: string): Settings {
+  const q = new URLSearchParams(searchStr)
+  const pick = <T extends string>(key: string, list: readonly T[], fallback: T): T => {
+    const v = q.get(key)
+    return v !== null && (list as readonly string[]).includes(v) ? (v as T) : fallback
+  }
+  const num = (key: string, fallback: number, lo: number, hi: number) => {
+    const v = Number(q.get(key))
+    return q.get(key) !== null && Number.isFinite(v) ? clamp(v, lo, hi) : fallback
+  }
+  const bc = q.get('bc')
+  return {
+    c: pick('c', CHARACTER_IDS, DEFAULTS.c),
+    s: pick(
+      's',
+      STYLES.map((x) => x.id),
+      DEFAULTS.s,
+    ),
+    bpm: Math.round(num('bpm', DEFAULTS.bpm, BPM_MIN, BPM_MAX)),
+    amp: Math.round(num('amp', DEFAULTS.amp, 0.2, 2) * 100) / 100,
+    bg: pick(
+      'bg',
+      BACKGROUNDS.map((x) => x.id),
+      DEFAULTS.bg,
+    ),
+    bc: bc && /^#[0-9a-f]{6}$/i.test(bc) ? bc.toLowerCase() : DEFAULTS.bc,
+    r: pick(
+      'r',
+      RATIOS.map((x) => x.id),
+      DEFAULTS.r,
+    ),
+    top: (q.get('top') ?? '').slice(0, 40),
+    bot: (q.get('bot') ?? '').slice(0, 40),
+    fx: q.get('fx') === '1',
+  }
+}
+
+function toQuery(s: Settings) {
+  const q = new URLSearchParams()
+  q.set('c', s.c)
+  q.set('s', s.s)
+  q.set('bpm', String(s.bpm))
+  if (s.amp !== DEFAULTS.amp) q.set('amp', String(s.amp))
+  q.set('bg', s.bg)
+  if (s.bg === 'solid') q.set('bc', s.bc)
+  if (s.r !== DEFAULTS.r) q.set('r', s.r)
+  if (s.top) q.set('top', s.top)
+  if (s.bot) q.set('bot', s.bot)
+  if (s.fx) q.set('fx', '1')
+  return q.toString()
+}
+
+const TEMPO_PRESETS: { label: string; bpm: number; style?: StyleId }[] = [
+  { label: 'Chill', bpm: 95 },
+  { label: 'Pop', bpm: 120 },
+  { label: 'Phonk', bpm: 135 },
+  { label: 'Hyper', bpm: 160 },
+  { label: 'Double-Tap', bpm: 128, style: 'double' },
+]
+
+const VIDEO_SECONDS = [3, 5, 8] as const
+
+interface PhotoState {
+  url: string
+  img: HTMLImageElement
+  shape: 'circle' | 'oval'
+  offX: number
+  offY: number
+  zoom: number
+  outline: boolean
+  body: boolean
+}
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
+function pickVideoMime() {
+  if (typeof MediaRecorder === 'undefined') return null
+  for (const t of ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) {
+    if (MediaRecorder.isTypeSupported(t)) return t
+  }
+  return null
+}
+
+function Group({
+  title,
+  children,
+  aside,
+}: {
+  title: string
+  children: ReactNode
+  aside?: ReactNode
+}) {
+  return (
+    <section className="grid gap-3 rounded-2xl border bg-card p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold text-caption uppercase tracking-wider text-muted-foreground">
+          {title}
+        </h3>
+        {aside}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function Range({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  display,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  onChange: (v: number) => void
+  display: string
+}) {
+  return (
+    <label className="grid gap-1">
+      <span className="flex items-center justify-between text-body">
+        <span>{label}</span>
+        <span className="font-semibold tabular-nums">{display}</span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="h-8 w-full cursor-pointer accent-primary pointer-coarse:h-11"
+      />
+    </label>
+  )
+}
+
+function Chip({
+  active,
+  onClick,
+  children,
+  label,
+}: {
+  active: boolean
+  onClick: () => void
+  children: ReactNode
+  label?: string
+}) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={active ? 'primary' : 'secondary'}
+      aria-pressed={active}
+      aria-label={label}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  )
+}
+
+export default function HeadbopStudio() {
+  const searchStr = useLocation({ select: (l) => l.searchStr })
+  const [settings, setSettings] = useState<Settings>(() => parseSettings(searchStr))
+  const [mode, setMode] = useState<'character' | 'photo'>('character')
+  const [photo, setPhoto] = useState<PhotoState | null>(null)
+  const [videoSec, setVideoSec] = useState<(typeof VIDEO_SECONDS)[number]>(5)
+  const [busy, setBusy] = useState<null | 'gif' | 'webm' | 'png'>(null)
+  const [status, setStatus] = useState('')
+  const [beatFlash, setBeatFlash] = useState(false)
+
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const sceneRef = useRef<Scene | null>(null)
+  const phaseRef = useRef(0)
+  const tapsRef = useRef<number[]>([])
+  const dragRef = useRef<{ x: number; y: number } | null>(null)
+  const lastSearch = useRef(searchStr)
+
+  const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
+    setSettings((s) => ({ ...s, [key]: value }))
+
+  // 站内跳转（如点预设）改变查询串时，重新读取参数
+  useEffect(() => {
+    if (searchStr === lastSearch.current) return
+    lastSearch.current = searchStr
+    setSettings(parseSettings(searchStr))
+    setMode('character')
+  }, [searchStr])
+
+  // 参数写回地址栏（不产生历史记录）
+  useEffect(() => {
+    const qs = toQuery(settings)
+    const id = setTimeout(() => {
+      const url = `${window.location.pathname}?${qs}${window.location.hash}`
+      window.history.replaceState(window.history.state, '', url)
+    }, 250)
+    return () => clearTimeout(id)
+  }, [settings])
+
+  const photoHead: PhotoHead | null =
+    mode === 'photo' && photo
+      ? {
+          image: photo.img,
+          imgW: photo.img.naturalWidth,
+          imgH: photo.img.naturalHeight,
+          shape: photo.shape,
+          offX: photo.offX,
+          offY: photo.offY,
+          zoom: photo.zoom,
+          outline: photo.outline,
+          body: photo.body,
+        }
+      : null
+
+  const scene: Scene = {
+    character: settings.c,
+    photo: photoHead,
+    style: settings.s,
+    bpm: settings.bpm,
+    amp: settings.amp,
+    bg: settings.bg,
+    solid: settings.bc,
+    top: settings.top,
+    bot: settings.bot,
+    fx: settings.fx,
+  }
+  sceneRef.current = scene
+
+  const size = ratioSize(settings.r)
+
+  // 预览循环：拍相位累加，改 BPM 时相位连续
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    let raf = 0
+    let last = performance.now()
+    let lastBeat = -1
+    const loop = (now: number) => {
+      const sc = sceneRef.current
+      if (sc) {
+        const dt = Math.min(0.1, (now - last) / 1000)
+        phaseRef.current += (dt * sc.bpm) / 60
+        const beat = Math.floor(phaseRef.current)
+        if (beat !== lastBeat) {
+          lastBeat = beat
+          setBeatFlash((f) => !f)
+        }
+        renderFrame(ctx, sc, canvas.width, canvas.height, (phaseRef.current * 60) / sc.bpm, {
+          preview: true,
+        })
+      }
+      last = now
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [])
+
+  // 释放上传图片的对象地址
+  useEffect(() => {
+    return () => {
+      if (photo) URL.revokeObjectURL(photo.url)
+    }
+  }, [photo])
+
+  function tap() {
+    const now = performance.now()
+    const taps = tapsRef.current.filter((t) => now - t < 2500)
+    taps.push(now)
+    tapsRef.current = taps.slice(-8)
+    if (taps.length >= 2) {
+      const span = (taps[taps.length - 1]! - taps[0]!) / (taps.length - 1)
+      set('bpm', Math.round(clamp(60000 / span, BPM_MIN, BPM_MAX)))
+    }
+  }
+
+  function onFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      setPhoto((prev) => ({
+        url,
+        img,
+        shape: prev?.shape ?? 'circle',
+        offX: 0,
+        offY: 0,
+        zoom: 1,
+        outline: prev?.outline ?? true,
+        body: prev?.body ?? true,
+      }))
+      setMode('photo')
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      setStatus('That image could not be opened.')
+    }
+    img.src = url
+  }
+
+  function updatePhoto(patch: Partial<PhotoState>) {
+    setPhoto((p) => (p ? { ...p, ...patch } : p))
+  }
+
+  function onPointerDown(e: PointerEvent<HTMLCanvasElement>) {
+    if (mode !== 'photo' || !photo) return
+    dragRef.current = { x: e.clientX, y: e.clientY }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  function onPointerMove(e: PointerEvent<HTMLCanvasElement>) {
+    const d = dragRef.current
+    if (!d || !photo) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const k = 4 / Math.min(rect.width, rect.height)
+    updatePhoto({
+      offX: clamp(photo.offX + (e.clientX - d.x) * k, -1.5, 1.5),
+      offY: clamp(photo.offY + (e.clientY - d.y) * k, -1.5, 1.5),
+    })
+    dragRef.current = { x: e.clientX, y: e.clientY }
+  }
+  function onPointerUp() {
+    dragRef.current = null
+  }
+
+  const baseName = `headbop-${mode === 'photo' ? 'photo' : settings.c}-${settings.bpm}bpm`
+
+  async function exportGif() {
+    setBusy('gif')
+    setStatus('Rendering GIF…')
+    try {
+      const sc = sceneRef.current!
+      const scale = 480 / Math.max(size.w, size.h)
+      const w = Math.round(size.w * scale)
+      const h = Math.round(size.h * scale)
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      const { seconds } = loopBeats(sc.bpm >= 120 ? 2 : 1.5, sc.bpm)
+      const n = Math.max(2, Math.round(seconds * 25))
+      const frames = []
+      for (let i = 0; i < n; i++) {
+        renderFrame(ctx, sc, w, h, (i * seconds) / n, { preview: false })
+        frames.push({ data: ctx.getImageData(0, 0, w, h).data })
+      }
+      const blob = await encodeGif(
+        frames,
+        {
+          width: w,
+          height: h,
+          delayCs: Math.max(2, Math.round((seconds * 100) / n)),
+          transparent: sc.bg === 'transparent',
+        },
+        (r) => setStatus(`Encoding GIF… ${Math.round(r * 100)}%`),
+      )
+      download(blob, `${baseName}.gif`)
+      setStatus(`GIF saved · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`)
+    } catch {
+      setStatus('GIF export failed. Try a smaller size or another browser.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function exportWebm() {
+    const mime = pickVideoMime()
+    const probe = document.createElement('canvas')
+    if (!mime || typeof probe.captureStream !== 'function') {
+      setStatus('This browser can’t record WebM. Try Chrome, Edge or Firefox, or export a GIF.')
+      return
+    }
+    setBusy('webm')
+    try {
+      const base = sceneRef.current!
+      const sc: Scene =
+        base.bg === 'transparent' ? { ...base, bg: 'solid', solid: '#ffffff' } : base
+      const { seconds, beats } = loopBeats(videoSec, sc.bpm)
+      const canvas = document.createElement('canvas')
+      canvas.width = size.w
+      canvas.height = size.h
+      const ctx = canvas.getContext('2d')!
+      renderFrame(ctx, sc, size.w, size.h, 0, { preview: false })
+      const stream = canvas.captureStream(30)
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 })
+      const chunks: Blob[] = []
+      rec.ondataavailable = (e) => {
+        if (e.data.size) chunks.push(e.data)
+      }
+      const done = new Promise<void>((resolve) => {
+        rec.onstop = () => resolve()
+      })
+      setStatus(`Recording ${beats} beats…`)
+      rec.start(250)
+      const start = performance.now()
+      await new Promise<void>((resolve) => {
+        const step = (now: number) => {
+          const t = (now - start) / 1000
+          if (t >= seconds) {
+            resolve()
+            return
+          }
+          renderFrame(ctx, sc, size.w, size.h, t, { preview: false })
+          requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      })
+      rec.stop()
+      await done
+      for (const track of stream.getTracks()) track.stop()
+      const blob = new Blob(chunks, { type: 'video/webm' })
+      download(blob, `${baseName}.webm`)
+      setStatus(`WebM saved · ${seconds.toFixed(1)}s · ${beats} beats`)
+    } catch {
+      setStatus('Video export failed in this browser. Try a GIF instead.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function exportPng() {
+    setBusy('png')
+    try {
+      const sc = sceneRef.current!
+      const canvas = document.createElement('canvas')
+      canvas.width = 1024
+      canvas.height = 1024
+      const ctx = canvas.getContext('2d')!
+      renderFrame(ctx, sc, 1024, 1024, (phaseRef.current * 60) / sc.bpm, {
+        preview: false,
+        stickerOnly: true,
+      })
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
+      if (!blob) throw new Error('png')
+      download(blob, `${baseName}-sticker.png`)
+      setStatus('Sticker PNG saved')
+    } catch {
+      setStatus('PNG export failed.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function copyLink() {
+    const url = `${window.location.origin}${window.location.pathname}?${toQuery(settings)}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setStatus(mode === 'photo' ? 'Link copied (photos stay on your device)' : 'Link copied')
+    } catch {
+      setStatus(url)
+    }
+  }
+
+  const stageWidth =
+    settings.r === '9:16' ? 'max-w-sm' : settings.r === '1:1' ? 'max-w-xl' : 'max-w-full'
+
+  return (
+    <div className="grid w-full gap-4 lg:grid-cols-5">
+      {/* 舞台 */}
+      <div className="grid content-start gap-3 lg:col-span-3">
+        <div className="rounded-3xl border bg-muted p-2 sm:p-3">
+          <div
+            className={cn('relative mx-auto w-full overflow-hidden rounded-2xl', stageWidth)}
+            style={{ aspectRatio: `${size.w} / ${size.h}` }}
+          >
+            <canvas
+              ref={canvasRef}
+              width={size.w}
+              height={size.h}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              className={cn(
+                'absolute inset-0 size-full touch-none',
+                mode === 'photo' && photo && 'cursor-grab',
+              )}
+              aria-label="Headbop preview"
+              role="img"
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-baseline gap-1">
+            <span
+              className={cn(
+                'font-black text-heading-lg tabular-nums transition-transform duration-100',
+                beatFlash ? 'scale-105 text-primary-text' : 'scale-100',
+              )}
+            >
+              {settings.bpm}
+            </span>
+            <span className="text-caption text-muted-foreground">BPM</span>
+          </div>
+          <Button type="button" variant="primary" size="lg" onClick={tap} className="min-w-28">
+            Tap tempo
+          </Button>
+          <div className="flex flex-wrap gap-2">
+            {TEMPO_PRESETS.map((t) => (
+              <Chip
+                key={t.label}
+                active={settings.bpm === t.bpm && (!t.style || settings.s === t.style)}
+                onClick={() =>
+                  setSettings((s) => ({ ...s, bpm: t.bpm, ...(t.style && { s: t.style }) }))
+                }
+              >
+                {t.label}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 控制面板 */}
+      <div className="grid min-w-0 content-start gap-3 lg:col-span-2">
+        <Group title="Character">
+          <Tabs
+            aria-label="Head source"
+            idPrefix="hb-mode"
+            selectedIndex={mode === 'character' ? 0 : 1}
+            onSelect={(i) => setMode(i === 0 ? 'character' : 'photo')}
+          >
+            <TabsItem index={0} label="Characters" />
+            <TabsItem index={1} label="Your photo" />
+          </Tabs>
+          {mode === 'character' ? (
+            <div className="grid grid-cols-5 gap-2">
+              {CHARACTERS.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  aria-pressed={settings.c === ch.id}
+                  aria-label={ch.name}
+                  title={ch.name}
+                  onClick={() => set('c', ch.id)}
+                  className={cn(
+                    'grid aspect-square place-items-center rounded-xl border-2 bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring)',
+                    settings.c === ch.id ? 'border-primary scale-105' : 'border-transparent',
+                  )}
+                >
+                  <CharacterFace id={ch.id} className="size-full" />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="grid gap-3">
+              <label className="grid cursor-pointer place-items-center rounded-xl border-2 border-dashed p-4 text-center text-body hover:bg-hover">
+                <span className="font-semibold">{photo ? 'Change photo' : 'Upload a photo'}</span>
+                <span className="text-caption text-muted-foreground">Stays on your device</span>
+                <input type="file" accept="image/*" className="sr-only" onChange={onFile} />
+              </label>
+              {photo && (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <Chip
+                      active={photo.shape === 'circle'}
+                      onClick={() => updatePhoto({ shape: 'circle' })}
+                    >
+                      Circle
+                    </Chip>
+                    <Chip
+                      active={photo.shape === 'oval'}
+                      onClick={() => updatePhoto({ shape: 'oval' })}
+                    >
+                      Oval
+                    </Chip>
+                    <span className="self-center text-caption text-muted-foreground">
+                      Drag preview to move
+                    </span>
+                  </div>
+                  <Range
+                    label="Zoom"
+                    value={photo.zoom}
+                    min={0.5}
+                    max={3}
+                    step={0.05}
+                    onChange={(v) => updatePhoto({ zoom: v })}
+                    display={`${photo.zoom.toFixed(2)}×`}
+                  />
+                  <Switch
+                    checked={photo.outline}
+                    onToggle={() => updatePhoto({ outline: !photo.outline })}
+                    label="Sticker outline"
+                  />
+                  <Switch
+                    checked={photo.body}
+                    onToggle={() => updatePhoto({ body: !photo.body })}
+                    label="Cartoon body"
+                  />
+                </>
+              )}
+            </div>
+          )}
+        </Group>
+
+        <Group title="Move">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {STYLES.map((st) => (
+              <Chip key={st.id} active={settings.s === st.id} onClick={() => set('s', st.id)}>
+                {st.name}
+              </Chip>
+            ))}
+          </div>
+          <Range
+            label="Tempo"
+            value={settings.bpm}
+            min={BPM_MIN}
+            max={BPM_MAX}
+            step={1}
+            onChange={(v) => set('bpm', v)}
+            display={`${settings.bpm} BPM`}
+          />
+          <Range
+            label="Intensity"
+            value={settings.amp}
+            min={0.2}
+            max={2}
+            step={0.05}
+            onChange={(v) => set('amp', v)}
+            display={`${Math.round(settings.amp * 100)}%`}
+          />
+        </Group>
+
+        <Group title="Look">
+          <Tabs
+            aria-label="Aspect ratio"
+            idPrefix="hb-ratio"
+            selectedIndex={RATIOS.findIndex((r) => r.id === settings.r)}
+            onSelect={(i) => set('r', RATIOS[i]!.id)}
+          >
+            {RATIOS.map((r, i) => (
+              <TabsItem key={r.id} index={i} label={r.id} />
+            ))}
+          </Tabs>
+          <div className="flex flex-wrap gap-2">
+            {BACKGROUNDS.map((b) => (
+              <Chip key={b.id} active={settings.bg === b.id} onClick={() => set('bg', b.id)}>
+                {b.name}
+              </Chip>
+            ))}
+          </div>
+          {settings.bg === 'solid' && (
+            <div className="flex flex-wrap gap-2">
+              {SOLID_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-label={`Color ${c}`}
+                  aria-pressed={settings.bc === c}
+                  onClick={() => set('bc', c)}
+                  className={cn(
+                    'size-9 rounded-full border-2 pointer-coarse:size-11',
+                    settings.bc === c ? 'border-foreground' : 'border-border',
+                  )}
+                  style={{ backgroundColor: c }}
+                />
+              ))}
+            </div>
+          )}
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input
+              aria-label="Top caption"
+              placeholder="Top text"
+              maxLength={40}
+              value={settings.top}
+              onChange={(e) => set('top', e.target.value)}
+            />
+            <Input
+              aria-label="Bottom caption"
+              placeholder="Bottom text"
+              maxLength={40}
+              value={settings.bot}
+              onChange={(e) => set('bot', e.target.value)}
+            />
+          </div>
+          <Switch
+            checked={settings.fx}
+            onToggle={() => set('fx', !settings.fx)}
+            label="Beat particles"
+          />
+        </Group>
+
+        <Group title="Export">
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant="primary"
+              disabled={busy !== null}
+              aria-busy={busy === 'gif'}
+              onClick={exportGif}
+            >
+              GIF
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy !== null}
+              aria-busy={busy === 'png'}
+              onClick={exportPng}
+            >
+              PNG sticker
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {VIDEO_SECONDS.map((sec) => (
+              <Chip
+                key={sec}
+                active={videoSec === sec}
+                onClick={() => setVideoSec(sec)}
+                label={`${sec} seconds`}
+              >
+                {sec}s
+              </Chip>
+            ))}
+            <Button
+              type="button"
+              variant="secondary"
+              className="grow"
+              disabled={busy !== null}
+              aria-busy={busy === 'webm'}
+              onClick={exportWebm}
+            >
+              WebM video
+            </Button>
+          </div>
+          <Button type="button" variant="outline" onClick={copyLink}>
+            Copy share link
+          </Button>
+          <p aria-live="polite" className="min-h-5 break-all text-caption text-muted-foreground">
+            {status}
+          </p>
+        </Group>
+      </div>
+    </div>
+  )
+}

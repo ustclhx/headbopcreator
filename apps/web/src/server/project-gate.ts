@@ -25,9 +25,30 @@ import type { ProjectGateContext, ProjectGateResult } from './cloudflare/assets.
  */
 export const staticFirst: boolean = true
 
-export function gateProjectRequest(
-  _request: Request,
-  _context: ProjectGateContext,
-): ProjectGateResult | Promise<ProjectGateResult> {
-  return undefined
+const CANONICAL_HOST = 'headbopcreator.com'
+
+/**
+ * headbopcreator 是纯静态站，生产不配数据库、KV、队列，环境校验按设计不通过：
+ * - www 子域 301 到主域；
+ * - 校验未通过时，命中的静态资源照常返回，其余地址返回静态 404，而不是动态流程的 500。
+ */
+export async function gateProjectRequest(
+  request: Request,
+  { env, envValid }: ProjectGateContext,
+): Promise<ProjectGateResult> {
+  const url = new URL(request.url)
+  if (url.hostname === `www.${CANONICAL_HOST}`) {
+    url.hostname = CANONICAL_HOST
+    return Response.redirect(url.toString(), 301)
+  }
+  if (envValid || !env.ASSETS) return undefined
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const asset = await env.ASSETS.fetch(request)
+    if (asset.status !== 404) return asset
+    await asset.body?.cancel()
+  }
+  return new Response(
+    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | Headbop Creator</title><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>Page not found</h1><p><a href="/">Go to Headbop Creator</a></p></body></html>',
+    { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } },
+  )
 }

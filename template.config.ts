@@ -7,7 +7,7 @@ import { defineTemplateConfig } from '@headbopcreator/config'
  */
 export default defineTemplateConfig({
   app: {
-    name: 'headbopcreator',
+    name: 'Headbop Creator',
     url: 'https://headbopcreator.com',
     supportEmail: 'contact@headbopcreator.com',
   },
@@ -52,8 +52,9 @@ export default defineTemplateConfig({
   marketing: {
     enabled: true,
     // 预渲染营销页的首屏关键路径（docs/02-project-structure.md §3）：
-    // after-paint 首帧后再加载水合脚本；used 只内联本页用到的样式；预算为首页客户端脚本 gzip 合计上限（字节）
-    performance: { hydration: 'after-paint', criticalCss: 'used', homeScriptGzipBudget: 220000 },
+    // after-paint 首帧后再加载水合脚本；used 只内联本页用到的样式；预算为首页客户端脚本 gzip 合计上限（字节）。
+    // 本站首页就是动画工作台（画布、导出），预算比模板默认的 220000 放宽
+    performance: { hydration: 'after-paint', criticalCss: 'used', homeScriptGzipBudget: 340000 },
     // 数据背书：只填真实可查的数值与来源，模板不提供示例数字；items 为空时区块不渲染。例如
     // items: [{ value: '12,000+', label: { en: 'Registered users', zh: '注册用户' } }],
     // source: { en: 'Platform data as of 2026-10', zh: '平台统计，截至 2026-10' },
@@ -140,7 +141,7 @@ export default defineTemplateConfig({
   },
   plugins: {},
   features: {
-    analytics: false,
+    analytics: 'plausible', // 只为启用 pvuv：PLAUSIBLE_DOMAIN 留空，Plausible 不加载
     publicApi: false,
     blog: false,
     docs: false,

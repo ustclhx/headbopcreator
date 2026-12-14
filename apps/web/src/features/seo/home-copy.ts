@@ -3,5 +3,5 @@
 export function homePageCopy(locale: string): [title: string, description: string] {
   return locale === 'zh'
     ? ['AI 工作空间', '在一个工作空间中使用 AI 对话、创作与团队协作。']
-    : ['Your AI workspace', 'AI conversations, creation and team collaboration in one workspace.']
+    : ['Headbop Animation Maker', 'Make a character nod to the beat. Set the BPM, pick a style and background, and export a looping GIF or WebM in your browser. Free, no sign-up.']
 }

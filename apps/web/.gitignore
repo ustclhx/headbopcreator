@@ -1,0 +1,7 @@
+
+# 由 scripts/generate-crawler-files.ts 从 src/features/headbop/content.ts 生成
+/public/robots.txt
+/public/llms.txt
+/public/llms-full.txt
+/public/sitemap.xml
+/public/3c05bc8e357d3ac7b3f3a467a5385718.txt
