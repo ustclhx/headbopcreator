@@ -147,17 +147,8 @@ pnpm dev        # web 默认 http://localhost:3000，jobs 默认 8788
 
 ## 发布
 
-本站是纯静态站：生产只部署 web Worker，不建数据库、KV、R2 与队列，也不部署 jobs。
+生产有 Neon 数据库、KV、R2、队列、Hyperdrive 与 jobs Worker。资源由 `node scripts/deploy/resources.mjs --env production --apply --allow-production` 按约定名称查找或创建。
 
-GitHub 上手动运行「Deploy production」工作流（在 main 上，tag 留空即发布 main 当前提交，填旧 tag 或提交即回滚）：门禁是该提交在 main 上、main 的 CI 成功，再经 production 环境审批；需要仓库的 production 环境配置 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`。
+GitHub 上手动运行「Deploy production」工作流（在 main 上，tag 留空即发布 main 当前提交，填旧 tag 或提交即回滚）。门禁是该提交在 main 上、main 的 CI 成功，再经 production 环境审批；本站没有 staging。
 
-也可以在本机发布：
-
-```sh
-CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… \
-CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://app:app@localhost:5432/x \
-CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_CACHED=postgres://app:app@localhost:5432/x \
-pnpm --filter @headbopcreator/web deploy:production
-```
-
-Hyperdrive 本地连接串只给构建期预渲染的本地预览用，不会真的连接。构建后 `scripts/strip-deploy-bindings.mjs` 去掉数据库等绑定再部署。
+工作流依次迁移数据库（`PRODUCTION_MIGRATION_DATABASE_URL`）、部署 jobs、部署 web，再做健康检查和 9 页冒烟。仓库的 production 环境需要配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和 `PRODUCTION_MIGRATION_DATABASE_URL`。

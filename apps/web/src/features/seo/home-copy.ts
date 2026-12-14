@@ -5,5 +5,5 @@ import { sitePage } from '../headbop/content.ts'
 export function homePageCopy(_locale: string): [title: string, description: string] {
   // 本站只有英文；首页标题与描述和 llms.txt、结构化数据同源（features/headbop/content.ts）
   const home = sitePage('/')
-  return [home.title, home.description]
+  return [home.headTitle ?? home.title, home.description]
 }

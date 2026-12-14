@@ -20,11 +20,20 @@
 ### 需要提供
 
 - [ ] Postgres（app / migrator / readonly 账号；Neon TLS 直连或自建库的 Tunnel / Workers VPC）
+- [ ] 数据库：迁移后运行 pnpm billing:seed；首次 free.models=[]，模型授权在后台套餐页面配置，重跑保留已有 models
 - [ ] Workers：headbopcreator-web、headbopcreator-jobs（staging 使用 -staging 后缀）
 - [ ] Hyperdrive：提供数据库 app 账号连接串，为 HYPERDRIVE（关缓存）和 HYPERDRIVE_CACHED（开缓存）准备计划列出的配置
 - [ ] Resend：验证发件域名；本地 EMAIL_TRANSPORT=log 不需要凭据
 - [ ] 域名 / DNS 与 Cloudflare 部署账号。核对 APP_URL、routes 和 CI 的 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID
 - [ ] Sentry：为 web / jobs 配置 DSN；CI 上传 source map 并使用部署提交 SHA 作为 release
+- [ ] 为 Plausible 配置自建实例 （未填写：在 web / jobs 的 wrangler vars 或 selfhost .env 配置 PLAUSIBLE_HOST 后才启用），生产 site 为 headbopcreator，staging 为 headbopcreator-staging。首次部署后接入，手工步骤见 [Plausible 新站开通](docs/analytics.md#新站开通)
+- [ ] Plausible 开关：长期词站把 template.config.ts 的 features.analytics 改为 false（或生成时 --analytics off）；发布门禁 scripts/staging/check-site-isolation.mjs 会校验脚本 site 与本环境一致
+- [ ] GEO 链接统一带 utm_source=chatgpt 等 UTM：AI 助手流量常无 referrer，不能只靠来源页判断
+- [ ] google OAuth 应用：登记新域名的回调 URL
+- [ ] stripe 账号与 Webhook（先测试 / 沙箱）
+- [ ] Workflow：headbopcreator-ai-media（定义在 jobs，web 的 script_name 指向 jobs）
+- [ ] R2：配置 FILES 桶 CORS 与仅授权该桶的 S3 令牌；R2_FILES_BUCKET 必须与绑定桶名一致
+- [ ] fal.ai 账号与回调地址
 - [ ] 法律页（apps/web/content/legal/）使用默认内容，发布前请按本站实际情况核对正文与更新日期（必要时请法律专业人士审阅），并确保 app.supportEmail 为可收信的真实地址（会直接显示在法律页中）。
 
 ## Worker Secrets
@@ -33,6 +42,12 @@
 - BOOTSTRAP_ADMIN_EMAILS（可选，仅 web：逗号分隔邮箱名单；已验证且未封禁才提升，空值禁用）
 - RESEND_API_KEY
 - SENTRY_DSN
+- GOOGLE_CLIENT_ID
+- GOOGLE_CLIENT_SECRET
+- STRIPE_SECRET_KEY
+- STRIPE_WEBHOOK_SECRET
+- R2_ACCESS_KEY_ID
+- R2_SECRET_ACCESS_KEY
 
 ## 非敏感 Worker Vars
 
@@ -41,7 +56,10 @@
 - EMAIL_FROM
 - EMAIL_REPLY_TO
 - SENTRY_ENVIRONMENT
+- PAYMENT_MODE
 - APP_VERSION
+- R2_ACCOUNT_ID
+- R2_FILES_BUCKET
 
 ## GitHub staging environment Secrets（不写入 Worker）
 
@@ -62,9 +80,11 @@ APP_VERSION 使用同一个完整提交 SHA，CI 已负责注入。预发可以�
 
 ## 首次运行
 
-1. 应用现有数据库迁移；支付模块关闭。
+1. 迁移后运行 pnpm billing:seed，首次 free 的 models=[]。
 2. 为 web 配置可选 Worker secret BOOTSTRAP_ADMIN_EMAILS（本地填 apps/web/.dev.vars，逗号分隔、忽略大小写与两侧空白），名单内账号必须先验证邮箱且未封禁。
 3. 用名单账号登录；Google OAuth 返回已验证邮箱可直接提升，邮箱密码账号在账号设置验证后提升，已有账号重新登录也会检查。
+4. 在 /admin/models 创建模型，再到 /admin/billing/plans 为有效套餐（新用户通常为 free）多选模型 key 或 * 并保存；仅建模型或发积分仍不足以授权。
+5. models 在下一次请求生效；历史 key 会警告并保留，其他权益及价格不改。重跑 seed 保留已有 models，其他示例配置仍按 seed 更新。
 
 移除名单不会自动撤销既有管理员；需要撤权时先移除名单，再由运维显式修改数据库中的平台角色（当前后台不提供角色修改入口），否则下次登录会再次提升。
 线上通过 wrangler secret put BOOTSTRAP_ADMIN_EMAILS --env staging 在 web Worker 配置；本地 .dev.vars 不上传。部署流水线不写入或替换此 secret；不要在模板、PR 或日志中保存真实邮箱。
@@ -74,10 +94,20 @@ APP_VERSION 使用同一个完整提交 SHA，CI 已负责注入。预发可以�
 - 营销页面已启用，/ 为营销首页。
 - 仅编译所选默认语言 en；页面路径无语言前缀，其他语言前缀返回 404；不显示语言控件，忽略账号语言、cookie 与 Accept-Language。
 
+## 插件配置
+
+### media
+
+- [ ] 配置绑定 `web` 的 `AI_MEDIA_WORKFLOW`（workflow）
+- [ ] 配置绑定 `jobs` 的 `AI_MEDIA_WORKFLOW`（workflow）
+- [ ] 配置密钥 `FAL_KEY`
+- [ ] 配置密钥 `MEDIA_WEBHOOK_SECRET`
+
 ## 首次部署后的增长接入
 
 在本机项目根目录先运行 `pnpm growth:provision` 查看计划。核对目标和动作后，运行 `pnpm growth:provision --apply`。只部署了 staging 时，请在两条命令中选择 `--env staging`，自托管还需把 `--app-url` 改为对应地址。下列项目专用条目以 `headbopcreator` 为例，运行前核对命令显示的项目名。项目名以显式设置或 git origin 的仓库名优先。
 
+- 准备 Plausible 实例的 SSH 访问，把属主邮箱放入 `growth-plausible-owner-email`。
 - 将可建站的 pvuv 全站点令牌放入 `pvuv-provision-token`。
 - 将 Google 桌面 OAuth 客户端 JSON 放入 `growth-google-oauth-client`，运行 `pnpm growth:provision login google` 生成 `growth-google-refresh-token`。External 应用须发布为 In production，否则刷新令牌 7 天后过期。
 - 将 Cloudflare 通用 API 令牌放入 `cloudflare-api-token`，目标 zone 需要 Zone Read 与 DNS Edit。

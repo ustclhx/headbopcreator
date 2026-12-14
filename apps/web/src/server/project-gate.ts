@@ -27,30 +27,12 @@ export const staticFirst: boolean = true
 
 const CANONICAL_HOST = 'headbopcreator.com'
 
-/**
- * headbopcreator 是纯静态站，生产不配数据库、KV、队列，环境校验按设计不通过：
- * - www 子域 301 到主域；
- * - 正式域名上命中的静态资源直接返回，其余地址返回静态 404，而不是动态流程的 500。
- */
-export async function gateProjectRequest(
-  request: Request,
-  { env }: ProjectGateContext,
-): Promise<ProjectGateResult> {
+/** www 子域 301 到主域；其余请求沿用模板流程（预渲染页与爬虫文件静态先发，其余走动态路由）。 */
+export function gateProjectRequest(request: Request, _ctx: ProjectGateContext): ProjectGateResult {
   const url = new URL(request.url)
   if (url.hostname === `www.${CANONICAL_HOST}`) {
     url.hostname = CANONICAL_HOST
     return Response.redirect(url.toString(), 301)
   }
-  // 只对正式域名生效：构建期预渲染与测试走 localhost，保持模板流程。
-  // 正式域名上没有动态功能，静态资源与 404 都在这里给出，不进入环境校验后的动态流程。
-  if (!env.ASSETS || url.hostname !== CANONICAL_HOST) return undefined
-  if (request.method === 'GET' || request.method === 'HEAD') {
-    const asset = await env.ASSETS.fetch(request)
-    if (asset.status !== 404) return asset
-    await asset.body?.cancel()
-  }
-  return new Response(
-    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | Headbop Creator</title><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>Page not found</h1><p><a href="/">Go to Headbop Creator</a></p></body></html>',
-    { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } },
-  )
+  return undefined
 }

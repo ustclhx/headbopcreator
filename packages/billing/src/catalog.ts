@@ -23,7 +23,10 @@ export class CatalogArchiveIncompleteError extends Error {
   }
 }
 
-/** Template examples in USD cents, not approved business prices. Model permissions are managed in the admin console. */
+/**
+ * headbopcreator 售卖目录（美元美分）：免费层加三档一次性积分包，与 memewhirl 线上一致。
+ * 毛利按 fal 实际单价核算见 PR #2。模型授权在后台套餐页配置。
+ */
 export const EXAMPLE_CATALOG = [
   {
     key: 'free',
@@ -38,65 +41,47 @@ export const EXAMPLE_CATALOG = [
     prices: [],
   },
   {
-    key: 'pro',
-    name: 'Pro (template example)',
-    type: 'subscription',
-    credits: 1000,
-    creditExpiryDays: null,
-    rollover: false,
-    features: {
-      ...DEFAULT_FREE_FEATURES,
-      models: [],
-      maxConcurrentTasks: 10,
-      storageGb: 50,
-      watermark: false,
-    },
-    sort: 10,
-    active: true,
-    prices: [
-      { interval: 'month', amount: 1900 },
-      { interval: 'year', amount: 19000 },
-    ],
-  },
-  {
-    key: 'team',
-    name: 'Team (template example)',
-    type: 'subscription',
-    credits: 5000,
-    creditExpiryDays: null,
-    rollover: false,
-    features: {
-      ...DEFAULT_FREE_FEATURES,
-      models: [],
-      maxConcurrentTasks: 30,
-      maxSeats: 10,
-      storageGb: 200,
-      publicApi: true,
-      priorityQueue: true,
-      watermark: false,
-    },
-    sort: 20,
-    active: true,
-    prices: [
-      { interval: 'month', amount: 4900 },
-      { interval: 'year', amount: 49000 },
-    ],
-  },
-  {
-    key: 'credit_pack',
-    name: 'Credit pack (template example)',
+    key: 'credits_100',
+    name: '100 credits',
     type: 'credit_pack',
-    credits: 1000,
+    credits: 100,
     creditExpiryDays: 365,
     rollover: false,
     features: DEFAULT_FREE_FEATURES,
-    sort: 0,
+    sort: 100,
     active: true,
-    prices: [{ interval: null, amount: 1000 }],
+    prices: [{ interval: null, amount: 499 }],
+  },
+  {
+    key: 'credits_300',
+    name: '300 credits',
+    type: 'credit_pack',
+    credits: 300,
+    creditExpiryDays: 365,
+    rollover: false,
+    features: DEFAULT_FREE_FEATURES,
+    sort: 300,
+    active: true,
+    prices: [{ interval: null, amount: 1299 }],
+  },
+  {
+    key: 'credits_750',
+    name: '750 credits',
+    type: 'credit_pack',
+    credits: 750,
+    creditExpiryDays: 365,
+    rollover: false,
+    features: DEFAULT_FREE_FEATURES,
+    sort: 750,
+    active: true,
+    prices: [{ interval: null, amount: 2999 }],
   },
 ] satisfies (Omit<typeof plan.$inferInsert, 'id'> & {
   prices: { interval: PlanPrice['interval']; amount: number }[]
 })[]
+
+/** 三档积分包（售卖目录中免费层以外的全部条目） */
+export const CREDIT_PACKS = EXAMPLE_CATALOG.filter((entry) => entry.type === 'credit_pack')
 
 const PROVIDERS = ['stripe', 'paypal'] as const
 function tuple(

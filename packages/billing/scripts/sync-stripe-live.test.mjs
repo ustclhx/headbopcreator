@@ -563,18 +563,16 @@ test('演练描述：最终描述不合格（超过 22 个字符）标为问题'
   assert.match(report.problems[0] ?? '', /must be 5-22 characters/)
 })
 
-/** 有新建订阅商品的完整目录：第一个订阅套餐全部还是占位 */
-function catalogWithNewProduct() {
-  const rows = completeCatalogRows()
-  const firstSub = rows.find((r) => r.type === 'subscription')?.key
-  return rows.map((r) =>
-    r.key === firstSub ? { ...r, mapping: `unsynced:stripe:${r.amount}` } : r,
-  )
+// MemeWhirl 目录只有积分包（CREDIT_PACKS）：设了后缀也没有要新建的订阅商品。模板这里对订阅目录的写入前缀核对用例
+// 在本项目走不到；前缀核对与描述计算由上面的 describeStatementDescriptors 用例（注入订阅目录）和 operations 用例覆盖。
+/** 目录内积分包全部还是占位 */
+function pendingCreditPackRows() {
+  return completeCatalogRows().map((r) => ({ ...r, mapping: `unsynced:stripe:${r.amount}` }))
 }
 
-test('演练：命令行入口打印描述预览，不读 Stripe 账户、不建客户端、不写库', async () => {
+test('积分包目录：设了后缀时演练不列商品描述，不读 Stripe 账户、不建客户端、不写库', async () => {
   const config = liveSyncConfig({ ...base, BILLING_SYNC_STATEMENT_PREFIX: 'LUCINUM' })
-  const fake = fakeDb('myapp', catalogWithNewProduct())
+  const fake = fakeDb('myapp', pendingCreditPackRows())
   const lines = []
   let stripeCalls = 0
   await runLiveSync(config, 'GANJIDAY', {
@@ -591,71 +589,17 @@ test('演练：命令行入口打印描述预览，不读 Stripe 账户、不建
   })
   assert.equal(stripeCalls, 0)
   assert.equal(fake.calls.writes, 0)
-  assert.ok(lines.some((line) => line.endsWith('; if created: "LUCINUM GANJIDAY"')))
-  assert.ok(lines.some((line) => line.endsWith('existing product, kept as is')))
+  assert.ok(lines.includes('Statement descriptors for subscription products (suffix "GANJIDAY"):'))
+  assert.ok(lines.every((line) => !line.includes('if created')))
 })
 
-test('写入：账户实际前缀与演练时给的前缀不一致，在首次写请求前退出', async () => {
+test('积分包目录写入：不读账户前缀，适配器拿不到站名后缀和前缀', async () => {
   const config = liveSyncConfig({
     ...base,
     BILLING_SYNC_CONFIRM: 'stripe-live',
     BILLING_SYNC_STATEMENT_PREFIX: 'LUCINUM',
   })
-  const fake = fakeDb('myapp', catalogWithNewProduct())
-  let providers = 0
-  let reads = 0
-  await assert.rejects(
-    runLiveSync(config, 'GANJIDAY', {
-      connect: () => fake.db,
-      provider: () => {
-        providers++
-        throw new Error('no Stripe writes expected')
-      },
-      accountPrefix: async () => {
-        reads++
-        return 'OTHERCO'
-      },
-      log: () => {},
-    }),
-    /does not match the Stripe account prefix "OTHERCO"/,
-  )
-  assert.equal(reads, 1)
-  assert.equal(providers, 0)
-  assert.equal(fake.calls.writes, 0)
-})
-
-test('写入：按账户实际前缀算出的描述不合格或账户没有前缀，在首次写请求前退出', async () => {
-  const config = liveSyncConfig({ ...base, BILLING_SYNC_CONFIRM: 'stripe-live' })
-  for (const [prefix, message] of [
-    ['VERY LONG MERCHANT', /Statement descriptor is invalid/],
-    [null, /no statement descriptor or shortened prefix/],
-  ]) {
-    const fake = fakeDb('myapp', catalogWithNewProduct())
-    let providers = 0
-    await assert.rejects(
-      runLiveSync(config, 'GANJIDAY', {
-        connect: () => fake.db,
-        provider: () => {
-          providers++
-          throw new Error('no Stripe writes expected')
-        },
-        accountPrefix: async () => prefix,
-        log: () => {},
-      }),
-      message,
-    )
-    assert.equal(providers, 0)
-    assert.equal(fake.calls.writes, 0)
-  }
-})
-
-test('写入：前缀核对通过后把站名后缀交给 Stripe 适配器（新建订阅商品带描述）', async () => {
-  const config = liveSyncConfig({
-    ...base,
-    BILLING_SYNC_CONFIRM: 'stripe-live',
-    BILLING_SYNC_STATEMENT_PREFIX: 'LUCINUM',
-  })
-  const fake = fakeDb('myapp', catalogWithNewProduct())
+  const fake = fakeDb('myapp', pendingCreditPackRows())
   let options
   let reads = 0
   await assert.rejects(
@@ -667,17 +611,16 @@ test('写入：前缀核对通过后把站名后缀交给 Stripe 适配器（新
       },
       accountPrefix: async () => {
         reads++
-        return 'LUCINUM'
+        return 'OTHERCO'
       },
       log: () => {},
     }),
     /stop after constructing the provider/,
   )
-  assert.equal(options?.statementSuffix, 'GANJIDAY')
+  assert.equal(reads, 0)
   assert.equal(options?.expectedMode, 'live')
-  // 写入前核对过的前缀交给适配器：整次执行用它生成描述，不再读账户
-  assert.equal(options?.statementPrefix, 'LUCINUM')
-  assert.equal(reads, 1)
+  assert.equal(options?.statementSuffix, null)
+  assert.equal(options?.statementPrefix, null)
 })
 
 test('演练：Stripe 上已有商品、本地价格仍全是占位——标为本地无法确认、写入时以远端为准，不把描述当成定局', () => {
@@ -693,13 +636,13 @@ test('演练：Stripe 上已有商品、本地价格仍全是占位——标为�
   assert.doesNotMatch(report.lines[1] ?? '', /new product ->/)
 })
 
-// —— 混合映射：同一订阅套餐月付已手工映射（挂在别的商品编号下）、年付还是占位 ——
-const { EXAMPLE_CATALOG } = await import('../src/catalog.ts')
+// —— 真实目录同步（离线 Stripe）：积分包全部还是占位 ——
+const { CREDIT_PACKS } = await import('../src/catalog.ts')
 const { createStripeProvider } = await import('../src/stripe/adapter.ts')
 
-/** 按目录顺序应答 syncCatalog 的查询：pro、team 的月付已手工映射，其余还是占位 */
+/** 按目录顺序应答 syncCatalog 的查询：积分包价格全部还是占位 */
 function mixedCatalog() {
-  const plans = EXAMPLE_CATALOG.filter((entry) => entry.prices.length).map((entry, index) => ({
+  const plans = CREDIT_PACKS.filter((entry) => entry.prices.length).map((entry, index) => ({
     id: `019a0000-0000-7000-8000-0000000001${String(index).padStart(2, '0')}`,
     key: entry.key,
     name: entry.name,
@@ -711,10 +654,7 @@ function mixedCatalog() {
       amount: price.amount,
       currency: 'USD',
       active: false,
-      providerPriceId:
-        entry.type === 'subscription' && price.interval === 'month'
-          ? `price_manual_${entry.key}`
-          : `unsynced:stripe:${entry.key}-${i}`,
+      providerPriceId: `unsynced:stripe:${entry.key}-${i}`,
     })),
   }))
   const listing = plans.flatMap((p) =>
@@ -727,9 +667,10 @@ function mixedCatalog() {
       mapping: price.providerPriceId,
     })),
   )
-  // 套餐条款检查（演练一次、syncCatalog 开头一次）：按目录顺序逐个查套餐，条款与目录一致，不再查价格
-  const terms = () =>
-    EXAMPLE_CATALOG.map((entry) => [
+  // 套餐条款检查（演练一次、syncCatalog 开头一次）：按目录顺序逐个查套餐（免费层在前，没有价格），条款与目录一致，不再查价格
+  const terms = () => [
+    [],
+    ...CREDIT_PACKS.map((entry) => [
       {
         id: `terms-${entry.key}`,
         key: entry.key,
@@ -738,7 +679,8 @@ function mixedCatalog() {
         creditExpiryDays: entry.creditExpiryDays,
         rollover: entry.rollover,
       },
-    ])
+    ]),
+  ]
   // syncCatalog 的查询顺序：每个有价格的套餐先查套餐，再逐条查价格，新价可售时再查同槽位的其他价格（这里没有）
   const queue = [
     ...terms(),
@@ -852,56 +794,19 @@ const mixedDeps = (db, fetchFn, logs = []) => ({
   log: (line) => logs.push(line),
 })
 
-test('混合映射（月付已手工映射、年付是占位）：演练标本地无法确认并预览字样', () => {
-  const { db } = mixedCatalog()
-  const rows = []
-  return db
-    .select({})
-    .from()
-    .innerJoin()
-    .where()
-    .orderBy()
-    .then((listing) => {
-      rows.push(...listing)
-      const report = describeStatementDescriptors(rows, {
-        suffix: 'ARCANUMBER',
-        prefix: 'LONG MERCH',
-      })
-      assert.deepEqual(report.newProducts.sort(), ['pro', 'team'])
-      assert.ok(report.lines.every((line) => !line.endsWith('existing product, kept as is')))
-      assert.ok(report.lines.some((line) => line.endsWith('if created: "LONG MERCH ARCANUMBER"')))
-    })
-})
-
-test('混合映射写入：只读一次账户，新建订阅商品的描述等于确认的前缀加后缀（账户之后再变也不用）', async () => {
+test('积分包写入（离线 Stripe）：设了后缀也不读账户前缀，新建的积分包商品不带描述', async () => {
   const { db, plans, writes } = mixedCatalog()
-  const stripe = offlineStripe(plans, ['LONG MERCH', 'CHANGED'])
-  const config = liveSyncConfig({
-    ...base,
-    BILLING_SYNC_CONFIRM: 'stripe-live',
-    BILLING_SYNC_STATEMENT_PREFIX: 'LONG MERCH',
-  })
-  await runLiveSync(config, 'ARCANUMBER', mixedDeps(db, stripe.fetchFn))
-  assert.equal(stripe.calls.account, 1)
-  assert.deepEqual(stripe.calls.descriptors, ['LONG MERCH ARCANUMBER', 'LONG MERCH ARCANUMBER'])
-  assert.ok(writes.length > 0)
-})
-
-test('混合映射写入：账户前缀与演练确认的不一致，在首个 Stripe 写请求和库写入前退出', async () => {
-  const { db, plans, writes } = mixedCatalog()
+  // 账户前缀与演练给的不同：积分包不核对前缀，照常写入
   const stripe = offlineStripe(plans, ['ACTUAL'])
   const config = liveSyncConfig({
     ...base,
     BILLING_SYNC_CONFIRM: 'stripe-live',
     BILLING_SYNC_STATEMENT_PREFIX: 'LONG MERCH',
   })
-  await assert.rejects(
-    runLiveSync(config, 'ARCANUMBER', mixedDeps(db, stripe.fetchFn)),
-    /does not match the Stripe account prefix "ACTUAL"/,
-  )
-  assert.equal(stripe.calls.account, 1)
-  assert.equal(stripe.calls.writes, 0)
-  assert.equal(writes.length, 0)
+  await runLiveSync(config, 'ARCANUMBER', mixedDeps(db, stripe.fetchFn))
+  assert.equal(stripe.calls.account, 0)
+  assert.deepEqual(stripe.calls.descriptors, [])
+  assert.equal(writes.length, CREDIT_PACKS.length)
 })
 
 test('部分旧价没能归档：命令行打印固定提示和数量，提示重跑', async () => {
@@ -911,21 +816,21 @@ test('部分旧价没能归档：命令行打印固定提示和数量，提示�
   ])
 })
 
-test('演练标出套餐条款变化：已有同步过价格的套餐改了积分，打印问题并在任何 Stripe 请求前退出', async () => {
+test('演练标出套餐条款变化：已有同步过价格的积分包改了积分，打印问题并在任何 Stripe 请求前退出', async () => {
   const config = liveSyncConfig(base)
-  const pro = EXAMPLE_CATALOG.find((entry) => entry.key === 'pro')
+  const pack = CREDIT_PACKS.find((entry) => entry.key === 'credits_100')
   const fake = fakeDb('myapp', completeCatalogRows(), {
     plans: [
       {
-        id: 'plan-pro',
-        key: 'pro',
-        type: pro.type,
-        credits: pro.credits + 1,
-        creditExpiryDays: pro.creditExpiryDays,
-        rollover: pro.rollover,
+        id: 'plan-credits-100',
+        key: 'credits_100',
+        type: pack.type,
+        credits: pack.credits + 1,
+        creditExpiryDays: pack.creditExpiryDays,
+        rollover: pack.rollover,
       },
     ],
-    prices: [{ providerPriceId: 'price_live_pro' }],
+    prices: [{ providerPriceId: 'price_live_credits_100' }],
   })
   const lines = []
   await assert.rejects(
@@ -940,7 +845,7 @@ test('演练标出套餐条款变化：已有同步过价格的套餐改了积�
   )
   assert.ok(
     lines.some((line) =>
-      /^! Plan pro: credits \d+ -> \d+, but the plan already has synced prices/.test(line),
+      /^! Plan credits_100: credits \d+ -> \d+, but the plan already has synced prices/.test(line),
     ),
     lines.join('\n'),
   )
@@ -965,35 +870,4 @@ test('回滚演练：目录里的价格已映射但本地没在卖，标出要�
   assert.ok(report.lines.includes('  - pro USD 2500 /month price_current_new'))
 })
 
-test('写入：读账户账单前缀时 Stripe 报错，写明步骤、受影响套餐和安全错误码，Stripe 与库都零写入', async () => {
-  const { db, plans, writes } = mixedCatalog()
-  const stripe = offlineStripe(plans, ['LONG MERCH'])
-  const denied = async (input, init) =>
-    new URL(String(input)).pathname === '/v1/account'
-      ? Response.json(
-          {
-            error: {
-              type: 'invalid_request_error',
-              code: 'secret_key_required',
-              message: `detail-text ${nested}`,
-            },
-          },
-          { status: 403 },
-        )
-      : stripe.fetchFn(input, init)
-  const config = liveSyncConfig({
-    ...base,
-    BILLING_SYNC_CONFIRM: 'stripe-live',
-    BILLING_SYNC_STATEMENT_PREFIX: 'LONG MERCH',
-  })
-  const error = await runLiveSync(config, 'ARCANUMBER', mixedDeps(db, denied)).catch((e) => e)
-  const lines = failureLines(error).join('\n')
-  assert.match(
-    lines,
-    /step "read the account statement prefix" for the Stripe account \(secret_key_required\)/,
-  )
-  assert.match(lines, /affected subscription plans: pro, team/)
-  assertNoLeak(lines, 'detail-text')
-  assert.equal(stripe.calls.writes, 0)
-  assert.equal(writes.length, 0)
-})
+// 模板「读账户账单前缀时 Stripe 报错」用例需要待建的订阅商品，MemeWhirl 只有积分包、走不到这一步（同上）。

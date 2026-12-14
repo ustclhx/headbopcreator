@@ -10,8 +10,10 @@ import {
   useRef,
   useState,
 } from 'react'
+import { AI_MODES, AI_PHOTO_KEY, type AiMode } from './ai/models.ts'
 import { ACCENT_DOT, SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
 import { CHARACTER_IDS, CHARACTERS, type CharacterId, type PhotoHead } from './characters.ts'
+import { BPM_MAX, BPM_MIN } from './content.ts'
 import {
   BACKGROUNDS,
   type BackgroundId,
@@ -29,9 +31,6 @@ import {
 import { encodeGif } from './gif.ts'
 import { CharacterFace } from './PresetThumb.tsx'
 import { canEncodeOffline, encodeWebmOffline } from './webm-encode.ts'
-
-const BPM_MIN = 70
-const BPM_MAX = 190
 
 interface Settings {
   c: CharacterId
@@ -246,6 +245,7 @@ export default function HeadbopStudio() {
   const [applied, setApplied] = useState(false)
   const [mode, setMode] = useState<'character' | 'photo'>('character')
   const [photo, setPhoto] = useState<PhotoState | null>(null)
+  const [aiTab, setAiTab] = useState(false)
   const [videoSec, setVideoSec] = useState<(typeof VIDEO_SECONDS)[number]>(5)
   const [busy, setBusy] = useState<null | 'gif' | 'webm' | 'png'>(null)
   const [status, setStatus] = useState('')
@@ -413,7 +413,10 @@ export default function HeadbopStudio() {
   function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (!file) return
+    if (file) loadPhoto(file)
+  }
+
+  function loadPhoto(file: Blob) {
     const url = URL.createObjectURL(file)
     const img = new Image()
     img.onload = () => {
@@ -435,6 +438,18 @@ export default function HeadbopStudio() {
     }
     img.src = url
   }
+
+  // AI 生成页「Load into 2D studio」把头像地址放在 sessionStorage，回到首页后载入照片模式
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时读一次
+  useEffect(() => {
+    const url = sessionStorage.getItem(AI_PHOTO_KEY)
+    if (!url) return
+    sessionStorage.removeItem(AI_PHOTO_KEY)
+    fetch(url)
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
+      .then(loadPhoto)
+      .catch(() => setStatus('Couldn’t load your AI avatar. Download it and choose it as a photo.'))
+  }, [])
 
   function updatePhoto(patch: Partial<PhotoState>) {
     setPhoto((p) => (p ? { ...p, ...patch } : p))
@@ -756,13 +771,19 @@ export default function HeadbopStudio() {
           <Tabs
             aria-label="Head source"
             idPrefix="hb-mode"
-            selectedIndex={mode === 'character' ? 0 : 1}
-            onSelect={(i) => setMode(i === 0 ? 'character' : 'photo')}
+            selectedIndex={aiTab ? 2 : mode === 'character' ? 0 : 1}
+            onSelect={(i) => {
+              setAiTab(i === 2)
+              if (i < 2) setMode(i === 0 ? 'character' : 'photo')
+            }}
           >
             <TabsItem index={0} label="Built-in" />
             <TabsItem index={1} label="Your photo" />
+            <TabsItem index={2} label="AI" />
           </Tabs>
-          {mode === 'character' ? (
+          {aiTab ? (
+            <AiPanel />
+          ) : mode === 'character' ? (
             <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:grid sm:grid-cols-5 sm:px-0">
               {CHARACTERS.map((ch) => (
                 <button
@@ -971,6 +992,35 @@ export default function HeadbopStudio() {
           </p>
         </Group>
       </div>
+    </div>
+  )
+}
+
+/** 「AI」页签：两种 AI 功能的入口，生成在需要登录的 /create 页完成，首页不加载任何 AI 代码 */
+function AiPanel() {
+  return (
+    <div className="grid gap-2">
+      {(Object.keys(AI_MODES) as AiMode[]).map((key) => (
+        <a
+          key={key}
+          href={`/create?mode=${key}`}
+          className="grid gap-1 rounded-xl border bg-background p-3 hover:bg-hover focus-visible:outline-2 focus-visible:outline-(--focus-ring)"
+        >
+          <span className="flex items-center justify-between gap-2">
+            <span className="font-semibold">{AI_MODES[key].name}</span>
+            <span className="text-caption text-muted-foreground">
+              {AI_MODES[key].credits} credits
+            </span>
+          </span>
+          <span className="text-caption text-muted-foreground">{AI_MODES[key].line}</span>
+        </a>
+      ))}
+      <p className="text-caption text-muted-foreground">
+        Sign in to get 10 free credits.{' '}
+        <a href="/pricing" className="underline underline-offset-2">
+          Pricing
+        </a>
+      </p>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { sitePage } from '../features/headbop/content.ts'
+import { HOME_KEY_POINTS, sitePage } from '../features/headbop/content.ts'
 import HeadbopStudio from '../features/headbop/HeadbopStudio.tsx'
 import { PRESETS } from '../features/headbop/presets.ts'
 import {
@@ -31,7 +31,17 @@ function HomePage() {
     <MarketingShell>
       <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-4 md:px-8 md:py-12">
         <div className="grid gap-4 md:gap-8">
-          <h1 className="font-semibold text-heading-lg">{page.title}</h1>
+          <div className="grid gap-2">
+            <h1 className="font-semibold text-heading-lg">{page.title}</h1>
+            <ul className="flex flex-wrap gap-x-3 gap-y-1 text-body text-muted-foreground">
+              {HOME_KEY_POINTS.map((point) => (
+                <li key={point} className="flex items-center gap-1">
+                  <span aria-hidden="true">✓</span>
+                  {point}
+                </li>
+              ))}
+            </ul>
+          </div>
           <HeadbopStudio />
         </div>
         <nav aria-label="Popular presets" className="grid gap-3">

@@ -12,7 +12,7 @@ export function siteHead(
   const seo: SeoPage = {
     path,
     locale: 'en',
-    title: page.title,
+    title: page.headTitle ?? page.title,
     description: page.description,
     titleMain: page.label,
     ...(path !== '/' && { parent: '/' }),

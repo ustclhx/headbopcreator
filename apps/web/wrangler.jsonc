@@ -38,7 +38,14 @@
     }
   ],
   // Workflow 定义在 apps/jobs，这里按 script_name 绑定（docs/02-project-structure.md §2）
-
+  "workflows": [
+    {
+      "name": "headbopcreator-ai-media",
+      "binding": "AI_MEDIA_WORKFLOW",
+      "class_name": "AiMediaWorkflow",
+      "script_name": "headbopcreator-jobs"
+    }
+  ],
   // agents 插件（plugins/agents）：每个 agent 对话一个 Durable Object，类由本 Worker 导出（经 plugins.worker.gen.ts）。
   // 实例只由本 Worker 访问；jobs 不绑定它（web 已绑定 jobs 的 Workflow，反向绑定会形成部署循环依赖）。
   // durable_objects 不从顶层继承，各环境重复声明。
@@ -117,6 +124,14 @@
         { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000004" },
         { "binding": "HYPERDRIVE_CACHED", "id": "00000000000000000000000000000005" }
       ],
+      "workflows": [
+        {
+          "name": "headbopcreator-ai-media-staging",
+          "binding": "AI_MEDIA_WORKFLOW",
+          "class_name": "AiMediaWorkflow",
+          "script_name": "headbopcreator-jobs-staging"
+        }
+      ],
 
       "queues": {
         "producers": [
@@ -127,8 +142,6 @@
     },
     // add-cloud-production-neon 2.1：生产绑定与 staging 一一对应，不复用任何 staging ID（production runbook §8.B）。
     // 不设 PAYMENT_MODE（Q9 前支付关闭）、AI_FAULT_INJECTION（生产禁止）与 UI_PREVIEW（组件预览页生产 404）；Turnstile 站点 headbopcreator-production 仅允许本项目的生产域名。
-    // 纯静态站：下面的 R2、KV、Hyperdrive 与队列只供构建期预渲染的本地 preview 使用，
-    // 部署前由 scripts/strip-deploy-bindings.mjs 从构建产物中去掉，生产不建这些资源（server/project-gate.ts）。
     "production": {
       "name": "headbopcreator-web-production",
       "observability": { "enabled": true, "head_sampling_rate": 1, "traces": { "enabled": false } },
@@ -149,7 +162,7 @@
         "PVUV_SITES": "",
         "APP_URL": "https://headbopcreator.com",
         "AI_TEXT_EGRESS": "direct",
-        "R2_ACCOUNT_ID": "",
+        "R2_ACCOUNT_ID": "170a06d37ad50396b19943eb6b77a21d",
         "R2_FILES_BUCKET": "headbopcreator-files-production"
       },
       "kv_namespaces": [{ "binding": "CACHE", "id": "00000000000000000000000000000006" }],
@@ -168,6 +181,14 @@
         // 部署前由 pnpm deploy:resources 按约定名称解析（add-deploy-autoprovision 1.5）。
         { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000007" },
         { "binding": "HYPERDRIVE_CACHED", "id": "00000000000000000000000000000008" }
+      ],
+      "workflows": [
+        {
+          "name": "headbopcreator-ai-media-production",
+          "binding": "AI_MEDIA_WORKFLOW",
+          "class_name": "AiMediaWorkflow",
+          "script_name": "headbopcreator-jobs-production"
+        }
       ],
 
       "queues": {

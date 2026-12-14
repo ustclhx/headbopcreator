@@ -18,24 +18,24 @@ export default defineTemplateConfig({
     maxWorkspacesPerUser: 5,
   },
   auth: {
-    emailPassword: true,
+    emailPassword: false, // 发信服务（Resend）就绪前只开 Google 登录；就绪后与 emailOtp 一起打开
     requireEmailVerification: false, // 邮箱密码注册是否必须先验证邮箱才能登录；默认否，领取注册赠送积分时才要求验证
-    emailOtp: true, // 邮箱验证码登录（emailOTP 插件）
+    emailOtp: false, // 邮箱验证码登录（emailOTP 插件）
     magicLink: false, // 魔法链接登录（magicLink 插件）
-    oauth: [],
+    oauth: ['google'],
     twoFactor: false,
     turnstile: false,
     sessionDays: 30, // 登录保持天数：期间内访问过就自动续期；登录页同期标出上次使用的登录方式
   },
   billing: {
-    enabled: false, // 计费依赖积分；关闭计费时同时关闭 AI
+    enabled: true, // 计费依赖积分；关闭计费时同时关闭 AI
     // 写入 Stripe 结账元数据，并用来忽略同账户下别的项目的付款通知。同一 Stripe 账户下各项目使用不同标识，上线后保持固定
     appId: 'headbopcreator',
     // 订阅付款卡账单上的站名（只用于 Stripe 新建的订阅商品）：多个站共用一个 Stripe 账户时设成本站名，如 'GANJIDAY'；独立账户保持 null
     statementSuffix: null,
-    providers: [], // 结账页展示顺序
+    providers: ['stripe'], // 结账页展示顺序
     currency: 'usd',
-    signupBonusCredits: 100, // 用户领取时触发邮箱验证，验证完成后发放
+    signupBonusCredits: 10, // 用户领取时触发邮箱验证，验证完成后发放
     pastDueGraceDays: 7, // past_due 期间保留权益的天数
     subscriptionCreditGraceHours: 24, // 订阅积分批次在周期末之后的额外有效期
     overage: {
@@ -46,7 +46,7 @@ export default defineTemplateConfig({
     },
     refundWindowDays: 30, // 可申请退款的付款时间范围；退款需人工审核，默认不主动退
   },
-  credits: { enabled: false, dailyEnabled: false },
+  credits: { enabled: true, dailyEnabled: false },
   // 后台时间显示的时区（IANA 名称）：列表、详情与导出按它显示；每日汇总仍按 UTC 日切分
   admin: { timeZone: 'Asia/Shanghai' },
   marketing: {
@@ -80,12 +80,12 @@ export default defineTemplateConfig({
       reasoning: { display: false },
       failedReplyRefund: 'no-visible-output',
     },
-    image: false,
-    video: false,
+    image: true,
+    video: true,
     // 新建模型时的默认计费方式，后台可逐个模型修改：'per_call' 按次 | 'token' 按 token | 'per_unit' 按张/秒
     defaultPricingMode: { text: 'token', image: 'per_call', video: 'per_call' },
   },
-  plugins: {},
+  plugins: { media: { providers: ['fal'] } },
   features: {
     analytics: 'plausible', // 只为启用 pvuv：PLAUSIBLE_DOMAIN 留空，Plausible 不加载
     publicApi: false,

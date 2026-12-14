@@ -5,7 +5,43 @@ export const SITE_NAME = 'Headbop Creator'
 export const SITE_URL = 'https://headbopcreator.com'
 export const CONTACT_EMAIL = 'contact@headbopcreator.com'
 export const SITE_SUMMARY =
-  'Free in-browser tool for making headbop animations synced to any BPM. Use a built-in character or your own local photo, pick a motion and background, and export a looping GIF, WebM, or transparent PNG sticker. No sign-up, no server uploads, no AI.'
+  'Free in-browser tool for making headbop animations synced to any BPM. Use a built-in character or your own local photo, pick a motion and background, and export a looping GIF, WebM, or transparent PNG sticker. No sign-up, no watermark, nothing uploaded. Optional AI modes (sign-in, credits) turn a photo into a 2D avatar or a short headbop video.'
+/** 编辑器 BPM 滑杆范围，功能表与编辑器共用 */
+export const BPM_MIN = 70
+export const BPM_MAX = 190
+/** AI 模式每次的积分价；模型配置（ai/models.ts）与功能表共用 */
+export const AI_CREDITS = { avatar: 3, video: 8 } as const
+
+/** 首页标题下的一行要点 */
+export const HOME_KEY_POINTS = [
+  'Free',
+  'No login',
+  'No watermark',
+  'Local export',
+  'AI photo to 2D',
+  'AI video',
+] as const
+
+/** 首页「Features & Modes」表，llms-full.txt 同源输出 */
+export const FEATURES_TABLE: Table = {
+  caption: 'Features & Modes',
+  head: ['', 'Free 2D', 'AI 2D Avatar', 'AI Headbop Video'],
+  rows: [
+    ['Price', 'Free', `${AI_CREDITS.avatar} credits`, `${AI_CREDITS.video} credits`],
+    ['Login required', 'No', 'Yes', 'Yes'],
+    ['Watermark', 'None', 'None', 'None'],
+    ['Output format', 'GIF, WebM, PNG sticker', 'PNG image', 'MP4 video (6 s, silent)'],
+    [
+      'BPM range',
+      `${BPM_MIN}–${BPM_MAX} BPM`,
+      'Not applicable (still image)',
+      'Not set (AI picks the pace)',
+    ],
+    ['Processing', 'Local, in your browser', 'Cloud (AI model)', 'Cloud (AI model)'],
+  ],
+  note: 'New accounts get 10 free credits after signing in. A failed AI run returns its credits in full.',
+}
+
 /** 站点地图 lastmod：正文的最后更新日期 */
 export const CONTENT_UPDATED = '2026-12-14'
 
@@ -30,6 +66,8 @@ export interface SitePage {
   path: string
   /** 页面 H1 与 <title> 主体 */
   title: string
+  /** <title> 主体与 H1 不同时填写 */
+  headTitle?: string
   description: string
   /** 导航与 llms.txt 里的短名 */
   label: string
@@ -75,11 +113,11 @@ const homeFaq: Faq[] = [
   },
   {
     q: 'Is Headbop Creator free?',
-    a: 'Yes. Everything runs in your browser—no account and no watermark.',
+    a: 'Yes. The 2D maker runs in your browser—no account and no watermark. The optional AI modes use credits: new accounts get 10 free credits.',
   },
   {
     q: 'Do you upload my files or use AI?',
-    a: 'No. Built-in characters and any photo you choose are processed right in your browser. Nothing is sent to a server, and no AI is used.',
+    a: 'Not in the free 2D maker: built-in characters and any photo you choose are processed right in your browser and never sent to a server. Only if you choose an AI mode is your photo uploaded to make the AI avatar or video.',
   },
   {
     q: 'How do I match the nod to a song?',
@@ -113,12 +151,14 @@ const howToFaq: Faq[] = [
 export const PAGES: readonly SitePage[] = [
   {
     path: '/',
-    title: 'Headbop Animation Maker',
+    title: 'Free Headbop Animation Maker',
+    headTitle: 'Free Headbop Animation & GIF Maker',
     label: 'Headbop maker',
     group: 'tool',
     description:
       'Make a character or photo nod to the beat. Set the BPM, pick a motion, and export a GIF, WebM, or PNG sticker in your browser. Free, no sign-up.',
     sections: [
+      { heading: 'Features & Modes', table: FEATURES_TABLE },
       {
         heading: 'How to make a headbop',
         steps: [
@@ -360,7 +400,8 @@ export const PAGES: readonly SitePage[] = [
         heading: 'How it works',
         paragraphs: [
           'Headbop Creator is a small free tool for making characters nod to a beat. It started as a way to make tempo-accurate reaction loops without opening an animation app.',
-          'Built-in vector characters and your own photos are animated right in your browser. There’s no account, no server upload, and no AI.',
+          'Built-in vector characters and your own photos are animated right in your browser, with no account and no server upload.',
+          'Optional AI modes, for signed-in users, can turn a photo into a flat 2D avatar or a short silent headbop video. They cost credits and run on a cloud AI model.',
         ],
       },
     ],
@@ -375,7 +416,9 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'Data & privacy',
         paragraphs: [
-          'Animations are made entirely in your browser. Any photo you choose stays on your device—we never receive, store, or see your photos, settings, or exported files.',
+          'The free 2D maker runs entirely in your browser. Any photo you use there stays on your device—we never receive, store, or see it, your settings, or your exported files.',
+          'If you sign in with Google, we store your email address, name, and credit balance to run your account.',
+          'If you use an AI mode, the photo you upload and the AI result are stored with your account and sent to our AI provider (fal.ai) to generate the result. Payments are handled by Stripe; we don’t see your card details.',
           'We use a privacy-friendly page counter (pvuv.ai) to count page views. It does not use cookies for advertising and does not build a profile of you.',
           'Our hosting provider (Cloudflare) processes standard request data such as IP address to deliver the site and block abuse.',
           `Questions? Email ${CONTACT_EMAIL}. Last updated ${CONTENT_UPDATED}.`,
@@ -395,6 +438,8 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'Headbop Creator is provided free and as is, without warranties.',
           'Animations you export are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports. If you use your own photo, make sure you have the right to use it.',
+          'AI modes: only upload a photo of yourself, your pet, or a drawing you have the right to use. Photos of other people without their consent, of celebrities or public figures, or of anyone under 18 are not allowed, and neither is nudity or sexual content. We may remove content and close accounts that break these rules.',
+          'Credits are bought in one-time packs, expire 365 days after purchase, and are not refundable once used. If an AI run fails, its credits are returned in full.',
           'Do not use the site to break the law or to overload the service.',
           `We may update these terms from time to time. Last updated ${CONTENT_UPDATED}.`,
         ],

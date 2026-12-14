@@ -5,11 +5,15 @@
   "version": null,
   "clean": true,
   "params": {
-    "ai": [],
-    "analytics": "off",
-    "billing": [],
-    "billing-enabled": false,
-    "credits-enabled": false,
+    "ai": [
+      "image",
+      "video"
+    ],
+    "billing": [
+      "stripe"
+    ],
+    "billing-enabled": true,
+    "credits-enabled": true,
     "domain": "https://headbopcreator.com",
     "features": [],
     "i18n": false,
@@ -17,13 +21,16 @@
     "locale": "en",
     "marketing": true,
     "media-providers": [
-      "fal",
-      "workers-ai"
+      "fal"
     ],
     "multi-tenant": false,
     "name": "headbopcreator",
-    "oauth": [],
-    "plugins": [],
+    "oauth": [
+      "google"
+    ],
+    "plugins": [
+      "media"
+    ],
     "support-email": "contact@headbopcreator.com",
     "target": "cloudflare",
     "theme": "neutral",

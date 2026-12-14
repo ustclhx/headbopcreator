@@ -24,7 +24,13 @@
     }
   ],
   // Workflow 定义在 jobs；apps/web 用同名 workflow + script_name: "jobs" 绑定
-
+  "workflows": [
+    {
+      "name": "headbopcreator-ai-media",
+      "binding": "AI_MEDIA_WORKFLOW",
+      "class_name": "AiMediaWorkflow"
+    }
+  ],
   // web 投递业务事件，jobs 消费并从 Cron 投递对账告警。
   // max_retries 与 src/queues/email.ts 的 EMAIL_MAX_ATTEMPTS（首次 + 5 次重试）一致；
   // 邮件不配置死信队列：最后一次投递仍失败时由消费者确认并记录 email.dropped（原因见该文件注释）。
@@ -89,7 +95,13 @@
         { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000004" },
         { "binding": "HYPERDRIVE_CACHED", "id": "00000000000000000000000000000005" }
       ],
-
+      "workflows": [
+        {
+          "name": "headbopcreator-ai-media-staging",
+          "binding": "AI_MEDIA_WORKFLOW",
+          "class_name": "AiMediaWorkflow"
+        }
+      ],
       "queues": {
         "producers": [
           { "queue": "headbopcreator-email-staging", "binding": "EMAIL_QUEUE" },
@@ -145,7 +157,13 @@
         { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000007" },
         { "binding": "HYPERDRIVE_CACHED", "id": "00000000000000000000000000000008" }
       ],
-
+      "workflows": [
+        {
+          "name": "headbopcreator-ai-media-production",
+          "binding": "AI_MEDIA_WORKFLOW",
+          "class_name": "AiMediaWorkflow"
+        }
+      ],
       "queues": {
         "producers": [
           { "queue": "headbopcreator-email-production", "binding": "EMAIL_QUEUE" },
