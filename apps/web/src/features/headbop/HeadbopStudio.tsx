@@ -576,13 +576,22 @@ export default function HeadbopStudio() {
       rec.start(250)
       const start = performance.now()
       let pushed = 0
+      // 记录每次推帧时刻：相邻间隔过大说明录出的视频会卡顿
+      let maxGap = 0
+      let lastPush = start
+      const push = () => {
+        track.requestFrame()
+        const t = performance.now()
+        maxGap = Math.max(maxGap, t - lastPush)
+        lastPush = t
+      }
       try {
         for (let i = 0; i < total && !hidden; i++) {
           const due = start + (i * 1000) / FPS
           const wait = due - performance.now()
           if (wait > 1) await new Promise((r) => setTimeout(r, wait))
           renderFrame(ctx, sc, size.w, size.h, i / FPS, { preview: false })
-          track.requestFrame()
+          push()
           pushed++
         }
         // MediaRecorder 停止时会丢掉最后推入的一帧：到点后再推一帧（循环的首帧，与第 total 帧相同），
@@ -592,7 +601,7 @@ export default function HeadbopStudio() {
           const wait = due - performance.now()
           if (wait > 1) await new Promise((r) => setTimeout(r, wait))
           renderFrame(ctx, sc, size.w, size.h, total / FPS, { preview: false })
-          track.requestFrame()
+          push()
         }
         await new Promise((r) => setTimeout(r, 1000 / FPS))
       } finally {
@@ -610,8 +619,8 @@ export default function HeadbopStudio() {
       }
       // 实际耗时远超片长说明推帧严重落后，视频会卡顿变慢：不下载
       const blob = new Blob(chunks, { type: 'video/webm' })
-      if (pushed < total || elapsed > seconds * 1.5 || blob.size === 0) {
-        setStatus('Couldn’t export WebM: your device was too busy. Try again or download a GIF.')
+      if (pushed < total || maxGap > 100 || elapsed > seconds * 1.5 || blob.size === 0) {
+        setStatus('Couldn’t export WebM smoothly. Try again or download a GIF instead.')
         return
       }
       download(blob, `${baseName}.webm`)
