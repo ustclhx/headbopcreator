@@ -1,0 +1,19 @@
+/**
+ * 公开页上直接发起 Google 登录（不先去 /login），登录后回到 callbackURL。
+ * 接口没给跳转地址或请求失败时退回登录页，回跳地址不变。
+ */
+export async function startGoogleSignIn(callbackURL: string) {
+  try {
+    const res = await fetch('/api/auth/sign-in/social', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'google', callbackURL, errorCallbackURL: '/login' }),
+    })
+    const body = (await res.json()) as { url?: string }
+    if (body.url) {
+      window.location.assign(body.url)
+      return
+    }
+  } catch {}
+  window.location.assign(`/login?redirect=${encodeURIComponent(callbackURL)}`)
+}

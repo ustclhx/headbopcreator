@@ -8,6 +8,7 @@ import {
   Label,
 } from '@headbopcreator/ui'
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react'
+import { ShareEarn } from '../../referral/share-earn.tsx'
 import { SELECTED_TILE, STUDIO } from '../art-colors.ts'
 import {
   AiRequestError,
@@ -359,6 +360,16 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
                 </>
               )}
             </div>
+          )}
+          {output && (
+            <ShareEarn
+              text={
+                task?.kind === 'video'
+                  ? 'I turned my photo into an AI headbop video with Headbop Creator'
+                  : 'I turned my photo into an AI avatar with Headbop Creator'
+              }
+              link={() => `${window.location.origin}/`}
+            />
           )}
         </div>
       </div>

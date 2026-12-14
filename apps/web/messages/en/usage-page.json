@@ -23,6 +23,8 @@
   "usage_page_source_admin": "Added by admin",
   "usage_page_source_refund": "Refund",
   "usage_page_source_promo": "Promotion",
+  "usage_page_source_share": "Share reward",
+  "usage_page_source_referral": "Invite reward",
   "usage_page_status_expired": "Expired",
   "usage_page_status_revoked": "Revoked",
   "usage_page_type_grant": "Added",

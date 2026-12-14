@@ -16,6 +16,9 @@ export const AI_CONSENT =
 
 export const AI_CREDITS = { avatar: 3, video: 8 } as const
 
+/** 分享与邀请奖励（积分）：分享每人一次；邀请人每位新朋友所得、最多计入的人数；被邀请人在注册赠送之外另得 */
+export const SHARE_EARN = { share: 3, inviter: 5, invitee: 2, maxInvites: 10 } as const
+
 /** 首页标题下的要点：免费免登录只限 2D，AI 单列并注明用积分 */
 export const HOME_KEY_POINTS = {
   free: ['No login', 'No watermark', 'Local export'],
@@ -432,6 +435,7 @@ export const PAGES: readonly SitePage[] = [
           'The free 2D maker runs entirely in your browser. Any photo or audio file you use there stays on your device—we never receive, store, or see your photos, audio files, settings, or exported files.',
           'If you sign in with Google, we store your email address, name, and credit balance to run your account.',
           'If you use an AI mode, the photo you upload and the AI result are stored in your account. Before generating, the photo is checked automatically using Cloudflare Workers AI and, if it passes, sent to our AI provider (fal.ai) to generate the result.',
+          'If you arrive through an invite link, its code is kept in this browser tab’s session storage (not a cookie) until you sign in. When you create an account, we record who invited you so we can add the invite credits.',
           'Payments are handled by Stripe; we don’t see your card details.',
           'You can delete your account anytime in account settings.',
           'We use a privacy-friendly page counter (pvuv.ai) to count page views. It does not use cookies for advertising and does not build a profile of you.',
@@ -455,6 +459,7 @@ export const PAGES: readonly SitePage[] = [
           'The built-in characters and built-in beats are original to this site (beats are synthesized in your browser) and are free to use in your exports, including commercially. Exports and AI results you generate are yours to use, provided you have the rights to any photo or audio file you add—you are responsible for the copyright and licensing of your own files.',
           `AI modes: Before each upload, you must confirm the statement “${AI_CONSENT}” Photos of celebrities or public figures, and nudity, sexual, or violent content are not allowed. We check every photo automatically before generating and reject it if we can’t confirm it’s allowed; rejected photos use no credits. We may remove content and close accounts that break these rules.`,
           'Credit packs are one-time purchases and expire 365 days after purchase. You can request a refund within 30 days of payment (subject to review); used credits are non-refundable. If an AI run fails, its credits are returned in full.',
+          `Share & Earn: Signed-in users get ${SHARE_EARN.share} free credits the first time they share (once per person). When someone creates a new account with your invite link, you get ${SHARE_EARN.inviter} credits and they get ${SHARE_EARN.invitee} extra, for up to ${SHARE_EARN.maxInvites} friends. Only new Google accounts count, and inviting yourself doesn’t count. We may remove credits and close accounts that abuse this.`,
           'Do not use the site to break the law or to overload the service.',
           `We may update these terms from time to time. Last updated ${CONTENT_UPDATED}.`,
         ],

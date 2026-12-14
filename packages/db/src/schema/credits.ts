@@ -32,7 +32,17 @@ export const creditGrant = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: 'restrict' }),
     source: text('source', {
-      enum: ['subscription', 'purchase', 'signup', 'daily', 'admin', 'refund', 'promo'],
+      enum: [
+        'subscription',
+        'purchase',
+        'signup',
+        'daily',
+        'admin',
+        'refund',
+        'promo',
+        'share',
+        'referral',
+      ],
     }).notNull(),
     sourceRef: text('source_ref').notNull(),
     paymentId: uuid('payment_id').references(() => payment.id, { onDelete: 'restrict' }),

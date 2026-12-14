@@ -36,6 +36,8 @@
   "admin_label_credit_source_admin": "后台发放",
   "admin_label_credit_source_refund": "退回",
   "admin_label_credit_source_promo": "活动赠送",
+  "admin_label_credit_source_share": "分享奖励",
+  "admin_label_credit_source_referral": "邀请奖励",
   "admin_label_credit_batch_active": "有效",
   "admin_label_credit_batch_expired": "已过期",
   "admin_label_credit_batch_revoked": "已收回",

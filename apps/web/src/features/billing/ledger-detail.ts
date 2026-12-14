@@ -11,6 +11,8 @@ export const CREDIT_SOURCES = [
   'admin',
   'refund',
   'promo',
+  'share',
+  'referral',
 ] as const
 export const CREDIT_USES = ['ai_message', 'ai_task', 'agent_turn'] as const
 

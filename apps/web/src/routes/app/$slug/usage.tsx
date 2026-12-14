@@ -32,6 +32,8 @@ const sourceLabels: Record<CreditSource, () => string> = {
   admin: m.usage_page_source_admin,
   refund: m.usage_page_source_refund,
   promo: m.usage_page_source_promo,
+  share: m.usage_page_source_share,
+  referral: m.usage_page_source_referral,
 }
 const detailLabels: Record<LedgerDetail, () => string> = {
   ...sourceLabels,

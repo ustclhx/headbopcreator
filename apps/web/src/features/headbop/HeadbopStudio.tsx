@@ -3,6 +3,7 @@
 import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
 import { useLocation } from '@tanstack/react-router'
 import { type ChangeEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { ShareEarn } from '../referral/share-earn.tsx'
 import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
 import { SoundPanel } from './audio/SoundPanel.tsx'
@@ -39,6 +40,7 @@ import {
   type StyleId,
 } from './engine.ts'
 import { encodeGif } from './gif.ts'
+import { startGoogleSignIn } from './google-sign-in.ts'
 import { CharacterFace } from './PresetThumb.tsx'
 import {
   BPM_MAX,
@@ -594,23 +596,20 @@ export default function HeadbopStudio() {
     }
   }
 
-  async function copyLink() {
-    const url = `${window.location.origin}${window.location.pathname}?${toQuery(settings)}`
-    try {
-      await navigator.clipboard.writeText(url)
-      // 照片与声音都不进链接，提示一下
-      const left = [
-        mode === 'photo' && photo && 'your photo',
-        sound.choice !== 'mute' && 'sound',
-      ].filter(Boolean)
-      setStatus(
-        left.length
-          ? `Link copied (${left.join(' and ')} ${left.length > 1 ? 'aren’t' : 'isn’t'} included)`
-          : 'Link copied',
-      )
-    } catch {
-      setStatus(`Copy this link: ${url}`)
-    }
+  /** 分享链接：当前设置写进查询串（邀请码由 ShareEarn 加上） */
+  function shareLink() {
+    return `${window.location.origin}${window.location.pathname}?${toQuery(settings)}`
+  }
+
+  /** 照片与声音都不进链接，复制时提示一下 */
+  function copiedMessage() {
+    const left = [
+      mode === 'photo' && photo && 'your photo',
+      sound.choice !== 'mute' && 'sound',
+    ].filter(Boolean)
+    return left.length
+      ? `Link copied (${left.join(' and ')} ${left.length > 1 ? 'aren’t' : 'isn’t'} included)`
+      : 'Link copied'
   }
 
   const stageWidth =
@@ -976,12 +975,14 @@ export default function HeadbopStudio() {
                 : 'This browser can’t add sound to videos, so videos and GIFs download without sound. Try a recent Chrome or Edge for sound.'}
             </p>
           )}
-          <Button type="button" variant="outline" onClick={copyLink}>
-            Copy share link
-          </Button>
           <p aria-live="polite" className="min-h-5 break-all text-caption text-muted-foreground">
             {status}
           </p>
+          <ShareEarn
+            text="I made a headbop animation with Headbop Creator"
+            link={shareLink}
+            copiedMessage={copiedMessage}
+          />
         </Group>
       </div>
     </div>
@@ -1045,23 +1046,7 @@ function AiPanelOpen() {
 
   async function signIn() {
     setPending(true)
-    try {
-      const res = await fetch('/api/auth/sign-in/social', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider: 'google',
-          callbackURL: '/create',
-          errorCallbackURL: '/login',
-        }),
-      })
-      const body = (await res.json()) as { url?: string }
-      if (body.url) {
-        window.location.assign(body.url)
-        return
-      }
-    } catch {}
-    window.location.assign('/login?redirect=%2Fcreate')
+    await startGoogleSignIn('/create')
   }
 
   const pricing = (

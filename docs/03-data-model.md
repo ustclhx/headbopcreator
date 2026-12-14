@@ -59,7 +59,7 @@ credit_ledger (只增不改的流水)
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
-| `credit_grant` | id, ws, source(`subscription`/`purchase`/`signup`/`admin`/`refund`/`promo`), **source_ref** , **payment_id** null, amount, **remaining**, expires_at null, status(`active`/`expired`/`revoked`) | unique(source, source_ref) 保证幂等（年付按月批次的 source_ref 为 `{payment.id}:{n}`）；`payment_id` 便于退款时找回所有相关批次；索引 (ws, status, expires_at) |
+| `credit_grant` | id, ws, source(`subscription`/`purchase`/`signup`/`admin`/`refund`/`promo`/`share`/`referral`), **source_ref** , **payment_id** null, amount, **remaining**, expires_at null, status(`active`/`expired`/`revoked`) | unique(source, source_ref) 保证幂等（年付按月批次的 source_ref 为 `{payment.id}:{n}`）；`payment_id` 便于退款时找回所有相关批次；索引 (ws, status, expires_at) |
 | `credit_hold` | id, ws, user_id, amount, status(`held`/`captured`/`released`), ref_type(`ai_task`/`ai_message`/`agent_turn`), ref_id, captured_amount, **overage_absorbed**, **overage_debited**, **overage_debt**, expires_at null | 状态只能从 `held` 转出一次；三个 overage 字段分别记录超出预扣后平台承担 / 从余额补扣 / 记为欠费的量（见 05-billing「超额容忍」，平台承担量也用于计算空间当日额度）；超时处理按 ref_type 区分（见 05-billing「超时回收」），`ai_task` 的 hold 不设 expires_at |
 | `credit_debt` | ws (pk), amount, updated_at | 空间欠费；`amount > 0` 时禁止新的 hold，下一次发放积分时优先偿还 |
 | `credit_hold_allocation` | hold_id, grant_id, amount | 结算/释放时按分配原路退回 |
@@ -95,8 +95,12 @@ credit_ledger (只增不改的流水)
 | `admin_pending_action` | id, tool, action, token_id, requested_by, summary, payload jsonb, display jsonb, secret_ciphertext bytea null, status, result jsonb null, decided_by null, decided_at null, expires_at, created_at | AI（admin MCP）发起、等待管理员确认的敏感操作。`action` 为后台动作登记表中的动作名；`payload` 为创建时解析好的执行参数（不含密钥），`display` 为确认页展示内容；密钥参数只以密文存于 `secret_ciphertext`，数据密钥在平台缓存中随有效期失效，终态即清空。`status`：`pending`、`running`、`done`、`failed`、`rejected`、`expired`。有效期 30 分钟。 |
 | `setting` | key (pk), value jsonb, updated_by | 运行时可改设置，KV 缓存 |
 | `waitlist` | id, email (unique), source, created_at | 可选 |
+| `referral_code` | user_id (pk, fk user), code (unique), created_at | 本站：每个用户一个邀请码，首次打开分享入口时生成，邀请链接 `/?ref=<code>`；删号时删除 |
+| `referral` | id, inviter_user_id, referred_user_id (unique), referred_email_hash (unique), created_at | 本站：邀请归因，每位被邀请人只归因一次（按用户与规范化邮箱摘要），删号不删除，邀请人名额不回升。奖励记在 `credit_grant`：`share` 的 source_ref 为邮箱摘要（每人一次），`referral` 的 source_ref 为 `inviter:<referral.id>` 与 `invitee:<邮箱摘要>` |
 
 `user_attribution`：用户首次进站来源（UTM、来源主机、落地路径、设备），主键 `user_id`，注册时写入一次，账号删除时一并清除。见 [埋点](analytics.md)。
+
+删号同时删除该用户的 `referral_code`（旧邀请链接失效）；`referral` 保留。
 
 ## 7. 索引与约束要点
 

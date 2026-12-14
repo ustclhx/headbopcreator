@@ -165,6 +165,8 @@ const CREDIT_SOURCE: Table = {
   admin: [m.admin_label_credit_source_admin, 'amber'],
   refund: [m.admin_label_credit_source_refund, 'gray'],
   promo: [m.admin_label_credit_source_promo, 'pink'],
+  share: [m.admin_label_credit_source_share, 'blue'],
+  referral: [m.admin_label_credit_source_referral, 'violet'],
 }
 export const creditSourceLabel = (value: string, options?: LabelOptions) =>
   lookup(CREDIT_SOURCE, value, options)
