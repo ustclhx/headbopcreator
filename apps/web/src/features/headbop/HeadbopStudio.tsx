@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { ACCENT_DOT, SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
 import { CHARACTER_IDS, CHARACTERS, type CharacterId, type PhotoHead } from './characters.ts'
 import {
   BACKGROUNDS,
@@ -20,11 +21,11 @@ import {
   ratioSize,
   renderFrame,
   type Scene,
+  SOLID_COLOR_NAMES,
   SOLID_COLORS,
   STYLES,
   type StyleId,
 } from './engine.ts'
-import { ACCENT_DOT, SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
 import { encodeGif } from './gif.ts'
 import { CharacterFace } from './PresetThumb.tsx'
 
@@ -118,7 +119,7 @@ const TEMPO_PRESETS: { label: string; bpm: number; style?: StyleId }[] = [
   { label: 'Pop', bpm: 120 },
   { label: 'Phonk', bpm: 135 },
   { label: 'Hyper', bpm: 160 },
-  { label: 'Double-Tap', bpm: 128, style: 'double' },
+  { label: 'Double-Beat', bpm: 128, style: 'double' },
 ]
 
 const VIDEO_SECONDS = [3, 5, 8] as const
@@ -163,9 +164,10 @@ function Group({
   aside?: ReactNode
 }) {
   return (
-    <section className="grid gap-3 rounded-2xl border bg-card p-4">
+    <section className="grid gap-3 rounded-2xl border-2 bg-card p-3 sm:p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-semibold text-caption uppercase tracking-wider text-muted-foreground">
+        <h3 className="flex items-center gap-2 font-black text-caption uppercase tracking-wider">
+          <span aria-hidden="true" className="size-3 rounded-full border-2" style={ACCENT_DOT} />
           {title}
         </h3>
         {aside}
@@ -238,7 +240,9 @@ function Chip({
 
 export default function HeadbopStudio() {
   const searchStr = useLocation({ select: (l) => l.searchStr })
-  const [settings, setSettings] = useState<Settings>(() => parseSettings(searchStr))
+  // 首轮渲染用默认值，与预渲染的 HTML 一致；挂载后再读查询串（避免水合不一致）
+  const [settings, setSettings] = useState<Settings>(DEFAULTS)
+  const [applied, setApplied] = useState(false)
   const [mode, setMode] = useState<'character' | 'photo'>('character')
   const [photo, setPhoto] = useState<PhotoState | null>(null)
   const [videoSec, setVideoSec] = useState<(typeof VIDEO_SECONDS)[number]>(5)
@@ -255,28 +259,31 @@ export default function HeadbopStudio() {
   const phaseRef = useRef(0)
   const tapsRef = useRef<number[]>([])
   const dragRef = useRef<{ x: number; y: number } | null>(null)
-  const lastSearch = useRef(searchStr)
+  const lastSearch = useRef<string | null>(null)
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setSettings((s) => ({ ...s, [key]: value }))
 
-  // 站内跳转（如点预设）改变查询串时，重新读取参数
+  // 挂载后应用查询串；之后站内跳转（如点预设）改变查询串时重新读取
   useEffect(() => {
     if (searchStr === lastSearch.current) return
+    const first = lastSearch.current === null
     lastSearch.current = searchStr
     setSettings(parseSettings(searchStr))
-    setMode('character')
+    if (!first) setMode('character')
+    setApplied(true)
   }, [searchStr])
 
-  // 参数写回地址栏（不产生历史记录）
+  // 参数写回地址栏（不产生历史记录）；查询串应用之前不回写
   useEffect(() => {
+    if (!applied) return
     const qs = toQuery(settings)
     const id = setTimeout(() => {
       const url = `${window.location.pathname}?${qs}${window.location.hash}`
       window.history.replaceState(window.history.state, '', url)
     }, 250)
     return () => clearTimeout(id)
-  }, [settings])
+  }, [settings, applied])
 
   const photoHead: PhotoHead | null =
     mode === 'photo' && photo
@@ -423,7 +430,7 @@ export default function HeadbopStudio() {
     }
     img.onerror = () => {
       URL.revokeObjectURL(url)
-      setStatus('That image could not be opened.')
+      setStatus('Couldn’t open that image. Try a PNG, JPG, or WebP.')
     }
     img.src = url
   }
@@ -456,7 +463,7 @@ export default function HeadbopStudio() {
 
   async function exportGif() {
     setBusy('gif')
-    setStatus('Rendering GIF…')
+    setStatus('Creating GIF…')
     try {
       const sc = sceneRef.current!
       const scale = 480 / Math.max(size.w, size.h)
@@ -481,12 +488,12 @@ export default function HeadbopStudio() {
           delayCs: Math.max(2, Math.round((seconds * 100) / n)),
           transparent: sc.bg === 'transparent',
         },
-        (r) => setStatus(`Encoding GIF… ${Math.round(r * 100)}%`),
+        (r) => setStatus(`Creating GIF… ${Math.round(r * 100)}%`),
       )
       download(blob, `${baseName}.gif`)
       setStatus(`GIF saved · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`)
     } catch {
-      setStatus('GIF export failed. Try a smaller size or another browser.')
+      setStatus('Couldn’t export GIF. Try again or use another browser.')
     } finally {
       setBusy(null)
     }
@@ -496,7 +503,9 @@ export default function HeadbopStudio() {
     const mime = pickVideoMime()
     const probe = document.createElement('canvas')
     if (!mime || typeof probe.captureStream !== 'function') {
-      setStatus('This browser can’t record WebM. Try Chrome, Edge or Firefox, or export a GIF.')
+      setStatus(
+        'This browser can’t export WebM. Try Chrome, Edge, or Firefox—or download a GIF instead.',
+      )
       return
     }
     setBusy('webm')
@@ -510,7 +519,12 @@ export default function HeadbopStudio() {
       canvas.height = size.h
       const ctx = canvas.getContext('2d')!
       renderFrame(ctx, sc, size.w, size.h, 0, { preview: false })
-      const stream = canvas.captureStream(30)
+      // 逐帧推帧：画面按帧号取时间，帧数固定，不依赖 requestAnimationFrame 的实际频率
+      const FPS = 30
+      const total = Math.round(seconds * FPS)
+      const stream = canvas.captureStream(0)
+      const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined
+      if (!track || typeof track.requestFrame !== 'function') throw new Error('requestFrame')
       const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 })
       const chunks: Blob[] = []
       rec.ondataavailable = (e) => {
@@ -519,29 +533,52 @@ export default function HeadbopStudio() {
       const done = new Promise<void>((resolve) => {
         rec.onstop = () => resolve()
       })
-      setStatus(`Recording ${beats} beats…`)
+      // 录制中切到后台会被浏览器限速，画面会断：立即中止
+      let hidden = document.visibilityState === 'hidden'
+      const onVis = () => {
+        if (document.visibilityState === 'hidden') hidden = true
+      }
+      document.addEventListener('visibilitychange', onVis)
+      setStatus(`Creating WebM (${beats} beats)…`)
       rec.start(250)
       const start = performance.now()
-      await new Promise<void>((resolve) => {
-        const step = (now: number) => {
-          const t = (now - start) / 1000
-          if (t >= seconds) {
-            resolve()
-            return
-          }
-          renderFrame(ctx, sc, size.w, size.h, t, { preview: false })
-          requestAnimationFrame(step)
+      let pushed = 0
+      try {
+        for (let i = 0; i < total && !hidden; i++) {
+          const due = start + (i * 1000) / FPS
+          const wait = due - performance.now()
+          if (wait > 1) await new Promise((r) => setTimeout(r, wait))
+          renderFrame(ctx, sc, size.w, size.h, i / FPS, { preview: false })
+          track.requestFrame()
+          pushed++
         }
-        requestAnimationFrame(step)
-      })
-      rec.stop()
-      await done
-      for (const track of stream.getTracks()) track.stop()
+        // 最后一帧保留一帧时长再停
+        await new Promise((r) => setTimeout(r, 1000 / FPS))
+      } finally {
+        document.removeEventListener('visibilitychange', onVis)
+        rec.stop()
+        await done
+        for (const t of stream.getTracks()) t.stop()
+      }
+      const elapsed = (performance.now() - start) / 1000
+      if (hidden) {
+        setStatus(
+          'WebM export stopped because the tab was hidden. Keep this tab open and try again.',
+        )
+        return
+      }
+      // 实际耗时远超片长说明推帧严重落后，视频会卡顿变慢：不下载
       const blob = new Blob(chunks, { type: 'video/webm' })
+      if (pushed < total || elapsed > seconds * 1.5 || blob.size === 0) {
+        setStatus('Couldn’t export WebM: your device was too busy. Try again or download a GIF.')
+        return
+      }
       download(blob, `${baseName}.webm`)
-      setStatus(`WebM saved · ${seconds.toFixed(1)}s · ${beats} beats`)
+      setStatus(
+        `WebM saved · ${(pushed / FPS).toFixed(1)}s · ${pushed} frames${base.bg === 'transparent' ? ' (white background)' : ''}`,
+      )
     } catch {
-      setStatus('Video export failed in this browser. Try a GIF instead.')
+      setStatus('Couldn’t export WebM. Try downloading a GIF instead.')
     } finally {
       setBusy(null)
     }
@@ -562,9 +599,9 @@ export default function HeadbopStudio() {
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
       if (!blob) throw new Error('png')
       download(blob, `${baseName}-sticker.png`)
-      setStatus('Sticker PNG saved')
+      setStatus('PNG sticker saved')
     } catch {
-      setStatus('PNG export failed.')
+      setStatus('Couldn’t export PNG. Try again.')
     } finally {
       setBusy(null)
     }
@@ -574,17 +611,17 @@ export default function HeadbopStudio() {
     const url = `${window.location.origin}${window.location.pathname}?${toQuery(settings)}`
     try {
       await navigator.clipboard.writeText(url)
-      setStatus(mode === 'photo' ? 'Link copied (photos stay on your device)' : 'Link copied')
+      setStatus(mode === 'photo' ? 'Link copied (your photo isn’t included)' : 'Link copied')
     } catch {
-      setStatus(url)
+      setStatus(`Copy this link: ${url}`)
     }
   }
 
   const stageWidth =
     settings.r === '9:16'
-      ? 'max-w-60 sm:max-w-sm'
+      ? 'max-w-52 sm:max-w-sm'
       : settings.r === '1:1'
-        ? 'max-w-xs sm:max-w-xl'
+        ? 'max-w-72 sm:max-w-xl'
         : 'max-w-full'
 
   return (
@@ -608,7 +645,7 @@ export default function HeadbopStudio() {
         </span>
       </div>
       {/* 舞台：桌面上随右栏滚动保持可见 */}
-      <div className="grid content-start gap-3 lg:sticky lg:top-4 lg:col-span-3 lg:self-start">
+      <div className="grid min-w-0 content-start gap-3 lg:sticky lg:top-4 lg:col-span-3 lg:self-start">
         <div ref={stageRef} className="rounded-3xl border-2 p-2 sm:p-3" style={STAGE_FRAME}>
           <div
             className={cn('relative mx-auto w-full overflow-hidden rounded-2xl', stageWidth)}
@@ -631,7 +668,7 @@ export default function HeadbopStudio() {
             />
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-baseline gap-1">
             <span
               className={cn(
@@ -643,13 +680,12 @@ export default function HeadbopStudio() {
             </span>
             <span className="text-caption text-muted-foreground">BPM</span>
           </div>
-          <Button type="button" variant="outline" size="lg" onClick={tap}>
+          <Button type="button" variant="outline" onClick={tap}>
             Tap tempo
           </Button>
           <Button
             type="button"
             variant="primary"
-            size="lg"
             className="ml-auto font-bold"
             disabled={busy !== null}
             aria-busy={busy === 'gif'}
@@ -659,17 +695,17 @@ export default function HeadbopStudio() {
           </Button>
         </div>
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0">
-            {TEMPO_PRESETS.map((t) => (
-              <Chip
-                key={t.label}
-                active={settings.bpm === t.bpm && (!t.style || settings.s === t.style)}
-                onClick={() =>
-                  setSettings((s) => ({ ...s, bpm: t.bpm, ...(t.style && { s: t.style }) }))
-                }
-              >
-                {t.label}
-              </Chip>
-            ))}
+          {TEMPO_PRESETS.map((t) => (
+            <Chip
+              key={t.label}
+              active={settings.bpm === t.bpm && (!t.style || settings.s === t.style)}
+              onClick={() =>
+                setSettings((s) => ({ ...s, bpm: t.bpm, ...(t.style && { s: t.style }) }))
+              }
+            >
+              {t.label}
+            </Chip>
+          ))}
         </div>
       </div>
 
@@ -682,11 +718,11 @@ export default function HeadbopStudio() {
             selectedIndex={mode === 'character' ? 0 : 1}
             onSelect={(i) => setMode(i === 0 ? 'character' : 'photo')}
           >
-            <TabsItem index={0} label="Characters" />
+            <TabsItem index={0} label="Built-in" />
             <TabsItem index={1} label="Your photo" />
           </Tabs>
           {mode === 'character' ? (
-            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-5 sm:px-0">
+            <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:grid sm:grid-cols-5 sm:px-0">
               {CHARACTERS.map((ch) => (
                 <button
                   key={ch.id}
@@ -708,7 +744,7 @@ export default function HeadbopStudio() {
           ) : (
             <div className="grid gap-3">
               <label className="grid cursor-pointer place-items-center rounded-xl border-2 border-dashed p-4 text-center text-body hover:bg-hover">
-                <span className="font-semibold">{photo ? 'Change photo' : 'Upload a photo'}</span>
+                <span className="font-semibold">{photo ? 'Change photo' : 'Choose a photo'}</span>
                 <span className="text-caption text-muted-foreground">Stays on your device</span>
                 <input type="file" accept="image/*" className="sr-only" onChange={onFile} />
               </label>
@@ -728,7 +764,7 @@ export default function HeadbopStudio() {
                       Oval
                     </Chip>
                     <span className="self-center text-caption text-muted-foreground">
-                      Drag preview to move
+                      Drag preview to reposition
                     </span>
                   </div>
                   <Range
@@ -756,7 +792,7 @@ export default function HeadbopStudio() {
           )}
         </Group>
 
-        <Group title="Move">
+        <Group title="Motion">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {STYLES.map((st) => (
               <Chip key={st.id} active={settings.s === st.id} onClick={() => set('s', st.id)}>
@@ -808,7 +844,7 @@ export default function HeadbopStudio() {
                 <button
                   key={c}
                   type="button"
-                  aria-label={`Color ${c}`}
+                  aria-label={SOLID_COLOR_NAMES[SOLID_COLORS.indexOf(c)]}
                   aria-pressed={settings.bc === c}
                   onClick={() => set('bc', c)}
                   className={cn(
@@ -839,7 +875,7 @@ export default function HeadbopStudio() {
           <Switch
             checked={settings.fx}
             onToggle={() => set('fx', !settings.fx)}
-            label="Beat particles"
+            label="Beat sparkles"
           />
         </Group>
 
@@ -847,12 +883,12 @@ export default function HeadbopStudio() {
           <div className="grid grid-cols-2 gap-2">
             <Button
               type="button"
-              variant="primary"
+              variant="outline"
               disabled={busy !== null}
               aria-busy={busy === 'gif'}
               onClick={exportGif}
             >
-              GIF
+              Download GIF
             </Button>
             <Button
               type="button"
@@ -883,7 +919,7 @@ export default function HeadbopStudio() {
               aria-busy={busy === 'webm'}
               onClick={exportWebm}
             >
-              WebM video
+              Download WebM
             </Button>
           </div>
           <Button type="button" variant="outline" onClick={copyLink}>

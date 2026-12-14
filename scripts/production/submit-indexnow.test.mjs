@@ -145,7 +145,7 @@ test('submits new and updated pages, excluding noindex and non-200 pages', async
     {
       host: 'own.example',
       key: 'secret-key',
-      keyLocation: `${SITE}/indexnow.txt`,
+      keyLocation: `${SITE}/secret-key.txt`,
       urlList: [`${SITE}/new`, `${SITE}/b`],
     },
   ])

@@ -29,11 +29,11 @@ export const Route = createFileRoute('/')({
 function HomePage() {
   return (
     <MarketingShell>
-      <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-8 md:px-8 md:py-12">
-        <header className="grid gap-2">
+      <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-4 md:px-8 md:py-12">
+        <div className="grid gap-4 md:gap-8">
           <h1 className="font-semibold text-heading-lg">{page.title}</h1>
-        </header>
-        <HeadbopStudio />
+          <HeadbopStudio />
+        </div>
         <nav aria-label="Popular presets" className="grid gap-3">
           <h2 className="font-semibold text-title">Popular presets</h2>
           <ul className="flex gap-2 overflow-x-auto pb-2">
@@ -50,7 +50,7 @@ function HomePage() {
             <li className="shrink-0">
               <a
                 href="/presets"
-                className="inline-flex px-3 py-1.5 text-body text-primary hover:underline"
+                className="inline-flex px-3 py-1.5 text-body text-primary-text hover:underline"
               >
                 All presets
               </a>

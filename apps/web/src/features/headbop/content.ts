@@ -5,7 +5,7 @@ export const SITE_NAME = 'Headbop Creator'
 export const SITE_URL = 'https://headbopcreator.com'
 export const CONTACT_EMAIL = 'contact@headbopcreator.com'
 export const SITE_SUMMARY =
-  'Free in-browser tool for making headbop animations: a character nods to a beat you set in BPM. Pick a character, style and background, then export a looping GIF or WebM. No sign-up, no uploads, no AI.'
+  'Free in-browser tool for making headbop animations synced to any BPM. Use a built-in character or your own local photo, pick a motion and background, and export a looping GIF, WebM, or transparent PNG sticker. No sign-up, no server uploads, no AI.'
 /** 站点地图 lastmod：正文的最后更新日期 */
 export const CONTENT_UPDATED = '2026-12-14'
 
@@ -61,8 +61,8 @@ const bpmTable: Table = {
     'One beat',
     '4-beat loop',
     '8-beat loop',
-    'Frames per beat at 30 fps',
-    'Frames per beat at 24 fps',
+    'Frames/beat (30 fps)',
+    'Frames/beat (24 fps)',
   ],
   rows: BPM_VALUES.map(bpmRow),
   note: 'Beat length = 60 ÷ BPM seconds. A loop that lasts a whole number of beats repeats without a visible jump.',
@@ -71,27 +71,27 @@ const bpmTable: Table = {
 const homeFaq: Faq[] = [
   {
     q: 'What is a headbop animation?',
-    a: 'A short looping clip where a character nods its head in time with a beat. It is popular as a reaction GIF, a chat emote and a background loop for music clips.',
+    a: 'A short looping clip where a character nods in time with a beat. It’s popular for reaction GIFs, chat emotes, and looping music clips.',
   },
   {
     q: 'Is Headbop Creator free?',
-    a: 'Yes. Everything runs in your browser, there is no account and no watermark.',
+    a: 'Yes. Everything runs in your browser—no account and no watermark.',
   },
   {
     q: 'Do you upload my files or use AI?',
-    a: 'No. The animation is drawn from vector shapes on your device. Nothing is sent to a server and no AI model is involved.',
+    a: 'No. Built-in characters and any photo you choose are processed right in your browser. Nothing is sent to a server, and no AI is used.',
   },
   {
     q: 'How do I match the nod to a song?',
-    a: 'Set the BPM to the tempo of the track. Each nod lasts exactly one beat, so a 120 BPM setting nods twice per second.',
+    a: 'Match the BPM to your track, or click Tap tempo along with the music. At 120 BPM, the character nods twice per second.',
   },
   {
     q: 'Which export format should I pick?',
-    a: 'GIF works almost everywhere, including chat apps and emote slots. WebM is much smaller at the same quality and keeps smooth edges, so use it for websites and video editors.',
+    a: 'Use GIF for chat apps and emotes (supports transparent backgrounds). Use WebM for video editors and the web—it’s smaller and sharper, with a solid background. Use PNG sticker for a transparent still image without background or text.',
   },
   {
     q: 'Can I share a setup with someone?',
-    a: 'Yes. Your character, style, BPM and background are saved in the page address, so copying the link shares the exact setup.',
+    a: 'Yes. Click Copy share link—your character, motion, BPM, background, and captions are saved in the URL. Custom photos stay on your device and aren’t included in the link.',
   },
 ]
 
@@ -102,7 +102,7 @@ const howToFaq: Faq[] = [
   },
   {
     q: 'What frame rate looks best?',
-    a: 'Thirty frames per second looks smooth for video. For GIF emotes, 15 to 20 fps keeps files small and still reads as a clean nod.',
+    a: '30 fps looks smooth for video. For GIF emotes, 15–20 fps keeps files small while keeping the nod clear.',
   },
   {
     q: 'Why does my loop jump at the end?',
@@ -117,23 +117,26 @@ export const PAGES: readonly SitePage[] = [
     label: 'Headbop maker',
     group: 'tool',
     description:
-      'Make a character nod to the beat. Set the BPM, pick a style and background, and export a looping GIF or WebM in your browser. Free, no sign-up.',
+      'Make a character or photo nod to the beat. Set the BPM, pick a motion, and export a GIF, WebM, or PNG sticker in your browser. Free, no sign-up.',
     sections: [
       {
         heading: 'How to make a headbop',
         steps: [
           {
-            name: 'Pick a character',
-            text: 'Choose a character, or start from one of the presets.',
+            name: 'Pick a character or photo',
+            text: 'Choose a built-in character, add your own photo, or start from a preset.',
           },
-          { name: 'Set the beat', text: 'Type the BPM of your track or tap along to find it.' },
           {
-            name: 'Choose style and background',
-            text: 'Switch the nod style, colors and backdrop until it fits.',
+            name: 'Set the beat',
+            text: 'Drag the tempo slider, tap along with your track, or pick a tempo preset.',
+          },
+          {
+            name: 'Customize the look',
+            text: 'Pick a motion style, aspect ratio, background, and optional text.',
           },
           {
             name: 'Export',
-            text: 'Download a looping GIF for chats and emotes, or WebM for video and the web.',
+            text: 'Download a looping GIF, a WebM video, or a transparent PNG sticker—or copy a link to share your setup.',
           },
         ],
       },
@@ -168,7 +171,7 @@ export const PAGES: readonly SitePage[] = [
           },
           {
             name: 'Pick a loop length',
-            text: 'Use 4 or 8 beats. The table below gives the exact duration for common tempos.',
+            text: 'Use an even number of beats—usually 4 or 8. Headbop Creator snaps exports to whole beats automatically; use the table below if you’re editing in another app.',
           },
           {
             name: 'Choose the character and style',
@@ -176,7 +179,7 @@ export const PAGES: readonly SitePage[] = [
           },
           {
             name: 'Set the canvas size',
-            text: 'Square for emotes and chat, 9:16 for vertical video.',
+            text: 'Pick 1:1 for emotes and chat, 9:16 for vertical video, or 16:9 for widescreen.',
           },
           {
             name: 'Export and test',
@@ -201,16 +204,11 @@ export const PAGES: readonly SitePage[] = [
               'Instagram Reels',
               '9:16',
               '1080 × 1920',
-              'The feed preview crops to 4:5, keep the head centered',
+              'Feed previews crop to 4:5; keep the head centered.',
             ],
-            [
-              'YouTube Shorts',
-              '9:16',
-              '1080 × 1920',
-              'Square 1:1 also uploads but shows with bars',
-            ],
+            ['YouTube Shorts', '9:16', '1080 × 1920', 'Square 1:1 works too, but adds black bars.'],
           ],
-          note: 'Sizes are the commonly recommended upload sizes. Check each platform for its current limits.',
+          note: 'These are standard upload sizes. Headbop Creator exports 9:16 WebM at 540 × 960; check each platform for current limits.',
         },
       },
     ],
@@ -245,16 +243,16 @@ export const PAGES: readonly SitePage[] = [
             [
               'File size',
               'Small; flat colors compress well in GIF and WebM',
-              'Large; photographic detail costs bytes',
+              'Large; detailed video frames don’t compress well',
             ],
             [
               'Transparent background',
-              'Easy with WebM or GIF',
+              'Built-in for GIF and PNG stickers',
               'Usually needs background removal afterwards',
             ],
             ['Speed', 'Instant preview in the browser', 'Seconds to minutes per generation'],
             ['Cost', 'Free', 'Usually paid per generation'],
-            ['Look', 'Clean, graphic, consistent', 'Realistic or painterly, varies between runs'],
+            ['Look', 'Clean, graphic, consistent', 'Realistic or painterly; varies between runs'],
             [
               'Best for',
               'Emotes, reaction GIFs, music loops on a fixed tempo',
@@ -266,8 +264,8 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'Cut-out animation in practice',
         paragraphs: [
-          'Cut-out animation splits a character into a head and a body, then rotates the head around a pivot near the neck. A small rotation plus a slight squash on the down beat is enough to read as a nod.',
-          'Because the motion is defined by numbers, changing the tempo just changes the timing, with no redraw. That is how Headbop Creator renders every preset.',
+          'Cut-out animation splits a character into a head and a body, then rotates the head around a pivot near the neck. A small rotation plus a slight squash on the downbeat is enough to read as a nod.',
+          'Because the motion is driven by tempo math, changing the BPM updates the animation instantly without redrawing anything. That’s how every preset in Headbop Creator works.',
         ],
       },
     ],
@@ -331,38 +329,38 @@ export const PAGES: readonly SitePage[] = [
               'Under 2 MB (suggested)',
             ],
           ],
-          note: 'Platforms change their limits. Check the current help page of the platform before a big upload.',
+          note: 'Headbop Creator exports GIFs at up to 480 px (25 fps). Platforms change their limits, so check current specs before uploading.',
         },
       },
       {
         heading: 'Keeping GIFs small',
         list: [
           'Lower the frame rate first: 15 fps halves the size of a 30 fps GIF and a nod still reads clearly.',
-          'Use a flat background or transparency; gradients add colors and bytes.',
+          'Use a solid or transparent background—gradients add colors and increase file size.',
           'Loop exactly 4 beats instead of 8.',
-          'Export small: an emote never needs more than 128 pixels.',
+          'Resize emotes to 128 × 128 px in a GIF optimizer if a chat app rejects larger files.',
         ],
       },
       {
         heading: 'When to use WebM',
         paragraphs: [
-          'WebM is usually 5 to 10 times smaller than a GIF of the same clip and keeps smooth edges and full color. Use it for websites, video editors and anywhere a video file is accepted. Use GIF where only images are allowed, such as emoji slots.',
+          'WebM is usually 5 to 10 times smaller than a GIF of the same clip and keeps smooth edges and full color. Use it for websites, video editors and anywhere a video file is accepted. Use GIF where only images are allowed, such as emoji slots, or when you need a transparent background.',
         ],
       },
     ],
   },
   {
     path: '/about',
-    title: 'About Headbop Creator',
+    title: 'About',
     label: 'About',
     group: 'site',
     description: 'What Headbop Creator is and how it works.',
     sections: [
       {
-        heading: 'What it is',
+        heading: 'How it works',
         paragraphs: [
           'Headbop Creator is a small free tool for making characters nod to a beat. It started as a way to make tempo-accurate reaction loops without opening an animation app.',
-          'Every frame is drawn from vector shapes in your browser. There is no account, no upload and no AI model; the page works the same offline once loaded.',
+          'Built-in vector characters and your own photos are animated right in your browser. There’s no account, no server upload, and no AI.',
         ],
       },
     ],
@@ -375,12 +373,12 @@ export const PAGES: readonly SitePage[] = [
     description: 'How Headbop Creator handles data.',
     sections: [
       {
-        heading: 'Summary',
+        heading: 'Data & privacy',
         paragraphs: [
-          'Animations are made entirely in your browser. We do not receive, store or see your settings or exported files.',
+          'Animations are made entirely in your browser. Any photo you choose stays on your device—we never receive, store, or see your photos, settings, or exported files.',
           'We use a privacy-friendly page counter (pvuv.ai) to count page views. It does not use cookies for advertising and does not build a profile of you.',
           'Our hosting provider (Cloudflare) processes standard request data such as IP address to deliver the site and block abuse.',
-          `Questions about privacy: ${CONTACT_EMAIL}. Last updated ${CONTENT_UPDATED}.`,
+          `Questions? Email ${CONTACT_EMAIL}. Last updated ${CONTENT_UPDATED}.`,
         ],
       },
     ],
@@ -393,12 +391,12 @@ export const PAGES: readonly SitePage[] = [
     description: 'Terms for using Headbop Creator.',
     sections: [
       {
-        heading: 'Terms',
+        heading: 'Using Headbop Creator',
         paragraphs: [
           'Headbop Creator is provided free and as is, without warranties.',
-          'Animations you export are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports.',
+          'Animations you export are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports. If you use your own photo, make sure you have the right to use it.',
           'Do not use the site to break the law or to overload the service.',
-          `We may change these terms; the date below shows the latest version. Last updated ${CONTENT_UPDATED}.`,
+          `We may update these terms from time to time. Last updated ${CONTENT_UPDATED}.`,
         ],
       },
     ],
@@ -412,9 +410,7 @@ export const PAGES: readonly SitePage[] = [
     sections: [
       {
         heading: 'Email',
-        paragraphs: [
-          `Send ideas, bug reports and preset requests to ${CONTACT_EMAIL}. We read every message.`,
-        ],
+        paragraphs: ['Send ideas, bug reports, or preset requests—we read every message.'],
       },
     ],
   },

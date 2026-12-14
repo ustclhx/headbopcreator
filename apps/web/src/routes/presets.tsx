@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { sitePage } from '../features/headbop/content.ts'
+import { STYLES } from '../features/headbop/engine.ts'
 import { siteHead } from '../features/headbop/head.ts'
 import { PresetThumb } from '../features/headbop/PresetThumb.tsx'
 import { PRESETS } from '../features/headbop/presets.ts'
@@ -25,7 +26,8 @@ function PresetsPage() {
               <PresetThumb preset={preset} />
               <span className="font-medium">{preset.name}</span>
               <span className="text-caption text-muted-foreground">
-                {preset.bpm} BPM · {preset.style}
+                {preset.bpm} BPM ·{' '}
+                {STYLES.find((style) => style.id === preset.style)?.name ?? preset.style}
               </span>
             </a>
           </li>

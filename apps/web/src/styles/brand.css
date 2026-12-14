@@ -38,3 +38,24 @@
  *   --fluid-accent: #818cf8;
  * }
  */
+
+/* Headbop Creator：深紫主色与描边、暖黄强调（页头底色用 accent） */
+:root {
+  --primary: #4c1d95;
+  --primary-foreground: #ffffff;
+  --primary-text: #4c1d95;
+  --accent: #fcd34d;
+  --accent-foreground: #3b0764;
+  --focus-ring: #d97706;
+  --ring: #d97706;
+}
+
+.dark {
+  --primary: #4c1d95;
+  --primary-foreground: #ffffff;
+  --primary-text: #c4b5fd;
+  --accent: #fbbf24;
+  --accent-foreground: #3b0764;
+  --focus-ring: #c4b5fd;
+  --ring: #c4b5fd;
+}

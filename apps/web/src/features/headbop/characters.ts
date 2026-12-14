@@ -522,7 +522,7 @@ const panda: CharacterDef = {
 
 const ghost: CharacterDef = {
   id: 'ghost',
-  name: 'Ghostie',
+  name: 'Ghost',
   color: '#f3efff',
   body: '#f3efff',
   drawHead(ctx, blink) {

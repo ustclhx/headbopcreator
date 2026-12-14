@@ -118,7 +118,8 @@ function RootComponent() {
   })
   return (
     <RootDocument
-      floatingControls={!hasInlineControls}
+      // 主题切换在站点页头里（site-header.tsx），不再悬浮
+      floatingControls={false}
       htmlAttributes={htmlAttributes}
       lang={documentLang}
     >

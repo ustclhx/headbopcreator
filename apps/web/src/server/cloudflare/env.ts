@@ -71,6 +71,8 @@ function validate(env: unknown): EnvValidationError | null {
 
 /** 已校验通过的 env 对象；env 在一个 isolate 内不变，校验一次即可。 */
 const validated = new WeakSet<object>()
+/** 已记过 env.invalid 的 env 对象：纯静态部署（headbopcreator）按设计校验不通过，每个 isolate 只记一次 */
+const reported = new WeakSet<object>()
 
 /**
  * 请求入口的环境校验（specs/runtime-config「环境变量启动校验」）。
@@ -80,7 +82,9 @@ export function checkEnv(env: unknown): Response | null {
   if (typeof env === 'object' && env !== null && validated.has(env)) return null
   const error = validate(env)
   if (error) {
-    log.error('env.invalid', { missing: error.missing, invalid: error.invalid })
+    const first = typeof env !== 'object' || env === null || !reported.has(env)
+    if (first) log.error('env.invalid', { missing: error.missing, invalid: error.invalid })
+    if (typeof env === 'object' && env !== null) reported.add(env)
     return new Response('Internal Server Error', {
       status: 500,
       headers: { 'content-type': 'text/plain; charset=utf-8' },

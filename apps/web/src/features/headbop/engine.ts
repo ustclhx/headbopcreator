@@ -18,13 +18,13 @@ export const STYLES: { id: StyleId; name: string }[] = [
   { id: 'classic', name: 'Side-Tilt' },
   { id: 'snappy', name: 'Beat Nod' },
   { id: 'groove', name: 'Groove Sway' },
-  { id: 'bounce', name: 'Bounce + Blink' },
+  { id: 'bounce', name: 'Bounce' },
   { id: 'squash', name: 'Squash & Stretch' },
   { id: 'double', name: 'Double-Beat' },
 ]
 
 export const BACKGROUNDS: { id: BackgroundId; name: string }[] = [
-  { id: 'transparent', name: 'Clear' },
+  { id: 'transparent', name: 'Transparent' },
   { id: 'solid', name: 'Solid' },
   { id: 'radial', name: 'Retro' },
   { id: 'grid', name: 'Neon' },
@@ -38,6 +38,16 @@ export const SOLID_COLORS = [
   '#9be36b',
   '#b79cff',
   '#ffffff',
+] as const
+
+/** 纯色背景的可读名称（屏幕阅读器），顺序与 SOLID_COLORS 一致 */
+export const SOLID_COLOR_NAMES = [
+  'Yellow',
+  'Pink',
+  'Sky blue',
+  'Green',
+  'Lavender',
+  'White',
 ] as const
 
 export const RATIOS: { id: RatioId; w: number; h: number }[] = [

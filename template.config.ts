@@ -60,65 +60,11 @@ export default defineTemplateConfig({
     // source: { en: 'Platform data as of 2026-10', zh: '平台统计，截至 2026-10' },
     stats: { items: [], source: null },
     // 「如何开始」流程：按顺序编号，为空时区块不渲染
-    steps: [
-      {
-        title: { en: 'Sign up and get started', zh: '注册并开始使用' },
-        description: {
-          en: 'Sign in with email or social sign-in to get signup credits and your personal account.',
-          zh: '用邮箱或第三方账号登录，自动开通个人账户并获得注册积分。',
-        },
-      },
-      {
-        title: { en: 'Pick a tool or upload a document', zh: '选择工具或上传文档' },
-        description: {
-          en: 'Chat, image generation or long-form reports, as you need them; top up credits whenever you run low.',
-          zh: '对话、图片生成、长文报告，按需选用；积分不足时随时补充。',
-        },
-      },
-      {
-        title: { en: 'Export results or connect the API', zh: '导出结果或接入 API' },
-        description: {
-          en: 'Export reports as PDF, or use an API key to bring the same capabilities into your own system.',
-          zh: '报告导出 PDF，或用 API 密钥把同样的能力接进你的系统。',
-        },
-      },
-    ],
+    steps: [],
     // 编号产品矩阵：按顺序编号；image 省略时显示占位框（16:10 截图放 apps/web/public 后填 src）
-    products: [
-      {
-        title: { en: 'Document assistant', zh: '文档助手' },
-        description: {
-          en: 'Upload a document and ask questions; answers cite the sections they come from.',
-          zh: '上传文档后直接提问，回答标出引用的章节。',
-        },
-        primary: { label: { en: 'Start asking', zh: '开始提问' }, href: '/register' },
-        secondaryHref: '#features',
-        // 次级链接文字写目标的主词或具体说明，不用「了解更多」（docs/seo-internal-linking.md）
-        secondaryLabel: { en: 'Feature overview', zh: '功能概览' },
-      },
-      {
-        title: { en: 'Image generation', zh: '图片生成' },
-        description: {
-          en: 'Describe a picture in words and generate artwork in several sizes and styles.',
-          zh: '用文字描述生成配图，支持多种尺寸与风格。',
-        },
-        primary: { label: { en: 'Generate images', zh: '生成图片' }, href: '/register' },
-        secondaryHref: '#features',
-        secondaryLabel: { en: 'Feature overview', zh: '功能概览' },
-      },
-      {
-        title: { en: 'Long-form reports', zh: '长文报告' },
-        description: {
-          en: 'Turn source material into a chaptered report with a table of contents, ready to export as PDF.',
-          zh: '把资料整理成分章报告，自动目录，可导出 PDF。',
-        },
-        primary: { label: { en: 'Create a report', zh: '生成报告' }, href: '/register' },
-        secondaryHref: '#features',
-        secondaryLabel: { en: 'Feature overview', zh: '功能概览' },
-      },
-    ],
+    products: [],
     // 右下角悬浮 AI 入口：点击跳转 href（未登录先到登录页），不内嵌对话
-    aiEntry: { enabled: true, href: '/app' },
+    aiEntry: { enabled: false, href: '/app' },
   },
   // 站内链接规范（docs/seo-internal-linking.md）：模板自身以 enforce 运行构建后链接图检查；
   // 衍生项目未配置时为 report（只报告），修正孤岛与死链后再改为 enforce

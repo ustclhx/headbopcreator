@@ -17,7 +17,7 @@ function buildPalette(frames: GifFrame[], transparent: boolean) {
   const hist = new Uint32Array(32768)
   for (const f of frames) {
     const d = f.data
-    for (let i = 0; i < d.length; i += 8) {
+    for (let i = 0; i < d.length; i += 4) {
       if (transparent && d[i + 3]! < 128) continue
       const key = ((d[i]! >> 3) << 10) | ((d[i + 1]! >> 3) << 5) | (d[i + 2]! >> 3)
       hist[key]!++

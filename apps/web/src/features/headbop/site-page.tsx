@@ -129,8 +129,8 @@ export function FaqList({ faq }: { faq: readonly Faq[] }) {
 function GuideLinks({ current }: { current: string }) {
   const guides = PAGES.filter((page) => page.group !== 'site' && page.path !== current)
   return (
-    <nav aria-label="More guides" className="grid gap-2 border-t pt-6">
-      <p className="font-medium">More</p>
+    <nav aria-label="Keep reading" className="grid gap-2 border-t pt-6">
+      <p className="font-medium">Keep reading</p>
       <ul className="flex flex-wrap gap-x-6 gap-y-2">
         {guides.map((page) => (
           <li key={page.path}>
@@ -158,7 +158,8 @@ export function SitePageView({ page, children }: { page: SitePage; children?: Re
           <ContentSection key={section.heading} section={section} />
         ))}
         {page.faq && <FaqList faq={page.faq} />}
-        <GuideLinks current={page.path} />
+        {/* 站点页（关于、隐私、条款、联系）很短，页脚已有同样的链接，不再重复 */}
+        {page.group !== 'site' && <GuideLinks current={page.path} />}
       </article>
     </MarketingShell>
   )

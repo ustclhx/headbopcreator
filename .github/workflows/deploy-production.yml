@@ -3,9 +3,9 @@ name: Deploy production
 # production-deployment spec：只由 v* tag 触发；被发布的提交必须在 main 上且已成功发布到 staging，
 # 经 production environment 审批后按「解析资源（只查找）→ 构建 → 迁移 → jobs → web → 健康完整 SHA → 只读冒烟」串行执行。
 # 回滚从 main 的当前 workflow 执行并指定 tag，门禁脚本不取自旧 tag。
+# headbopcreator 是纯静态站，没有 staging 资源与数据库，不自动发布：生产用
+# `pnpm --filter @headbopcreator/web deploy:production` 手动发布（README「发布」）。本工作流只保留手动入口。
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:

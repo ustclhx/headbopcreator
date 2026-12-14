@@ -1,7 +1,6 @@
 import { cn } from '@headbopcreator/ui'
 import { m } from '../../paraglide/messages.js'
 import { PAGES } from '../headbop/content.ts'
-import { SiteSettings } from '../theme/site-settings.tsx'
 import { site } from './site.ts'
 
 const FOOTER = [
@@ -42,9 +41,6 @@ export function SiteFooter({ floatingEntry = false }: { floatingEntry?: boolean 
             ))}
           </FooterColumn>
         ))}
-      </div>
-      <div className="mx-auto max-w-6xl px-4 md:hidden print:hidden">
-        <SiteSettings className="border-t py-4" />
       </div>
       <p
         className={cn(

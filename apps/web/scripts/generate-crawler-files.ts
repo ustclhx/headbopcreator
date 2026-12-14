@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { isMain } from '../../../scripts/lib/is-main.mjs'
+import { CHARACTERS } from '../src/features/headbop/characters.ts'
 import {
   CONTACT_EMAIL,
   CONTENT_UPDATED,
@@ -14,6 +15,8 @@ import {
   SITE_URL,
   type SitePage,
 } from '../src/features/headbop/content.ts'
+import { BACKGROUNDS, STYLES } from '../src/features/headbop/engine.ts'
+import { PRESETS } from '../src/features/headbop/presets.ts'
 
 const url = (path: string) => `${SITE_URL}${path}`
 
@@ -88,6 +91,25 @@ export function llmsFullTxt(): string {
     if (page.faq) {
       lines.push('### FAQ', '')
       for (const item of page.faq) lines.push(`Q: ${item.q}`, `A: ${item.a}`, '')
+    }
+    if (page.path === '/presets') {
+      lines.push(
+        '### All presets',
+        '',
+        '| Preset | BPM | Motion | Character | Background | Open |',
+        '| --- | --- | --- | --- | --- | --- |',
+      )
+      for (const preset of PRESETS) {
+        const motion = STYLES.find((style) => style.id === preset.style)?.name ?? preset.style
+        const character =
+          CHARACTERS.find((entry) => entry.id === preset.character)?.name ?? preset.character
+        const background =
+          BACKGROUNDS.find((entry) => entry.id === preset.background)?.name ?? preset.background
+        lines.push(
+          `| ${preset.name} | ${preset.bpm} | ${motion} | ${character} | ${background} | ${url(preset.href)} |`,
+        )
+      }
+      lines.push('')
     }
   }
   return lines.join('\n')
