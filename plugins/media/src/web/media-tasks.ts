@@ -47,6 +47,7 @@ import {
   aiTask,
   type Database,
   dbSettingStore,
+  type File,
   file,
   member,
   notFound,
@@ -66,8 +67,19 @@ import {
 } from '@headbopcreator/platform'
 import { AppError, MEDIA_DONE_EVENT, newId, toErrorResponse } from '@headbopcreator/shared'
 import { log, setLogContext } from '@headbopcreator/shared/log'
-import { getStorageUsage } from '@headbopcreator/storage'
+import { getStorageUsage, type Storage } from '@headbopcreator/storage'
 import { sessionFaultAccess } from '@web/features/ai/fault-access.ts'
+import { AI_MODES } from '@web/features/headbop/ai/models.ts'
+import {
+  assertHeadbopFile,
+  assertHeadbopOpen,
+  assertHeadbopTerms,
+  checkHeadbopPhoto,
+  HEADBOP_MODEL_KEYS,
+  headbopIdempotencyKey,
+  headbopSubmitInput,
+  prepareHeadbopParams,
+} from '@web/features/headbop/ai/submit.server.ts'
 import { templateConfig } from '@web/server/template-config.ts'
 import type { ResolvedWorkspace } from '@web/server/workspace-context.ts'
 import { and, desc, eq, gt, inArray, isNull, lt, type SQL, sql } from 'drizzle-orm'
@@ -207,7 +219,10 @@ async function chooseMediaCandidates(
   let primaryProblem: AppError | null = null
   for (const candidate of await resolveModelCandidates({ store: dbModelStore(tx) }, model)) {
     const primary = candidate.key === model.key
-    const problem = submissionProviderProblem(candidate.provider, candidate.kind, deps, enabled)
+    const problem =
+      !deps.headbop && HEADBOP_MODEL_KEYS.has(candidate.key)
+        ? new AppError('MODEL_UNAVAILABLE', 'Model is not available', { status: 404 })
+        : submissionProviderProblem(candidate.provider, candidate.kind, deps, enabled)
     if (problem) {
       if (primary) {
         if (faultTask) throw problem
@@ -339,6 +354,44 @@ export function handleMediaSubmit(request: Request, deps: MediaHttpDeps): Promis
   })
 }
 
+/**
+ * 站内 AI 生成（headbop 两款模型的唯一提交入口）。顺序：AI 是否开放 → 输入与条款版本 → 会话与空间 →
+ * 照片校验（读存储里的实际大小与文件头）→ 带幂等键提交。照片不合格时不预扣、不建任务、不调用 fal。
+ */
+export function handleHeadbopSubmit(
+  request: Request,
+  deps: MediaHttpDeps & { storage: Storage },
+): Promise<Response> {
+  return response(async () => {
+    assertHeadbopOpen()
+    const parsed = headbopSubmitInput.safeParse(await request.json().catch(() => undefined))
+    if (!parsed.success) throw invalid()
+    const input = parsed.data
+    assertHeadbopTerms(input.termsVersion)
+    const callbackOrigin = new URL(deps.env.APP_URL ?? request.url).origin
+    const resolved = await context(request, input.workspaceId, deps, true)
+    const userId = resolved.member.userId
+    await checkHeadbopPhoto(deps.db, deps.storage, input, userId)
+    const task = await submitWorkspaceMedia(
+      {
+        modelKey: AI_MODES[input.mode].modelKey,
+        params: {},
+        idempotencyKey: headbopIdempotencyKey(input, userId),
+      },
+      resolved,
+      {
+        ...deps,
+        callbackOrigin,
+        faultAccess: sessionFaultAccess(resolved, deps.env),
+        headbop: true,
+        prepareParams: () => prepareHeadbopParams(input.mode, input.fileId),
+        validateInputFile: (upload) => assertHeadbopFile(upload, userId, input.mode),
+      },
+    )
+    return Response.json({ taskId: task.id, status: task.status }, { status: 202 })
+  })
+}
+
 export type WorkspaceMediaDeps = Omit<MediaHttpDeps, 'auth' | 'rateLimiter'> & {
   rateLimiter?: RateLimiter | undefined
   callbackOrigin: string
@@ -349,7 +402,9 @@ export type WorkspaceMediaDeps = Omit<MediaHttpDeps, 'auth' | 'rateLimiter'> & {
     model: AvailableModel,
     params: Record<string, unknown>,
   ) => Record<string, unknown>
-  validateInputFile?: (file: { mime: string }, field: string) => void
+  validateInputFile?: (file: File, field: string) => void
+  /** 站内 AI 生成入口（/api/headbop/generate）；其他入口不能提交 headbop 模型 */
+  headbop?: true
 }
 
 /** 幂等键查重的时间范围：agent 工具的重放发生在同一轮的恢复中，远小于此范围 */
@@ -391,6 +446,9 @@ export async function submitWorkspaceMedia(
   const workflow = requireCapability(deps.workflow, 'Media workflow')
   const callbackOrigin = deps.callbackOrigin
   const { idempotencyKey } = input
+  // headbop 模型只能经站内入口提交：照片校验、条款与幂等键都在那里，通用入口与 agent 工具不能绕过。
+  if (!deps.headbop && HEADBOP_MODEL_KEYS.has(input.modelKey))
+    throw new AppError('MODEL_UNAVAILABLE', 'Model is not available', { status: 404 })
   if (idempotencyKey) {
     const existing = await findIdempotentTask(deps.db, resolved.workspace.id, idempotencyKey)
     if (existing) return existing

@@ -4,86 +4,11 @@ import { seedCatalog } from '@headbopcreator/billing'
 // 并把两个模型授权给全部套餐。在 apps/web 下运行：pnpm --filter @headbopcreator/web seed:headbop。连接串用 DATABASE_URL（生产传 migrator 连接，不打印）。
 import { aiModel, createDb, plan } from '@headbopcreator/db'
 import { eq, sql } from 'drizzle-orm'
-import { AI_MODES, AI_OPEN } from '../src/features/headbop/ai/models.ts'
+import { HEADBOP_MODEL_ROWS as models } from '../src/features/headbop/ai/model-rows.ts'
 
 const url = process.env.DATABASE_URL
 if (!url) throw new Error('Set DATABASE_URL')
 const db = createDb({ connectionString: url })
-
-const imageParam = {
-  type: 'string',
-  title: 'Image',
-  format: 'file',
-  'x-standard': { param: 'image' },
-}
-const promptParam = (prompt: string) => ({
-  type: 'string',
-  title: 'Prompt',
-  enum: [prompt],
-  default: prompt,
-  'x-standard': { param: 'prompt' },
-})
-
-const models = [
-  {
-    ...base('avatar'),
-    kind: 'image' as const,
-    paramsSchema: {
-      type: 'object',
-      required: ['prompt', 'image_url'],
-      additionalProperties: false,
-      description:
-        'Reference: https://fal.ai/models/fal-ai/flux-pro/kontext/api (checked 2026-12-14)',
-      properties: {
-        prompt: promptParam(AI_MODES.avatar.prompt),
-        image_url: imageParam,
-        output_format: { enum: ['png'], type: 'string', title: 'Format', default: 'png' },
-      },
-    },
-  },
-  {
-    ...base('video'),
-    kind: 'video' as const,
-    paramsSchema: {
-      type: 'object',
-      required: ['prompt', 'image_url', 'duration'],
-      additionalProperties: false,
-      description:
-        'Reference: https://fal.ai/models/fal-ai/minimax/hailuo-02-fast/image-to-video/api (checked 2026-12-14)',
-      properties: {
-        prompt: promptParam(AI_MODES.video.prompt),
-        image_url: imageParam,
-        duration: {
-          enum: ['6'],
-          type: 'string',
-          title: 'Duration',
-          default: '6',
-          'x-standard': { param: 'duration' },
-        },
-        prompt_optimizer: {
-          enum: [false],
-          type: 'boolean',
-          title: 'Prompt optimizer',
-          default: false,
-        },
-      },
-    },
-  },
-]
-
-function base(mode: keyof typeof AI_MODES) {
-  const item = AI_MODES[mode]
-  return {
-    key: item.modelKey,
-    displayName: item.name,
-    provider: item.provider,
-    providerModelId: item.providerModelId,
-    pricing: { mode: 'per_call', credits: item.credits, chargeOn: 'success' } as never,
-    // AI 未开放时模型保持停用，重跑脚本不会把它打开
-    enabled: AI_OPEN,
-    sort: mode === 'avatar' ? 10 : 20,
-  }
-}
 
 try {
   await seedCatalog(db)

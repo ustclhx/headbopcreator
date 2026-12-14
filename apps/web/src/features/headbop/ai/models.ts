@@ -14,6 +14,9 @@ export function creditsText(count: number) {
   return count === 1 ? '1 credit' : `${count} credits`
 }
 
+/** 生成照片规则（条款「AI photos」一节）的版本；改规则时换新日期，旧页面提交会被要求重新同意 */
+export const HEADBOP_TERMS_VERSION = '2026-12-14'
+
 export const AI_PHOTO_KEY = 'headbop:ai-photo'
 
 export const AI_MODES = {

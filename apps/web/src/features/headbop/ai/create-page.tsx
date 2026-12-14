@@ -9,16 +9,30 @@ import {
 } from '@headbopcreator/ui'
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react'
 import { SELECTED_TILE } from '../art-colors.ts'
-import { type AiTask, getTask, pollTask, submitTask, uploadImage } from './client.ts'
+import {
+  AiRequestError,
+  type AiTask,
+  getTask,
+  pollTask,
+  submitTask,
+  uploadImage,
+} from './client.ts'
 import type { getHeadbopCreate } from './create.functions.ts'
-import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './models.ts'
+import {
+  AI_MODES,
+  AI_OPEN,
+  AI_PHOTO_KEY,
+  type AiMode,
+  creditsText,
+  HEADBOP_TERMS_VERSION,
+} from './models.ts'
 
 type Page = Awaited<ReturnType<typeof getHeadbopCreate>>
 
 const MODES: readonly AiMode[] = ['avatar', 'video']
 const MAX_BYTES = 10 * 1024 * 1024
 
-/** 失败原因写给用户看。提交前或任务明确失败时预扣已退回，才说未扣积分 */
+/** 服务端明确拒收或任务明确失败时的说明：这两种情况都没有扣积分（失败任务的预扣已退回） */
 function errorText(code: string) {
   if (code === 'INSUFFICIENT_CREDITS' || code === 'CREDIT_DEBT') return 'Not enough credits.'
   if (code === 'FILE_TOO_LARGE') return 'Image must be under 10 MB.'
@@ -26,8 +40,13 @@ function errorText(code: string) {
   if (code === 'RATE_LIMITED') return 'Too many requests. Wait a moment and try again.'
   if (code === 'STORAGE_QUOTA_EXCEEDED') return 'Storage limit reached.'
   if (code === 'WORKSPACE_READ_ONLY') return 'This account is read-only.'
+  if (code === 'TERMS_NOT_ACCEPTED') return 'Our photo rules have changed. Refresh the page.'
+  if (code === 'AI_UNAVAILABLE') return 'AI modes are unavailable right now. No credits were used.'
   return 'Something went wrong. No credits were used. Try again.'
 }
+
+/** 没收到服务端答复：不知道是否已提交，重试沿用同一个请求键，不会重复扣积分 */
+const UNCONFIRMED = "We couldn't confirm your request. Try again. You won't be charged twice."
 
 const POLL_LOST = 'Lost connection while checking status. Refresh the page before trying again.'
 
@@ -65,6 +84,9 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
   const [task, setTask] = useState<AiTask | null>(null)
   const [credits, setCredits] = useState(page.credits)
   const poller = useRef<{ stop: () => void } | null>(null)
+  // 已上传的照片不重复上传；未确认结果的提交保留请求键，重试时服务端返回同一个任务
+  const uploaded = useRef<{ file: File; id: string } | null>(null)
+  const pending = useRef<{ mode: AiMode; fileId: string; requestId: string } | null>(null)
   const termsId = useId()
   const config = AI_MODES[mode]
 
@@ -96,13 +118,25 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
     setError(null)
     setTask(null)
     try {
-      const fileId = sourceFileId ?? (await uploadImage(page.workspaceId, file as File))
-      const params: Record<string, unknown> = { prompt: config.prompt, image_url: fileId }
+      let fileId = sourceFileId
+      if (!fileId) {
+        const photo = file as File
+        if (uploaded.current?.file !== photo)
+          uploaded.current = { file: photo, id: await uploadImage(page.workspaceId, photo) }
+        fileId = uploaded.current.id
+      }
+      const attempt =
+        pending.current?.mode === mode && pending.current.fileId === fileId
+          ? pending.current
+          : { mode, fileId, requestId: crypto.randomUUID() }
+      pending.current = attempt
       const taskId = await submitTask({
         workspaceId: page.workspaceId,
-        modelKey: config.modelKey,
-        params,
+        ...attempt,
+        termsVersion: HEADBOP_TERMS_VERSION,
+        consent: true,
       })
+      pending.current = null
       setCredits((c) => Math.max(0, c - config.credits))
       poller.current?.stop()
       poller.current = pollTask({
@@ -125,7 +159,10 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
       })
     } catch (err) {
       setBusy(false)
-      setError(errorText(err instanceof Error ? err.message : ''))
+      if (err instanceof AiRequestError) {
+        pending.current = null
+        setError(errorText(err.code))
+      } else setError(UNCONFIRMED)
     }
   }
 

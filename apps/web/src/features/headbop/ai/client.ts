@@ -1,5 +1,5 @@
 // AI 生成页的浏览器端请求：上传文件、提交任务、轮询任务。核心不能直接导入插件（check-deps），
-// 这里按媒体插件的公开 HTTP 接口（/api/files/*、/api/ai/tasks）自己发请求，只取页面用到的字段。
+// 这里按公开 HTTP 接口（/api/files/*、/api/headbop/generate、/api/ai/tasks/:id）自己发请求，只取页面用到的字段。
 
 export interface AiTask {
   id: string
@@ -9,12 +9,23 @@ export interface AiTask {
   files: { id: string; downloadUrl: string }[]
 }
 
+/**
+ * 服务端明确答复的失败（带错误码）：请求已被拒收，没有预扣积分。
+ * 断网、超时或无法解析的答复不是这种错误，结果不确定，重试要沿用同一个请求键。
+ */
+export class AiRequestError extends Error {
+  constructor(readonly code: string) {
+    super(code)
+  }
+}
+
 async function request(path: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(path, { ...init, cache: 'no-store' })
   const body: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     const code = (body as { error?: { code?: unknown } } | null)?.error?.code
-    throw new Error(typeof code === 'string' ? code : 'AI_REQUEST_FAILED')
+    if (typeof code === 'string') throw new AiRequestError(code)
+    throw new Error('AI_REQUEST_FAILED')
   }
   return body
 }
@@ -47,12 +58,16 @@ export async function uploadImage(workspaceId: string, file: File): Promise<stri
   return ready.id
 }
 
+/** 站内生成入口；requestId 每次「生成」操作一个，网络重试沿用，服务端据此只建一个任务 */
 export async function submitTask(input: {
   workspaceId: string
-  modelKey: string
-  params: Record<string, unknown>
+  mode: 'avatar' | 'video'
+  fileId: string
+  requestId: string
+  termsVersion: string
+  consent: true
 }): Promise<string> {
-  const body = (await post('/api/ai/tasks', input)) as { taskId?: unknown }
+  const body = (await post('/api/headbop/generate', input)) as { taskId?: unknown }
   if (typeof body.taskId !== 'string') throw new Error('AI_SUBMIT_FAILED')
   return body.taskId
 }
