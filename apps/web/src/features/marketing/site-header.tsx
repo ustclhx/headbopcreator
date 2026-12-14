@@ -1,6 +1,10 @@
-import { Link } from '@tanstack/react-router'
+import { Button } from '@headbopcreator/ui'
+import { Link, useRouterState } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import { m } from '../../paraglide/messages.js'
+import { signInDestination } from '../auth/sign-in-destination.ts'
 import { CharacterFace } from '../headbop/PresetThumb.tsx'
+import { signedInHint } from '../i18n/home-locale.ts'
 import { ThemeCycleButton } from '../theme/theme-cycle-button.tsx'
 import { ThemeToggle } from '../theme/theme-toggle.tsx'
 import { site } from './site.ts'
@@ -45,7 +49,36 @@ export function SiteHeader() {
         {/* 主题切换放在页头，不再悬浮在右下角遮挡工作台按钮 */}
         <ThemeCycleButton className="ml-auto sm:hidden" />
         <ThemeToggle className="max-sm:hidden" />
+        <AccountEntry />
       </div>
     </header>
+  )
+}
+
+/** 登录链接：本页是登录后可回到的公开页（定价、AI 生成页等）时带上 redirect，否则登录后去默认的工作台 */
+function signInHref(path: string): string {
+  return signInDestination(`?redirect=${encodeURIComponent(path)}`) === path
+    ? `/login?redirect=${encodeURIComponent(path)}`
+    : '/login'
+}
+
+/**
+ * 页头右侧的账户入口。公开页是预渲染静态页：服务端与首屏一律渲染 Sign in 链接（爬虫与不执行脚本的检查也能看到），
+ * 挂载后才读浏览器里的登录标记（home-locale.ts，不请求会话、不查库），已登录时换成 Account，避免水合不一致。
+ */
+function AccountEntry() {
+  const path = useRouterState({
+    select: (state) => `${state.location.pathname}${state.location.searchStr}`,
+  })
+  const [signedIn, setSignedIn] = useState(false)
+  useEffect(() => setSignedIn(signedInHint()), [])
+  return (
+    <Button asChild size="sm" variant={signedIn ? 'outline' : 'default'} className="shrink-0">
+      {signedIn ? (
+        <a href="/account">{m.marketing_nav_account()}</a>
+      ) : (
+        <a href={signInHref(path)}>{m.marketing_nav_sign_in()}</a>
+      )}
+    </Button>
   )
 }
