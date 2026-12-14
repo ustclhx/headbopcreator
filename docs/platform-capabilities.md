@@ -128,7 +128,7 @@ jobs 仅注入删除能力，批量 key 逐个等待删除。十分钟维护只�
 存储工厂、copier 与 C→B 5.3/5.4 交接见 文件验收（模板维护资料；请为本项目建立相应记录）。
 
 Node SMTP 由 jobs composition 显式选择并注入既有 EmailSender；web 继续只负责持久入队，
-CF 的 log/resend 通道不变。原初次加五次重试、混合批次独立确认、终态先持久 DLQ 再确认
+CF 的 log/resend/cloudflare 通道不受影响。原初次加五次重试、混合批次独立确认、终态先持久 DLQ 再确认
 沿用 B，SMTP 稳定 Message-ID 不承诺幂等。详情见 jobs 接线（模板维护资料；请为本项目建立相应记录）。
 
 Node 早期 ESM 入口在加载应用前初始化唯一进程 observer。web 在 bootstrap、Nitro、Start

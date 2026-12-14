@@ -1,5 +1,5 @@
 import type { AiFaultInjectionEnv } from '@headbopcreator/config'
-import type { EmailSender } from '@headbopcreator/email'
+import type { CloudflareSendEmailBinding, EmailSender } from '@headbopcreator/email'
 import type {
   Capability,
   DeadLetterSink,
@@ -43,6 +43,8 @@ export interface JobsContext extends BillingEnv {
   config: BillingEnv['config'] & AiFaultInjectionEnv
   emailTransport: JobsEmailTransport
   emailSender?: EmailSender
+  /** Cloudflare 入口的 `send_email` 绑定（EMAIL_TRANSPORT=cloudflare） */
+  emailBinding?: CloudflareSendEmailBinding
   files: Capability<{ delete(key: string | string[]): Promise<void> }>
   shareCardCache?: KeyValueStore
   shareCards?: ShareCardObjects
@@ -75,6 +77,7 @@ async function consumeBatch(batch: QueueBatch<unknown>, context: JobsContext) {
     return handleEmailBatch(batch, context.emailTransport, {
       observer: context.observer,
       ...(context.emailSender && { sender: context.emailSender }),
+      ...(context.emailBinding && { emailBinding: context.emailBinding }),
       ...(context.emailDeadLetters && { deadLetters: context.emailDeadLetters }),
     })
   }
