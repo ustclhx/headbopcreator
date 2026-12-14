@@ -129,3 +129,47 @@ describe('Cloudflare 入口的项目闸门', () => {
     expect(mocks.start).not.toHaveBeenCalled()
   })
 })
+
+describe('Cloudflare 入口的爬虫上报', () => {
+  const crawlerRequest = () =>
+    new Request('https://example.test/', {
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; GPTBot/1.3)' },
+    }) as Parameters<typeof cloudflare.fetch>[0]
+  const env = { PVUV_SITE: 'wtm9aiLj', PVUV_INGEST_TOKEN: 'ingest-token' } as Cloudflare.Env
+
+  it.each([
+    ['500', () => Promise.resolve(new Response('boom', { status: 500 }))],
+    ['超时', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
+  ])('上报 %s 时页面照常 200，上报只在 waitUntil 里', async (_label, reply) => {
+    const send = vi.spyOn(globalThis, 'fetch').mockImplementation(reply)
+    mocks.checkEnv.mockReturnValue(new Response('Internal Server Error', { status: 500 }))
+    mocks.projectGate.mockReturnValue(new Response('<html></html>', { status: 200 }))
+    const pending: Promise<unknown>[] = []
+    const response = await cloudflare.fetch(crawlerRequest(), env, {
+      waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+    } as ExecutionContext)
+    expect(response.status).toBe(200)
+    expect(pending).toHaveLength(1)
+    await expect(Promise.all(pending)).resolves.toBeDefined()
+    expect(send).toHaveBeenCalledWith(
+      'https://api.pvuv.ai/v1/sites/wtm9aiLj/crawler_hits',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    send.mockRestore()
+  })
+
+  it('未配置令牌时不上报', async () => {
+    const send = vi.spyOn(globalThis, 'fetch')
+    mocks.projectGate.mockReturnValue(new Response('<html></html>', { status: 200 }))
+    const pending: Promise<unknown>[] = []
+    const response = await cloudflare.fetch(
+      crawlerRequest(),
+      { PVUV_SITE: 'wtm9aiLj' } as Cloudflare.Env,
+      { waitUntil: (promise: Promise<unknown>) => pending.push(promise) } as ExecutionContext,
+    )
+    expect(response.status).toBe(200)
+    expect(pending).toHaveLength(0)
+    expect(send).not.toHaveBeenCalled()
+    send.mockRestore()
+  })
+})

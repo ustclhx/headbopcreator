@@ -33,6 +33,7 @@ import { createStartHandler } from '@tanstack/react-start/server'
 import { APIError } from 'better-auth/api'
 import { gateAdminRequest } from './features/admin/gate.ts'
 import { handleAuthRequest } from './features/admin/impersonation-http.ts'
+import { reportCrawlerHit } from './features/analytics/crawler-hits.ts'
 import { createSignUpRecorder } from './features/analytics/server.ts'
 import {
   gatePublicApiRequest,
@@ -85,77 +86,87 @@ const worker = instrumentWeb({
 const cacheMonitor = createCacheFailureMonitor()
 
 export default {
-  fetch(request, env, ctx) {
-    // 不信任入站的 x-request-id：可被客户端伪造，且会混入他人的检索结果
-    const requestMeta = createCloudflareRequestMetadata(request)
-    const context = { requestId: requestMeta.requestId, cfRay: requestMeta.cfRay }
-    const nonce = crypto.randomUUID()
-    const security = {
-      https: new URL(request.url).protocol === 'https:',
-      nonce,
-      r2AccountId: env.R2_ACCOUNT_ID,
-      sentryDsn: env.SENTRY_DSN,
-      analyticsOrigin: plausibleSite(templateConfig.features.analytics, env)?.origin,
-      clarity: Boolean(templateConfig.analytics.clarityProjectId.trim()),
-      pvuv: pvuvSite(templateConfig.features.analytics, env) !== null,
-    }
-    return withSecurityNonce(nonce, () =>
-      withLogContext(context, async () => {
-        try {
-          // 环境校验延后到真正需要时：项目闸门与命中的预渲染静态资源先于校验返回，不触发校验与 env.invalid 日志
-          // （headbopcreator 纯静态部署按设计校验不通过）。staticFirst 为 false 或动态请求时才校验。
-          let checked: Response | null | undefined
-          const envInvalid = () => {
-            if (checked === undefined) checked = checkEnv(env)
-            return checked
-          }
-          // 公开页面优先（public-site-availability）：项目闸门与命中的预渲染静态资源先于环境校验结果返回，
-          // 静态 HTML 不使用运行时绑定；只有动态请求因校验失败返回 500。项目可用 staticFirst 关闭。
-          const asset = await responseBeforeRuntime(request, {
-            env,
-            get envValid() {
-              return !envInvalid()
-            },
-          })
-          if (asset) {
-            const response = await withStaticSecurityHeaders(asset, security)
-            response.headers.set('x-request-id', context.requestId)
-            return response
-          }
-          const response =
-            envInvalid() ??
-            (await withWebRuntime(createCloudflareWebRuntime(env, requestMeta, ctx), () =>
-              worker.fetch(request, env, ctx),
-            ))
-          // WebSocket 升级（插件前置处理，如 Durable Object 连接）不能重新构造，原样返回
-          if (response.status === 101) return response
-          // 重定向与静态响应的 headers 可能只读，复制后再附请求 ID。
-          const headers = withSecurityHeaders(response.headers, security)
-          headers.set('x-request-id', context.requestId)
-          return new Response(response.body, {
-            status: response.status,
-            statusText: response.statusText,
-            headers,
-          })
-        } catch (error) {
-          // 包装器已经捕获异常；返回无敏感细节的响应与请求 ID，便于管理员验收定位。
-          log.error('http.unhandled', { error })
-          if (error instanceof AppError) {
-            const { status, body } = toErrorResponse(error)
-            return Response.json(body, {
-              status,
-              headers: withSecurityHeaders({ 'x-request-id': context.requestId }, security),
-            })
-          }
-          return new Response('Internal Server Error', {
-            status: 500,
+  async fetch(request, env, ctx) {
+    const response = await respond(request, env, ctx)
+    // pvuv 爬虫上报：响应确定后放进 waitUntil，带真实状态码；未配置 PVUV_INGEST_TOKEN 时跳过
+    reportCrawlerHit(request, response.status, templateConfig.features.analytics, env, (pending) =>
+      ctx.waitUntil(pending),
+    )
+    return response
+  },
+} satisfies ExportedHandler<Cloudflare.Env>
+
+/** 安全头、请求 ID 与日志上下文包住的完整处理：项目闸门与静态资源、环境校验、插件与 TanStack Start。 */
+function respond(request: Request, env: Cloudflare.Env, ctx: ExecutionContext): Promise<Response> {
+  // 不信任入站的 x-request-id：可被客户端伪造，且会混入他人的检索结果
+  const requestMeta = createCloudflareRequestMetadata(request)
+  const context = { requestId: requestMeta.requestId, cfRay: requestMeta.cfRay }
+  const nonce = crypto.randomUUID()
+  const security = {
+    https: new URL(request.url).protocol === 'https:',
+    nonce,
+    r2AccountId: env.R2_ACCOUNT_ID,
+    sentryDsn: env.SENTRY_DSN,
+    analyticsOrigin: plausibleSite(templateConfig.features.analytics, env)?.origin,
+    clarity: Boolean(templateConfig.analytics.clarityProjectId.trim()),
+    pvuv: pvuvSite(templateConfig.features.analytics, env) !== null,
+  }
+  return withSecurityNonce(nonce, () =>
+    withLogContext(context, async () => {
+      try {
+        // 环境校验延后到真正需要时：项目闸门与命中的预渲染静态资源先于校验返回，不触发校验与 env.invalid 日志
+        // （headbopcreator 纯静态部署按设计校验不通过）。staticFirst 为 false 或动态请求时才校验。
+        let checked: Response | null | undefined
+        const envInvalid = () => {
+          if (checked === undefined) checked = checkEnv(env)
+          return checked
+        }
+        // 公开页面优先（public-site-availability）：项目闸门与命中的预渲染静态资源先于环境校验结果返回，
+        // 静态 HTML 不使用运行时绑定；只有动态请求因校验失败返回 500。项目可用 staticFirst 关闭。
+        const asset = await responseBeforeRuntime(request, {
+          env,
+          get envValid() {
+            return !envInvalid()
+          },
+        })
+        if (asset) {
+          const response = await withStaticSecurityHeaders(asset, security)
+          response.headers.set('x-request-id', context.requestId)
+          return response
+        }
+        const response =
+          envInvalid() ??
+          (await withWebRuntime(createCloudflareWebRuntime(env, requestMeta, ctx), () =>
+            worker.fetch(request, env, ctx),
+          ))
+        // WebSocket 升级（插件前置处理，如 Durable Object 连接）不能重新构造，原样返回
+        if (response.status === 101) return response
+        // 重定向与静态响应的 headers 可能只读，复制后再附请求 ID。
+        const headers = withSecurityHeaders(response.headers, security)
+        headers.set('x-request-id', context.requestId)
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        })
+      } catch (error) {
+        // 包装器已经捕获异常；返回无敏感细节的响应与请求 ID，便于管理员验收定位。
+        log.error('http.unhandled', { error })
+        if (error instanceof AppError) {
+          const { status, body } = toErrorResponse(error)
+          return Response.json(body, {
+            status,
             headers: withSecurityHeaders({ 'x-request-id': context.requestId }, security),
           })
         }
-      }),
-    )
-  },
-} satisfies ExportedHandler<Cloudflare.Env>
+        return new Response('Internal Server Error', {
+          status: 500,
+          headers: withSecurityHeaders({ 'x-request-id': context.requestId }, security),
+        })
+      }
+    }),
+  )
+}
 
 // 只记录方法与路径：查询串可能带令牌（魔法链接、重置密码等）
 async function logged(request: Request, handle: () => Promise<Response>): Promise<Response> {
