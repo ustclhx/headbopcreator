@@ -136,7 +136,10 @@ export function staticPage(path: string, locale: string): SeoPage {
     '/': homePageCopy(locale),
     '/pricing': zh
       ? ['定价与套餐', '比较订阅套餐与积分包，选择适合你的 AI 工作空间。']
-      : ['Pricing and plans', 'Compare subscriptions and credit packs for your AI workspace.'],
+      : [
+          'Pricing',
+          'One-time credit packs for AI 2D avatars and headbop videos. No subscription required.',
+        ],
     '/blog': zh
       ? ['博客', '阅读产品更新、实践指南与创作技巧。']
       : ['Blog', 'Product updates, practical guides and creation tips.'],

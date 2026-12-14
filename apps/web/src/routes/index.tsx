@@ -33,14 +33,16 @@ function HomePage() {
         <div className="grid gap-4 md:gap-8">
           <div className="grid gap-2">
             <h1 className="font-semibold text-heading-lg">{page.title}</h1>
-            <ul className="flex flex-wrap gap-x-3 gap-y-1 text-body text-muted-foreground">
-              {HOME_KEY_POINTS.map((point) => (
-                <li key={point} className="flex items-center gap-1">
-                  <span aria-hidden="true">✓</span>
-                  {point}
-                </li>
-              ))}
-            </ul>
+            <div className="flex flex-wrap gap-x-6 gap-y-1 text-body text-muted-foreground">
+              <p>
+                <span className="font-semibold text-foreground">Free 2D</span>
+                {HOME_KEY_POINTS.free.map((point) => ` · ${point}`)}
+              </p>
+              <p>
+                <span className="font-semibold text-foreground">AI with credits</span>
+                {HOME_KEY_POINTS.ai.map((point) => ` · ${point}`)}
+              </p>
+            </div>
           </div>
           <HeadbopStudio />
         </div>

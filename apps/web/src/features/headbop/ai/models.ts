@@ -3,6 +3,17 @@
 
 import { AI_CREDITS } from '../content.ts'
 
+/**
+ * AI 生成是否开放。服务端照片审核（本人 / 公众人物 / 未成年）上线并复核前保持关闭：
+ * 首页 AI 卡与 /create 只显示暂不可用，生产模型也在后台停用。
+ */
+export const AI_OPEN = false
+
+/** 积分数的英文单复数 */
+export function creditsText(count: number) {
+  return count === 1 ? '1 credit' : `${count} credits`
+}
+
 export const AI_PHOTO_KEY = 'headbop:ai-photo'
 
 export const AI_MODES = {
@@ -10,6 +21,7 @@ export const AI_MODES = {
     modelKey: 'headbop-avatar',
     credits: AI_CREDITS.avatar,
     name: 'AI 2D Avatar',
+    short: '2D Avatar',
     line: 'Turn a photo into a flat 2D avatar, then make it headbop.',
     provider: 'fal',
     providerModelId: 'fal-ai/flux-pro/kontext',
@@ -20,7 +32,8 @@ export const AI_MODES = {
     modelKey: 'headbop-video',
     credits: AI_CREDITS.video,
     name: 'AI Headbop Video',
-    line: 'Turn one picture into a short silent head-nodding MP4.',
+    short: 'Headbop Video',
+    line: 'Turn a photo into a 6-second silent headbop video (MP4).',
     provider: 'fal',
     providerModelId: 'fal-ai/minimax/hailuo-02-fast/image-to-video',
     prompt:

@@ -4,7 +4,14 @@ import { PAGES } from '../headbop/content.ts'
 import { site } from './site.ts'
 
 const FOOTER = [
-  { title: 'Tool', links: PAGES.filter((page) => page.group === 'tool') },
+  {
+    title: 'Tool',
+    links: [
+      ...PAGES.filter((page) => page.group === 'tool'),
+      { path: '/create', label: 'AI Creator' },
+      { path: '/pricing', label: 'Pricing' },
+    ],
+  },
   { title: 'Guides', links: PAGES.filter((page) => page.group === 'guides') },
   { title: 'Site', links: PAGES.filter((page) => page.group === 'site') },
 ]

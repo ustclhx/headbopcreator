@@ -2,31 +2,58 @@ import {
   Alert,
   AlertDescription,
   Button,
+  buttonVariants,
   Checkbox,
   cn,
   Label,
-  Tabs,
-  TabsItem,
 } from '@headbopcreator/ui'
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react'
+import { SELECTED_TILE } from '../art-colors.ts'
 import { type AiTask, getTask, pollTask, submitTask, uploadImage } from './client.ts'
 import type { getHeadbopCreate } from './create.functions.ts'
-import { AI_MODES, AI_PHOTO_KEY, type AiMode } from './models.ts'
+import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './models.ts'
 
 type Page = Awaited<ReturnType<typeof getHeadbopCreate>>
 
 const MODES: readonly AiMode[] = ['avatar', 'video']
 const MAX_BYTES = 10 * 1024 * 1024
 
-/** 失败原因写给用户看；积分不足给定价链接，其余失败说明未扣积分 */
+/** 失败原因写给用户看。提交前或任务明确失败时预扣已退回，才说未扣积分 */
 function errorText(code: string) {
-  if (code.includes('INSUFFICIENT') || code.includes('CREDITS'))
-    return 'Not enough credits for this run.'
-  if (code === 'FILE_TOO_LARGE') return 'Use an image under 10 MB.'
-  return 'Something went wrong. No credits were used. Please try again.'
+  if (code === 'INSUFFICIENT_CREDITS' || code === 'CREDIT_DEBT') return 'Not enough credits.'
+  if (code === 'FILE_TOO_LARGE') return 'Image must be under 10 MB.'
+  if (code === 'FILE_TYPE_NOT_ALLOWED') return 'Use a PNG, JPG, or WebP image.'
+  if (code === 'RATE_LIMITED') return 'Too many requests. Wait a moment and try again.'
+  if (code === 'STORAGE_QUOTA_EXCEEDED') return 'Storage limit reached.'
+  if (code === 'WORKSPACE_READ_ONLY') return 'This account is read-only.'
+  return 'Something went wrong. No credits were used. Try again.'
+}
+
+const POLL_LOST = 'Lost connection while checking status. Refresh the page before trying again.'
+
+/** 文件下载地址：带 download=1 才返回附件下载头 */
+function downloadHref(url: string) {
+  return `${url}${url.includes('?') ? '&' : '?'}download=1`
 }
 
 export function HeadbopCreatePage({ page, initialMode }: { page: Page; initialMode: AiMode }) {
+  if (!AI_OPEN)
+    return (
+      <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 py-8 sm:py-12">
+        <h1 className="font-semibold text-heading-lg">AI Studio</h1>
+        <p className="text-muted-foreground" role="status">
+          AI modes are coming soon. You have {creditsText(page.credits)} ready to use when they
+          open.
+        </p>
+        <a href="/" className="justify-self-start font-semibold underline underline-offset-2">
+          Make a free 2D headbop
+        </a>
+      </div>
+    )
+  return <CreatePageOpen page={page} initialMode={initialMode} />
+}
+
+function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode }) {
   const [mode, setMode] = useState<AiMode>(initialMode)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -93,7 +120,7 @@ export function HeadbopCreatePage({ page, initialMode }: { page: Page; initialMo
         },
         onError: () => {
           setBusy(false)
-          setError(errorText(''))
+          setError(POLL_LOST)
         },
       })
     } catch (err) {
@@ -124,148 +151,170 @@ export function HeadbopCreatePage({ page, initialMode }: { page: Page; initialMo
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6 px-4 py-8 sm:py-12">
       <div className="grid gap-2">
-        <h1 className="font-semibold text-heading-lg">AI Headbop Creator</h1>
+        <h1 className="font-semibold text-heading-lg">AI Studio</h1>
         <p className="text-muted-foreground">
-          {credits} credits left ·{' '}
+          {creditsText(credits)} left ·{' '}
           <a href="/pricing" className="underline underline-offset-2">
             Get more credits
           </a>
         </p>
       </div>
 
-      <Tabs
-        aria-label="AI mode"
-        idPrefix="hb-ai"
-        selectedIndex={MODES.indexOf(mode)}
-        onSelect={(i) => {
-          if (running) return
-          setMode(MODES[i] ?? 'avatar')
-          setTask(null)
-          setError(null)
-        }}
-      >
-        {MODES.map((key, index) => (
-          <TabsItem
+      <fieldset className="grid min-w-0 grid-cols-2 gap-2">
+        <legend className="sr-only">AI mode</legend>
+        {MODES.map((key) => (
+          <button
             key={key}
-            index={index}
-            label={`${AI_MODES[key].name} · ${AI_MODES[key].credits} credits`}
-          />
+            type="button"
+            aria-pressed={mode === key}
+            disabled={running}
+            onClick={() => {
+              setMode(key)
+              setTask(null)
+              setError(null)
+            }}
+            className={cn(
+              'grid gap-0.5 rounded-xl border-2 p-3 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-(--focus-ring) disabled:opacity-60',
+              mode === key ? 'bg-background' : 'border-transparent bg-muted',
+            )}
+            style={
+              mode === key ? { ...SELECTED_TILE, color: SELECTED_TILE.borderColor } : undefined
+            }
+          >
+            <span className="font-semibold">{AI_MODES[key].short}</span>
+            <span className={cn('text-caption', mode !== key && 'text-muted-foreground')}>
+              {AI_MODES[key].credits} credits
+            </span>
+          </button>
         ))}
-      </Tabs>
+      </fieldset>
       <p className="text-muted-foreground">{config.line}</p>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label
-          className={cn(
-            'grid aspect-square cursor-pointer place-items-center overflow-hidden rounded-xl border-2 border-dashed text-center hover:bg-hover',
-            running && 'pointer-events-none opacity-60',
-          )}
-        >
-          {preview ? (
-            <img src={preview} alt="Your upload" className="size-full object-contain" />
-          ) : (
-            <span className="grid gap-1 p-4">
-              <span className="font-semibold">Choose a photo</span>
-              <span className="text-caption text-muted-foreground">
-                One person or pet, facing the camera. PNG, JPG or WebP, up to 10 MB.
-              </span>
-            </span>
-          )}
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="sr-only"
-            disabled={running}
-            onChange={onFile}
-          />
-        </label>
-
-        <div className="grid aspect-square place-items-center overflow-hidden rounded-xl border bg-muted text-center">
-          {output ? (
-            mode === 'video' || task?.kind === 'video' ? (
-              // biome-ignore lint/a11y/useMediaCaption: 无声视频，没有可配字幕的内容
-              <video
-                src={output.downloadUrl}
-                className="size-full object-contain"
-                autoPlay
-                loop
-                muted
-                playsInline
-                controls
-              />
+      <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
+        <div className="grid gap-4">
+          <label
+            className={cn(
+              'grid cursor-pointer place-items-center overflow-hidden rounded-xl border-2 border-dashed text-center hover:bg-hover',
+              preview ? 'aspect-square' : 'min-h-32 sm:aspect-square',
+              running && 'pointer-events-none opacity-60',
+            )}
+          >
+            {preview ? (
+              <img src={preview} alt="Your upload" className="size-full object-contain" />
             ) : (
-              <img src={output.downloadUrl} alt="AI result" className="size-full object-contain" />
-            )
+              <span className="grid gap-1 p-4">
+                <span className="font-semibold">Choose a photo</span>
+                <span className="text-caption text-muted-foreground">
+                  One person or pet facing the camera. PNG, JPG, or WebP, up to 10 MB.
+                </span>
+              </span>
+            )}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="sr-only"
+              disabled={running}
+              onChange={onFile}
+            />
+          </label>
+
+          <div className="grid gap-2">
+            <div className="flex items-start gap-3">
+              <Checkbox id={termsId} checked={agreed} onCheckedChange={setAgreed} />
+              <Label htmlFor={termsId} className="font-normal leading-snug">
+                This is a photo of me, or of my pet or a drawing I have the right to use.
+              </Label>
+            </div>
+            <p className="text-caption text-muted-foreground">
+              Only photos of yourself. No photos of others, no public figures, no one under 18, and
+              no nudity or sexual content. See{' '}
+              <a href="/terms" className="underline underline-offset-2">
+                Terms
+              </a>
+              . Failed runs refund credits automatically.
+            </p>
+          </div>
+
+          {page.readOnly ? (
+            <p role="status">This account is read-only.</p>
+          ) : lowCredits ? (
+            <p>
+              Not enough credits.{' '}
+              <a href="/pricing" className="font-semibold underline underline-offset-2">
+                Buy credits
+              </a>
+            </p>
           ) : (
-            <span className="p-4 text-muted-foreground" role="status">
-              {running
-                ? mode === 'video'
-                  ? 'Making your video. This takes about a minute.'
-                  : 'Drawing your avatar. This takes a few seconds.'
-                : 'Your result appears here.'}
-            </span>
+            <Button
+              className="w-full sm:w-auto sm:justify-self-start"
+              disabled={!agreed || (!file && !sourceFileId) || running}
+              aria-busy={running}
+              onClick={() => void generate()}
+            >
+              {running ? 'Generating…' : `Generate · ${config.credits} credits`}
+            </Button>
+          )}
+
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+        </div>
+
+        <div className={cn('grid gap-3', !running && !task && 'hidden sm:grid')}>
+          <div className="grid aspect-square place-items-center overflow-hidden rounded-xl border bg-muted text-center">
+            {output ? (
+              task?.kind === 'video' ? (
+                // biome-ignore lint/a11y/useMediaCaption: 无声视频，没有可配字幕的内容
+                <video
+                  src={output.downloadUrl}
+                  className="size-full object-contain"
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  controls
+                />
+              ) : (
+                <img
+                  src={output.downloadUrl}
+                  alt="AI result"
+                  className="size-full object-contain"
+                />
+              )
+            ) : (
+              <span className="p-4 text-muted-foreground" role="status">
+                {running
+                  ? mode === 'video'
+                    ? 'Making your video. This takes about a minute.'
+                    : 'Drawing your avatar. This takes a few seconds.'
+                  : 'Your result will appear here.'}
+              </span>
+            )}
+          </div>
+          {output && (
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={downloadHref(output.downloadUrl)}
+                className={buttonVariants({ variant: 'outline' })}
+              >
+                Download
+              </a>
+              {task?.kind === 'image' && (
+                <>
+                  <Button variant="outline" onClick={loadIntoStudio}>
+                    Animate in 2D studio
+                  </Button>
+                  <Button onClick={useAvatarForVideo}>
+                    Turn into AI video ({AI_MODES.video.credits} credits)
+                  </Button>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>
-
-      {output && (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => window.open(output.downloadUrl, '_blank')}>
-            Download
-          </Button>
-          {task?.kind === 'image' && (
-            <>
-              <Button variant="outline" onClick={loadIntoStudio}>
-                Load into 2D studio
-              </Button>
-              <Button onClick={useAvatarForVideo}>Make an AI video from it</Button>
-            </>
-          )}
-        </div>
-      )}
-
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-
-      <div className="grid gap-3 rounded-xl border p-4">
-        <div className="flex items-start gap-3">
-          <Checkbox id={termsId} checked={agreed} onCheckedChange={setAgreed} />
-          <Label htmlFor={termsId} className="font-normal leading-snug">
-            This is a photo of me, my pet, or a drawing I have the right to use.
-          </Label>
-        </div>
-        <p className="text-caption text-muted-foreground">
-          Don’t upload photos of other people without their consent. Photos of celebrities or public
-          figures, and of anyone under 18, are not allowed. No nudity or sexual content. See the{' '}
-          <a href="/terms" className="underline underline-offset-2">
-            Terms
-          </a>
-          . If a run fails, your credits are returned in full.
-        </p>
-      </div>
-
-      {page.readOnly ? (
-        <p role="status">This team account is read-only.</p>
-      ) : lowCredits ? (
-        <a
-          href="/pricing"
-          className="justify-self-start font-semibold underline underline-offset-2"
-        >
-          Not enough credits. Get more credits
-        </a>
-      ) : (
-        <Button
-          className="justify-self-start"
-          disabled={!agreed || (!file && !sourceFileId) || running}
-          aria-busy={running}
-          onClick={() => void generate()}
-        >
-          {running ? 'Working…' : `Generate · ${config.credits} credits`}
-        </Button>
-      )}
     </div>
   )
 }

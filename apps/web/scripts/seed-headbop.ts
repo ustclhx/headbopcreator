@@ -1,10 +1,10 @@
 #!/usr/bin/env -S node --experimental-strip-types
+import { seedCatalog } from '@headbopcreator/billing'
 // headbopcreator 上线初始化（可重跑）：写入售卖目录（免费层 + 三档积分包）、两个 AI 模型，
-// 并把两个模型授权给全部套餐。连接串用 DATABASE_URL（生产传 migrator 连接，不打印）。
+// 并把两个模型授权给全部套餐。在 apps/web 下运行：pnpm --filter @headbopcreator/web seed:headbop。连接串用 DATABASE_URL（生产传 migrator 连接，不打印）。
 import { aiModel, createDb, plan } from '@headbopcreator/db'
 import { eq, sql } from 'drizzle-orm'
-import { AI_MODES } from '../../../apps/web/src/features/headbop/ai/models.ts'
-import { seedCatalog } from '../src/catalog.ts'
+import { AI_MODES, AI_OPEN } from '../src/features/headbop/ai/models.ts'
 
 const url = process.env.DATABASE_URL
 if (!url) throw new Error('Set DATABASE_URL')
@@ -79,7 +79,8 @@ function base(mode: keyof typeof AI_MODES) {
     provider: item.provider,
     providerModelId: item.providerModelId,
     pricing: { mode: 'per_call', credits: item.credits, chargeOn: 'success' } as never,
-    enabled: true,
+    // AI 未开放时模型保持停用，重跑脚本不会把它打开
+    enabled: AI_OPEN,
     sort: mode === 'avatar' ? 10 : 20,
   }
 }

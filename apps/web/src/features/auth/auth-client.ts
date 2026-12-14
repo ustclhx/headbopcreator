@@ -122,10 +122,14 @@ function safeAppDestination(redirect: string): string | null {
 }
 
 /** Only these local destinations may be resumed after authentication. */
+const PUBLIC_RETURN = /^\/(?:create(?:\?mode=(?:avatar|video))?|pricing|buy)$/
+
 export function signInDestination(search: string): string {
   const redirect = new URLSearchParams(search).get('redirect')
   if (!redirect) return AFTER_SIGN_IN_PATH
   if (INVITATION_REDIRECT.test(redirect)) return redirect
+  // headbopcreator：登录前在 AI 生成页、定价页或购买入口的，登录后回到原页
+  if (PUBLIC_RETURN.test(redirect)) return redirect
   return safeAppDestination(redirect) ?? AFTER_SIGN_IN_PATH
 }
 

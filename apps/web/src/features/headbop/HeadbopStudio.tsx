@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { AI_MODES, AI_PHOTO_KEY, type AiMode } from './ai/models.ts'
+import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { ACCENT_DOT, SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
 import { CHARACTER_IDS, CHARACTERS, type CharacterId, type PhotoHead } from './characters.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
@@ -448,7 +448,11 @@ export default function HeadbopStudio() {
     fetch(url)
       .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
       .then(loadPhoto)
-      .catch(() => setStatus('Couldn’t load your AI avatar. Download it and choose it as a photo.'))
+      .catch(() =>
+        setStatus(
+          'Couldn’t load your AI avatar. Go back to download it, then upload it under Your photo.',
+        ),
+      )
   }, [])
 
   function updatePhoto(patch: Partial<PhotoState>) {
@@ -1005,31 +1009,111 @@ export default function HeadbopStudio() {
   )
 }
 
-/** 「AI」页签：两种 AI 功能的入口，生成在需要登录的 /create 页完成，首页不加载任何 AI 代码 */
+/** 「AI」页签：两种 AI 功能的入口，生成在需要登录的 /create 页完成。
+ *  打开页签时才查一次登录状态与余额（动态导入，首页首屏不带这段请求代码）；AI 未开放时只显示暂不可用。 */
 function AiPanel() {
+  if (!AI_OPEN)
+    return (
+      <div className="grid gap-2">
+        {(Object.keys(AI_MODES) as AiMode[]).map((key) => (
+          <AiCard key={key} mode={key} />
+        ))}
+        <p className="text-caption text-muted-foreground" role="status">
+          AI modes are coming soon. The 2D maker is free to use now.
+        </p>
+      </div>
+    )
+  return <AiPanelOpen />
+}
+
+function AiCard({ mode, href }: { mode: AiMode; href?: string }) {
+  const body = (
+    <>
+      <span className="flex items-center justify-between gap-2">
+        <span className="font-semibold">{AI_MODES[mode].name}</span>
+        <span className="whitespace-nowrap text-caption text-muted-foreground">
+          {AI_MODES[mode].credits} credits
+        </span>
+      </span>
+      <span className="text-caption text-muted-foreground">{AI_MODES[mode].line}</span>
+    </>
+  )
+  return href ? (
+    <a
+      href={href}
+      className="grid gap-1 rounded-xl border bg-background p-3 hover:bg-hover focus-visible:outline-2 focus-visible:outline-(--focus-ring)"
+    >
+      {body}
+    </a>
+  ) : (
+    <div className="grid gap-1 rounded-xl border bg-background p-3">{body}</div>
+  )
+}
+
+function AiPanelOpen() {
+  const [account, setAccount] = useState<{ credits: number } | null | undefined>(undefined)
+  const [pending, setPending] = useState(false)
+  useEffect(() => {
+    let alive = true
+    import('./ai/create.functions.ts')
+      .then(({ getHeadbopCreate }) => getHeadbopCreate({ data: {} }))
+      .then((page) => alive && setAccount({ credits: page.credits }))
+      .catch(() => alive && setAccount(null))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  async function signIn() {
+    setPending(true)
+    try {
+      const res = await fetch('/api/auth/sign-in/social', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'google',
+          callbackURL: '/create',
+          errorCallbackURL: '/login',
+        }),
+      })
+      const body = (await res.json()) as { url?: string }
+      if (body.url) {
+        window.location.assign(body.url)
+        return
+      }
+    } catch {}
+    window.location.assign('/login?redirect=%2Fcreate')
+  }
+
+  const pricing = (
+    <a href="/pricing" className="underline underline-offset-2">
+      Pricing
+    </a>
+  )
   return (
     <div className="grid gap-2">
       {(Object.keys(AI_MODES) as AiMode[]).map((key) => (
-        <a
-          key={key}
-          href={`/create?mode=${key}`}
-          className="grid gap-1 rounded-xl border bg-background p-3 hover:bg-hover focus-visible:outline-2 focus-visible:outline-(--focus-ring)"
-        >
-          <span className="flex items-center justify-between gap-2">
-            <span className="font-semibold">{AI_MODES[key].name}</span>
-            <span className="text-caption text-muted-foreground">
-              {AI_MODES[key].credits} credits
-            </span>
-          </span>
-          <span className="text-caption text-muted-foreground">{AI_MODES[key].line}</span>
-        </a>
+        <AiCard key={key} mode={key} href={`/create?mode=${key}`} />
       ))}
-      <p className="text-caption text-muted-foreground">
-        Sign in to get 10 free credits.{' '}
-        <a href="/pricing" className="underline underline-offset-2">
-          Pricing
-        </a>
-      </p>
+      {account === null ? (
+        <div className="grid gap-1">
+          <Button
+            variant="outline"
+            disabled={pending}
+            aria-busy={pending}
+            onClick={() => void signIn()}
+          >
+            Continue with Google
+          </Button>
+          <span className="text-caption text-muted-foreground">
+            New accounts get 10 free credits. {pricing}
+          </span>
+        </div>
+      ) : account ? (
+        <p className="text-caption text-muted-foreground">
+          {creditsText(account.credits)} left · {pricing}
+        </p>
+      ) : null}
     </div>
   )
 }

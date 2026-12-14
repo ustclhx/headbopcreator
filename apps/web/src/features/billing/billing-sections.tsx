@@ -444,9 +444,12 @@ export function PackOption({
     <li className="grid gap-2 rounded-lg px-4 py-3 ring-1 ring-border">
       <span className="flex items-center justify-between gap-2">
         <span className="font-semibold text-subtitle">{name}</span>
-        <span className="text-caption text-muted-foreground tabular-nums">
-          {m.billing_page_pack_amount({ count: formatCredits(credits) })}
-        </span>
+        {/* 套餐名已含积分数（如 100 credits）时不再重复 */}
+        {!name.includes(String(credits)) && (
+          <span className="text-caption text-muted-foreground tabular-nums">
+            {m.billing_page_pack_amount({ count: formatCredits(credits) })}
+          </span>
+        )}
       </span>
       <span className="text-caption text-muted-foreground">
         {price} · {expiry}

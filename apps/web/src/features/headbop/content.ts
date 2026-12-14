@@ -12,34 +12,26 @@ export const BPM_MAX = 190
 /** AI 模式每次的积分价；模型配置（ai/models.ts）与功能表共用 */
 export const AI_CREDITS = { avatar: 3, video: 8 } as const
 
-/** 首页标题下的一行要点 */
-export const HOME_KEY_POINTS = [
-  'Free',
-  'No login',
-  'No watermark',
-  'Local export',
-  'AI photo to 2D',
-  'AI video',
-] as const
+/** 首页标题下的要点：免费免登录只限 2D，AI 单列并注明用积分 */
+export const HOME_KEY_POINTS = {
+  free: ['No login', 'No watermark', 'Local export'],
+  ai: ['Photo to 2D avatar', 'Headbop video'],
+} as const
 
 /** 首页「Features & Modes」表，llms-full.txt 同源输出 */
 export const FEATURES_TABLE: Table = {
   caption: 'Features & Modes',
-  head: ['', 'Free 2D', 'AI 2D Avatar', 'AI Headbop Video'],
+  head: ['', 'Free 2D', 'AI Avatar', 'AI Video'],
+  // 不换行空格：数字和单位不拆到两行
   rows: [
-    ['Price', 'Free', `${AI_CREDITS.avatar} credits`, `${AI_CREDITS.video} credits`],
-    ['Login required', 'No', 'Yes', 'Yes'],
+    ['Price', 'Free', `${AI_CREDITS.avatar}\u00a0credits`, `${AI_CREDITS.video}\u00a0credits`],
+    ['Login', 'No', 'Google', 'Google'],
     ['Watermark', 'None', 'None', 'None'],
-    ['Output format', 'GIF, WebM, PNG sticker', 'PNG image', 'MP4 video (6 s, silent)'],
-    [
-      'BPM range',
-      `${BPM_MIN}–${BPM_MAX} BPM`,
-      'Not applicable (still image)',
-      'Not set (AI picks the pace)',
-    ],
-    ['Processing', 'Local, in your browser', 'Cloud (AI model)', 'Cloud (AI model)'],
+    ['Output', 'GIF, WebM, PNG', 'PNG', 'MP4, 6s, silent'],
+    ['BPM', `${BPM_MIN}–${BPM_MAX}\u00a0BPM`, '—', 'Auto'],
+    ['Processing', 'In your browser', 'Cloud', 'Cloud'],
   ],
-  note: 'New accounts get 10 free credits after signing in. A failed AI run returns its credits in full.',
+  note: 'New accounts get 10 free credits. Failed runs refund credits automatically.',
 }
 
 /** 站点地图 lastmod：正文的最后更新日期 */
@@ -117,7 +109,7 @@ const homeFaq: Faq[] = [
   },
   {
     q: 'Do you upload my files or use AI?',
-    a: 'Not in the free 2D maker: built-in characters and any photo you choose are processed right in your browser and never sent to a server. Only if you choose an AI mode is your photo uploaded to make the AI avatar or video.',
+    a: 'Not in the free 2D maker—everything runs in your browser and never leaves your device. Your photo is only uploaded if you use an AI mode.',
   },
   {
     q: 'How do I match the nod to a song?',
@@ -401,7 +393,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'Headbop Creator is a small free tool for making characters nod to a beat. It started as a way to make tempo-accurate reaction loops without opening an animation app.',
           'Built-in vector characters and your own photos are animated right in your browser, with no account and no server upload.',
-          'Optional AI modes, for signed-in users, can turn a photo into a flat 2D avatar or a short silent headbop video. They cost credits and run on a cloud AI model.',
+          'Optional AI modes turn a photo into a flat 2D avatar or a short silent headbop video. They require signing in, use credits, and run in the cloud.',
         ],
       },
     ],
@@ -418,7 +410,9 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'The free 2D maker runs entirely in your browser. Any photo you use there stays on your device—we never receive, store, or see it, your settings, or your exported files.',
           'If you sign in with Google, we store your email address, name, and credit balance to run your account.',
-          'If you use an AI mode, the photo you upload and the AI result are stored with your account and sent to our AI provider (fal.ai) to generate the result. Payments are handled by Stripe; we don’t see your card details.',
+          'If you use an AI mode, the photo you upload and the AI result are stored with your account and sent to our AI provider (fal.ai) to generate the result.',
+          'Payments are handled by Stripe; we don’t see your card details.',
+          'You can delete your account anytime in account settings.',
           'We use a privacy-friendly page counter (pvuv.ai) to count page views. It does not use cookies for advertising and does not build a profile of you.',
           'Our hosting provider (Cloudflare) processes standard request data such as IP address to deliver the site and block abuse.',
           `Questions? Email ${CONTACT_EMAIL}. Last updated ${CONTENT_UPDATED}.`,
@@ -436,10 +430,10 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'Using Headbop Creator',
         paragraphs: [
-          'Headbop Creator is provided free and as is, without warranties.',
-          'Animations you export are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports. If you use your own photo, make sure you have the right to use it.',
-          'AI modes: only upload a photo of yourself, your pet, or a drawing you have the right to use. Photos of other people without their consent, of celebrities or public figures, or of anyone under 18 are not allowed, and neither is nudity or sexual content. We may remove content and close accounts that break these rules.',
-          'Credits are bought in one-time packs, expire 365 days after purchase, and are not refundable once used. If an AI run fails, its credits are returned in full.',
+          'The 2D maker is free to use; optional AI modes use paid credits. The service is provided as is, without warranties.',
+          'Exports and AI results you generate are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports. If you use your own photo, make sure you have the right to use it.',
+          'AI modes: only upload a photo of yourself, or of your pet or a drawing you have the right to use. Photos of other people, of celebrities or public figures, or of anyone under 18 are not allowed, and neither is nudity or sexual content. We may remove content and close accounts that break these rules.',
+          'Credit packs are one-time purchases and expire 365 days after purchase. You can request a refund within 30 days of payment (subject to review); used credits are non-refundable. If an AI run fails, its credits are returned in full.',
           'Do not use the site to break the law or to overload the service.',
           `We may update these terms from time to time. Last updated ${CONTENT_UPDATED}.`,
         ],

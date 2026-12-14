@@ -6,14 +6,14 @@ import { isMain } from '../lib/is-main.mjs'
 
 /**
  * add-cloud-production-neon 2.1：web / jobs 的 env.production 与 env.staging 绑定名集合一致，
- * production 不含任何 staging 资源 ID 或名称，且不设 PAYMENT_MODE（Q9 前关闭支付）、AI_FAULT_INJECTION（生产禁止）
+ * production 不含任何 staging 资源 ID 或名称，PAYMENT_MODE 只能为 live（已开放正式支付），不设 AI_FAULT_INJECTION（生产禁止）
  * 与 UI_PREVIEW（组件预览页 /dev/ui 只在开发与 staging 开放，openspec add-ui-design-system D6）；
  * web 在开发、staging、production 都声明 RL_SHARE_CARD，且各限流 namespace_id 互不相同。
  */
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 /** 各 Cron 档位独有的触发器；档位与 triggers 不一致时 Worker 运行期会拒绝触发。 */
 const CRON_PROFILE_TRIGGERS = { reduced: '*/30 * * * *', default: '*/5 * * * *' }
-const FORBIDDEN_PRODUCTION_VARS = ['PAYMENT_MODE', 'AI_FAULT_INJECTION', 'UI_PREVIEW']
+const FORBIDDEN_PRODUCTION_VARS = ['AI_FAULT_INJECTION', 'UI_PREVIEW']
 /** ratelimits 不从顶层继承：这些绑定在开发、staging 与 production 都必须各自声明（add-og-images 5.2）。 */
 const REQUIRED_RATE_LIMITS = { web: ['RL_SHARE_CARD'] }
 
@@ -169,6 +169,13 @@ export function checkEnvs(app, config) {
   for (const key of FORBIDDEN_PRODUCTION_VARS)
     if (production.vars && key in production.vars)
       problems.push(`${app}: production must not set ${key}`)
+  // headbopcreator 已开放 Stripe 正式支付：生产的 PAYMENT_MODE 只能不设或为 live，test 会把正式站接到测试账户
+  if (
+    production.vars &&
+    'PAYMENT_MODE' in production.vars &&
+    production.vars.PAYMENT_MODE !== 'live'
+  )
+    problems.push(`${app}: production PAYMENT_MODE must be live`)
   // 站点串扰：staging 不得复用生产域名或分析 site，否则 sitemap / canonical / 埋点都会串站。
   if (staging.vars?.APP_URL && staging.vars.APP_URL === production.vars?.APP_URL)
     problems.push(`${app}: staging and production share APP_URL ${staging.vars.APP_URL}`)
