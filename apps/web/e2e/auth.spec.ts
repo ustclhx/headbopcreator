@@ -1,6 +1,6 @@
 import { expect, type Page, type Response, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
-import { message, simulateClientIp, siteverifyFixtureResults } from './fixtures.ts'
+import { loginOtp, message, simulateClientIp, siteverifyFixtureResults } from './fixtures.ts'
 import { DUMMY_TURNSTILE_TOKEN, SITEVERIFY_BRANCH_TOKENS, stubTurnstile } from './turnstile.ts'
 
 /**
@@ -37,22 +37,22 @@ async function signIn(page: Page, email: string, password: string) {
 
 test('登录页只显示启用的登录方式', async ({ page }) => {
   await page.goto('/login')
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: message('auth_sign_in') })).toBeVisible()
 
   const expectShown = async (name: string, shown: boolean) => {
     if (shown) await expect(page.getByRole('button', { name })).toBeVisible()
     else await expect(page.getByRole('button', { name })).toHaveCount(0)
   }
   // 默认首个启用的方式（邮箱密码）直接显示表单，其余方式为切换按钮
-  await expect(page.getByRole('form', { name: 'Sign in with password' })).toHaveCount(
+  await expect(page.getByRole('form', { name: message('auth_sign_in_with_password') })).toHaveCount(
     auth.emailPassword ? 1 : 0,
   )
   // 关闭邮箱密码时验证码成为首个方式，直接显示表单而不是切换按钮
   const otpFirst = auth.emailOtp && !auth.emailPassword
-  await expectShown('Sign in with email code', auth.emailOtp && !otpFirst)
+  await expectShown(message('auth_sign_in_with_email_code'), auth.emailOtp && !otpFirst)
   await expectShown(message('auth_sign_in_with_magic_link'), auth.magicLink)
-  await expectShown('Continue with Google', auth.oauth.includes('google'))
-  await expectShown('Continue with GitHub', auth.oauth.includes('github'))
+  await expectShown(message('auth_continue_with_google'), auth.oauth.includes('google'))
+  await expectShown(message('auth_continue_with_github'), auth.oauth.includes('github'))
   // 默认配置关闭魔法链接（界面叫「邮箱登录链接」）：入口按钮、表单与发送按钮都不渲染
   if (!auth.magicLink) {
     await expect(
@@ -65,10 +65,22 @@ test('登录页只显示启用的登录方式', async ({ page }) => {
   }
 
   if (auth.emailOtp) {
-    if (!otpFirst) await page.getByRole('button', { name: 'Sign in with email code' }).click()
-    const otp = page.getByRole('form', { name: 'Sign in with email code' })
-    await expect(otp.getByRole('button', { name: 'Send code' })).toBeVisible()
+    if (!otpFirst)
+      await page.getByRole('button', { name: message('auth_sign_in_with_email_code') }).click()
+    const otp = page.getByRole('form', { name: message('auth_sign_in_with_email_code') })
+    await expect(otp.getByRole('button', { name: message('auth_send_code') })).toBeVisible()
   }
+})
+
+test('验证码登录：申请验证码、提交后建立会话进入 /app', async ({ page }) => {
+  test.skip(!auth.emailOtp, '模板配置关闭了邮箱验证码登录')
+  // 邮箱用测试夹具域名；验证码取自本地开发服务器打印的认证邮件（fixtures.emailCode）
+  await loginOtp(page, uniqueEmail())
+  await expect(page).toHaveURL(APP_URL)
+  // 会话已建立：带着 cookie 读会话接口拿到同一个用户
+  const session = await page.request.get('/api/auth/get-session')
+  expect(session.ok()).toBe(true)
+  expect((await session.json())?.user?.email).toMatch(/^e2e-.*@example\.com$/)
 })
 
 test('注册 → 进入 /app；退出后登录 → 进入 /app', async ({ page, context }) => {
