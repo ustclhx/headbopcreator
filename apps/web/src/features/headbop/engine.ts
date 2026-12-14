@@ -13,7 +13,7 @@ import {
 } from './characters/index.ts'
 
 export type StyleId = 'classic' | 'snappy' | 'groove' | 'bounce' | 'squash' | 'double'
-export type BackgroundId = 'transparent' | 'solid' | 'radial' | 'grid' | 'gradient'
+export type BackgroundId = 'transparent' | 'solid' | 'radial' | 'grid' | 'gradient' | 'green'
 export type RatioId = '1:1' | '9:16' | '16:9'
 
 export const STYLES: { id: StyleId; name: string }[] = [
@@ -31,7 +31,11 @@ export const BACKGROUNDS: { id: BackgroundId; name: string }[] = [
   { id: 'radial', name: 'Retro' },
   { id: 'grid', name: 'Neon' },
   { id: 'gradient', name: 'Gradient' },
+  { id: 'green', name: 'Green screen' },
 ]
+
+/** 绿幕：标准抠像绿，剪辑软件里一键抠掉 */
+export const GREEN_SCREEN = '#00b140'
 
 export const SOLID_COLORS = [
   '#ffd84d',
@@ -186,6 +190,10 @@ function drawBackground(
       return
     case 'solid':
       ctx.fillStyle = scene.solid
+      ctx.fillRect(0, 0, w, h)
+      return
+    case 'green':
+      ctx.fillStyle = GREEN_SCREEN
       ctx.fillRect(0, 0, w, h)
       return
     case 'radial': {
@@ -474,8 +482,13 @@ export function renderFrame(
     ctx.restore()
   }
 
-  // 地面阴影
-  if (!opts.stickerOnly && scene.bg !== 'transparent' && (!scene.photo || scene.photo.body)) {
+  // 地面阴影（绿幕上不画，抠像会留下暗斑）
+  if (
+    !opts.stickerOnly &&
+    scene.bg !== 'transparent' &&
+    scene.bg !== 'green' &&
+    (!scene.photo || scene.photo.body)
+  ) {
     const pose0 = poseAt(scene.style, p, scene.amp)
     const lift = Math.max(0, -pose0.bodyY) / 40
     ctx.save()

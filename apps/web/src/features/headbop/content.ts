@@ -5,7 +5,7 @@ export const SITE_NAME = 'Headbop Creator'
 export const SITE_URL = 'https://headbopcreator.com'
 export const CONTACT_EMAIL = 'contact@headbopcreator.com'
 export const SITE_SUMMARY =
-  'Free in-browser tool for making headbop animations synced to any BPM. Pick one of 29 original characters in 6 styles (animals, pixel & retro, doodles, cyber & street, food & things, and pop shapes) or use your own photo, choose a motion and background, and export a looping GIF or WebM, or a transparent PNG sticker. No sign-up required, and nothing is uploaded in the free maker. Optional AI modes (sign-in and credits required) turn a photo into a 2D avatar or a short headbop video.'
+  'Free in-browser tool for making headbop animations synced to any BPM. Pick one of 29 original characters in 6 styles (animals, pixel & retro, doodles, cyber & street, food & things, and pop shapes) or use your own local photo, choose a motion and background (including green screen), add a copyright-free built-in beat or your own local audio, and export a looping GIF, a WebM or MP4 video (with sound in browsers that support WebCodecs audio encoding), or a transparent PNG sticker. No sign-up required, and nothing is uploaded in the free maker. Optional AI modes (sign-in and credits required) turn a photo into a 2D avatar or a short headbop video.'
 /** 编辑器 BPM 滑杆范围，功能表与编辑器共用 */
 export const BPM_MIN = 70
 export const BPM_MAX = 190
@@ -33,6 +33,13 @@ export const FEATURES_TABLE: Table = {
     ['Watermark', 'None', 'None', 'None'],
     ['Output', 'GIF, WebM, PNG', 'PNG', 'MP4, 6s, silent'],
     ['BPM', `${BPM_MIN}–${BPM_MAX}\u00a0BPM`, '—', 'Auto'],
+    [
+      'Audio',
+      'Copyright-free built-in beats or your own local audio; sound in WebM/MP4 where your browser supports it',
+      '—',
+      'None',
+    ],
+    ['Green screen', 'Yes, for video', '—', '—'],
     ['Processing', 'In your browser', 'Cloud', 'Cloud'],
   ],
   note: 'New accounts get 10 free credits. If generation fails, credits are refunded automatically.',
@@ -113,19 +120,23 @@ const homeFaq: Faq[] = [
   },
   {
     q: 'Do you upload my files or use AI?',
-    a: 'Not in the free 2D maker—everything runs in your browser and never leaves your device. Your photo is only uploaded if you use an AI mode.',
+    a: 'Not in the free 2D maker. Built-in characters, the built-in beats, and any photo or audio file you choose are processed right in your browser and never leave your device. Your photo is only uploaded if you use an AI mode.',
   },
   {
-    q: 'How do I match the nod to a song?',
-    a: 'Match the BPM to your track, or click Tap tempo along with the music. At 120 BPM, the character nods twice per second.',
+    q: 'How do I match the nod to a beat or audio file?',
+    a: 'Pick a built-in beat and the tempo is set for you. For your own audio file, choose it under Sound—the maker estimates the BPM, and you can adjust the tempo with Tap tempo or the Tempo slider, then line up the beats with Start at and Nod timing. Your file stays on your device; only use audio you have the right to use.',
+  },
+  {
+    q: 'Can I use the built-in beats in my videos?',
+    a: 'Yes. The built-in beats are synthesized in your browser—no samples or third-party recordings—so they’re copyright-free to use in your posts, including commercially. That only applies to the built-in beats; if you load your own audio file, you’re responsible for having the rights to use it. Want to use a platform’s built-in sound library instead? Export with No sound and add the audio when you post.',
   },
   {
     q: 'Which export format should I pick?',
-    a: 'Use GIF for chat apps and emotes (supports transparent backgrounds). Use WebM for video editors and the web—it’s smaller and sharper, with a solid background. Use PNG sticker for a transparent still image without background or text.',
+    a: 'Use GIF for chat apps and emotes (supports transparent backgrounds, always silent). Use WebM or MP4 (where your browser supports it) for social posts and video editors—they’re sharper, use a solid background, last 8, 16, or 24 beats, and include your beat or audio in browsers that support WebCodecs audio encoding. Pick Green screen under Look to remove the background in a video editor. Use PNG sticker for a transparent still image without background or text.',
   },
   {
     q: 'Can I share a setup with someone?',
-    a: 'Yes. Click Copy share link—your character, motion, BPM, background, and captions are saved in the URL. Custom photos stay on your device and aren’t included in the link.',
+    a: 'Yes. Click Copy share link—your character, motion, BPM, background, and captions are saved in the URL. Sound settings and local photo or audio files aren’t included in the link—your files stay on your device.',
   },
 ]
 
@@ -152,7 +163,7 @@ export const PAGES: readonly SitePage[] = [
     label: 'Headbop maker',
     group: 'tool',
     description:
-      'Make a character or photo nod to the beat. Set the BPM, pick a motion, and export a GIF, WebM, or PNG sticker in your browser. Free, no sign-up.',
+      'Make a character or photo nod on beat. Add a copyright-free built-in beat or your own audio, then export a GIF, video (with sound in browsers that support WebCodecs audio encoding), or PNG sticker. Free, no sign-up.',
     sections: [
       { heading: 'Features & Modes', table: FEATURES_TABLE },
       {
@@ -164,15 +175,15 @@ export const PAGES: readonly SitePage[] = [
           },
           {
             name: 'Set the beat',
-            text: 'Drag the tempo slider, tap along with your track, or pick a tempo preset.',
+            text: 'Pick a copyright-free built-in beat, load your own audio file, use Tap tempo, or drag the Tempo slider.',
           },
           {
             name: 'Customize the look',
-            text: 'Pick a motion style, aspect ratio, background, and optional text.',
+            text: 'Pick a motion style, aspect ratio, background (including green screen), and optional captions.',
           },
           {
             name: 'Export',
-            text: 'Download a looping GIF, a WebM video, or a transparent PNG sticker—or copy a link to share your setup.',
+            text: 'Download a looping GIF, a WebM or MP4 video (with or without sound), or a transparent PNG sticker—or copy a link to share your setup.',
           },
         ],
       },
@@ -203,7 +214,7 @@ export const PAGES: readonly SitePage[] = [
         steps: [
           {
             name: 'Find the tempo',
-            text: 'Look up the BPM of the track, or tap along with the beat in the maker.',
+            text: 'Pick a built-in beat, load your own audio file to estimate its BPM, or use Tap tempo in the maker.',
           },
           {
             name: 'Pick a loop length',
@@ -219,7 +230,7 @@ export const PAGES: readonly SitePage[] = [
           },
           {
             name: 'Export and test',
-            text: 'Export GIF or WebM, then play it next to the track to check that each nod lands on the beat.',
+            text: 'Export a GIF, or a WebM or MP4 video with sound included (sound needs one of the browsers that support WebCodecs audio encoding), and check that each nod lands on the beat.',
           },
         ],
       },
@@ -244,7 +255,7 @@ export const PAGES: readonly SitePage[] = [
             ],
             ['YouTube Shorts', '9:16', '1080 × 1920', 'Square 1:1 works too, but adds black bars.'],
           ],
-          note: 'These are standard upload sizes. Headbop Creator exports 9:16 WebM at 540 × 960; check each platform for current limits.',
+          note: 'These are standard upload sizes. Headbop Creator exports 9:16 video at 540 × 960; check each platform for current limits.',
         },
       },
     ],
@@ -278,13 +289,18 @@ export const PAGES: readonly SitePage[] = [
             ],
             [
               'File size',
-              'Small; flat colors compress well in GIF and WebM',
+              'Small; flat colors compress well in GIF, WebM, and MP4',
               'Large; detailed video frames don’t compress well',
             ],
             [
               'Transparent background',
-              'Built-in for GIF and PNG stickers',
+              'Built-in for GIF and PNG stickers; green screen option for video',
               'Usually needs background removal afterwards',
+            ],
+            [
+              'Sound',
+              'Built-in copyright-free beats or your own local audio in WebM/MP4, in browsers that support WebCodecs audio encoding',
+              'Usually silent or needs audio added separately',
             ],
             ['Speed', 'Instant preview in the browser', 'Seconds to minutes per generation'],
             ['Cost', 'Free', 'Usually paid per generation'],
@@ -308,18 +324,18 @@ export const PAGES: readonly SitePage[] = [
   },
   {
     path: '/gif-export-tips',
-    title: 'GIF and WebM Export Tips',
+    title: 'GIF and Video Export Tips',
     label: 'GIF export tips',
     group: 'guides',
     description:
-      'Size, frame rate and file size quick reference for headbop GIFs and WebM on chat apps, streaming emotes and short video.',
+      'Size, frame rate and file size quick reference for headbop GIFs, WebM and MP4 on chat apps, streaming emotes and short video.',
     intro:
       'Chat apps and emote slots have tight size limits. Values marked "limit" are published by the platform; values marked "suggested" are our recommendations.',
     sections: [
       {
         heading: 'Quick reference',
         table: {
-          caption: 'GIF and WebM settings by platform',
+          caption: 'GIF and video settings by platform',
           head: ['Use', 'Format', 'Size', 'Frame rate', 'File size'],
           rows: [
             [
@@ -365,7 +381,7 @@ export const PAGES: readonly SitePage[] = [
               'Under 2 MB (suggested)',
             ],
           ],
-          note: 'Headbop Creator exports GIFs at up to 480 px (25 fps). Platforms change their limits, so check current specs before uploading.',
+          note: 'Headbop Creator exports GIFs at up to 480 px (25 fps) and videos at 720 × 720, 540 × 960, or 960 × 540 (30 fps). Platforms change their limits, so check current specs before uploading.',
         },
       },
       {
@@ -378,9 +394,10 @@ export const PAGES: readonly SitePage[] = [
         ],
       },
       {
-        heading: 'When to use WebM',
+        heading: 'When to use WebM or MP4',
         paragraphs: [
           'WebM is usually 5 to 10 times smaller than a GIF of the same clip and keeps smooth edges and full color. Use it for websites, video editors and anywhere a video file is accepted. Use GIF where only images are allowed, such as emoji slots, or when you need a transparent background.',
+          'Need sound? GIFs are always silent. WebM and MP4 exports (MP4 appears where your browser supports it) can include a built-in beat or your local audio for 8, 16, or 24 beats. Sound needs one of the browsers that support WebCodecs audio encoding; in other browsers the video is saved without sound and the maker tells you. Choose MP4 for phones and social apps that don’t accept WebM.',
         ],
       },
     ],
@@ -396,7 +413,7 @@ export const PAGES: readonly SitePage[] = [
         heading: 'How it works',
         paragraphs: [
           'Headbop Creator is a small free tool for making characters nod to a beat. It started as a way to make tempo-accurate reaction loops without opening an animation app.',
-          'Built-in vector characters and your own photos are animated right in your browser, with no account and no server upload.',
+          'Built-in vector characters, built-in beats, and any photo or audio file you choose are processed right in your browser, with no account and no server upload.',
           'Optional AI modes turn a photo into a flat 2D avatar or a short silent headbop video. They require signing in, use credits, and run in the cloud.',
         ],
       },
@@ -412,7 +429,7 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'Data & privacy',
         paragraphs: [
-          'The free 2D maker runs entirely in your browser. Any photo you use there stays on your device—we never receive, store, or see it, your settings, or your exported files.',
+          'The free 2D maker runs entirely in your browser. Any photo or audio file you use there stays on your device—we never receive, store, or see your photos, audio files, settings, or exported files.',
           'If you sign in with Google, we store your email address, name, and credit balance to run your account.',
           'If you use an AI mode, the photo you upload and the AI result are stored in your account. Before generating, the photo is checked automatically using Cloudflare Workers AI and, if it passes, sent to our AI provider (fal.ai) to generate the result.',
           'Payments are handled by Stripe; we don’t see your card details.',
@@ -435,7 +452,7 @@ export const PAGES: readonly SitePage[] = [
         heading: 'Using Headbop Creator',
         paragraphs: [
           'The 2D maker is free to use; optional AI modes use paid credits. The service is provided as is, without warranties.',
-          'Exports and AI results you generate are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports. If you use your own photo, make sure you have the right to use it.',
+          'The built-in characters and built-in beats are original to this site (beats are synthesized in your browser) and are free to use in your exports, including commercially. Exports and AI results you generate are yours to use, provided you have the rights to any photo or audio file you add—you are responsible for the copyright and licensing of your own files.',
           `AI modes: Before each upload, you must confirm the statement “${AI_CONSENT}” Photos of celebrities or public figures, and nudity, sexual, or violent content are not allowed. We check every photo automatically before generating and reject it if we can’t confirm it’s allowed; rejected photos use no credits. We may remove content and close accounts that break these rules.`,
           'Credit packs are one-time purchases and expire 365 days after purchase. You can request a refund within 30 days of payment (subject to review); used credits are non-refundable. If an AI run fails, its credits are returned in full.',
           'Do not use the site to break the law or to overload the service.',

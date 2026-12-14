@@ -52,11 +52,33 @@ function nodePluginRegistry(): Plugin {
 }
 
 /** 两目标共用内容、文案、插件路由与预渲染范围；平台插件留在各自配置中。 */
+/**
+ * Mediabunny 的 `./node.js` 只为 Node 读写文件（`node:fs/promises`），浏览器里用不到。按包的 browser 字段，
+ * Vite 会把它换成 CommonJS 空模块，从而在客户端多出一个没有 sourcemap 的打包器运行时分块
+ * （客户端包检查会拒绝）。这里换成同样导出 `fs`（为空）的 ESM 空模块，Mediabunny 见到 fs 为空就不走文件路径。
+ */
+function mediabunnyNoNode(): Plugin {
+  const id = '\0mediabunny-no-node'
+  return {
+    name: 'mediabunny-no-node',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (source === './node.js' && importer && /[\\/]mediabunny[\\/]dist[\\/]/.test(importer))
+        return id
+      return null
+    },
+    load(source) {
+      return source === id ? 'export const fs = undefined\n' : null
+    },
+  }
+}
+
 export function sitePlugins(serverEntry?: string, target: PluginTarget = 'cloudflare') {
   const { i18n, marketing } = templateConfig
   const locales = activeLocales(i18n)
   return [
     webAlias(),
+    mediabunnyNoNode(),
     // 公开读取函数 ID 集合：沿用框架默认函数 ID，构建时注入供语言中间件精确查表
     publicReadFunctionIds(),
     ...(target === 'node' ? [nodePluginRegistry()] : []),

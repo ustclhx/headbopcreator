@@ -1,0 +1,88 @@
+// 工作台控制面板的小组件：分组卡片、滑杆、选项按钮。
+import { Button } from '@headbopcreator/ui'
+import type { ReactNode } from 'react'
+import { ACCENT_DOT } from './art-colors.ts'
+
+export function Group({
+  title,
+  children,
+  aside,
+}: {
+  title: string
+  children: ReactNode
+  aside?: ReactNode
+}) {
+  return (
+    <section className="grid gap-3 rounded-2xl border-2 bg-card p-3 sm:p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 font-black text-caption uppercase tracking-wider">
+          <span aria-hidden="true" className="size-3 rounded-full border-2" style={ACCENT_DOT} />
+          {title}
+        </h3>
+        {aside}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+export function Range({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  display,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  onChange: (v: number) => void
+  display: string
+}) {
+  return (
+    <label className="grid gap-1">
+      <span className="flex items-center justify-between text-body">
+        <span>{label}</span>
+        <span className="font-semibold tabular-nums">{display}</span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="h-8 w-full cursor-pointer accent-primary pointer-coarse:h-11"
+      />
+    </label>
+  )
+}
+
+export function Chip({
+  active,
+  onClick,
+  children,
+  label,
+}: {
+  active: boolean
+  onClick: () => void
+  children: ReactNode
+  label?: string
+}) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={active ? 'primary' : 'secondary'}
+      aria-pressed={active}
+      aria-label={label}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  )
+}
