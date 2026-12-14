@@ -1,6 +1,7 @@
 import { buttonVariants, cn } from '@headbopcreator/ui'
 import type { PricingPlan } from '../marketing/pricing-data.ts'
 import { formatPrice } from '../marketing/sections/pricing.tsx'
+import { buyPath } from './buy.ts'
 import { AI_CREDITS } from './content.ts'
 
 /** 定价页首屏：标题与一行用量说明（只讲赠送额度、每次用量和有效期） */
@@ -49,7 +50,8 @@ export function CreditPacks({
               </span>
               {paymentsAvailable && price ? (
                 <a
-                  href="/buy"
+                  href={buyPath(pack.key)}
+                  rel="nofollow"
                   className={cn(buttonVariants({ size: 'sm' }), 'sm:w-full')}
                   aria-label={`Buy ${pack.credits} credits`}
                 >
