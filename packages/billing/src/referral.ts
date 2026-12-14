@@ -75,9 +75,11 @@ export interface ReferralStatus {
   code: string
   shareClaimed: boolean
   invited: number
+  /** 账号绑定了 Google 身份才能领分享与邀请奖励（防刷）；只用邮箱验证码登录的账号为 false */
+  eligible: boolean
 }
 
-/** 分享与邀请状态：邀请码、是否已领分享奖励、已计入的邀请人数（按 Google 身份累计，删号重建不清零）。 */
+/** 分享与邀请状态：邀请码、是否已领分享奖励、已计入的邀请人数（按 Google 身份累计，删号重建不清零）、能否领奖。 */
 export async function getReferralStatus(db: Database, userId: string): Promise<ReferralStatus> {
   const code = await ensureReferralCode(db, userId)
   const [account] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId))
@@ -99,7 +101,12 @@ export async function getReferralStatus(db: Database, userId: string): Promise<R
     .where(
       identity ? eq(referral.inviterIdentityHash, identity) : eq(referral.inviterUserId, userId),
     )
-  return { code, shareClaimed: Boolean(claimed), invited: invited?.n ?? 0 }
+  return {
+    code,
+    shareClaimed: Boolean(claimed),
+    invited: invited?.n ?? 0,
+    eligible: Boolean(identity),
+  }
 }
 
 export type ShareBonusResult =

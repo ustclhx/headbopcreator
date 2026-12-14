@@ -36,8 +36,11 @@ const rules: ReferralRules = {
   maxInvites: 10,
 }
 
-/** 建一个带 Google 登录方式的账号；googleId 相同表示同一个 Google 身份（删号后重建） */
-async function account(options: { email?: string; googleId?: string } = {}) {
+/**
+ * 建一个带 Google 登录方式的账号；googleId 相同表示同一个 Google 身份（删号后重建）。
+ * google: false 建只用邮箱验证码登录的账号（没有 Google 登录方式）。
+ */
+async function account(options: { email?: string; googleId?: string; google?: boolean } = {}) {
   const id = newId()
   ids.push(id)
   const googleId = options.googleId ?? newId()
@@ -52,9 +55,10 @@ async function account(options: { email?: string; googleId?: string } = {}) {
     .insert(organization)
     .values({ id, name: 'Referral workspace', slug: id, isPersonal: true })
   await db.insert(member).values({ id: newId(), organizationId: id, userId: id, role: 'owner' })
-  await db
-    .insert(authAccount)
-    .values({ id: newId(), accountId: googleId, providerId: 'google', userId: id })
+  if (options.google !== false)
+    await db
+      .insert(authAccount)
+      .values({ id: newId(), accountId: googleId, providerId: 'google', userId: id })
   return { id, googleId }
 }
 
@@ -167,7 +171,26 @@ describe('referral attribution on PostgreSQL', () => {
     expect(await grants(inviter.id)).toEqual([{ source: 'referral', amount: 5 }])
     expect(await grants(invitee.id)).toEqual([{ source: 'referral', amount: 2 }])
     expect(await getInviteBonus(db, invitee.id, rules)).toBe(2)
-    expect((await getReferralStatus(db, inviter.id)).invited).toBe(1)
+    expect(await getReferralStatus(db, inviter.id)).toMatchObject({ invited: 1, eligible: true })
+  })
+
+  it('gives nothing to an email-code-only account, for sharing or as an invitee', async () => {
+    const inviter = await signUp()
+    const code = await ensureReferralCode(db, inviter.id)
+    const emailOnly = await account({ google: false })
+    // 页面据此说明领不到：仍有邀请码，但不可领奖
+    expect(await getReferralStatus(db, emailOnly.id)).toMatchObject({
+      shareClaimed: false,
+      invited: 0,
+      eligible: false,
+    })
+    expect(await share(emailOnly.id)).toEqual({ status: 'ineligible' })
+    expect(await recordSignup({ db, userId: emailOnly.id, inviteCode: code, rules })).toEqual({
+      status: 'no_identity',
+    })
+    expect(await grants(emailOnly.id)).toEqual([])
+    expect(await grants(inviter.id)).toEqual([])
+    expect((await getReferralStatus(db, inviter.id)).invited).toBe(0)
   })
 
   it('does not reward an existing account signing in again with an invite code', async () => {
