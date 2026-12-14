@@ -48,13 +48,29 @@ async function pickAudioCodec(container: Container, audio: AudioBuffer) {
   })
 }
 
-/** 这个浏览器能不能离线编出该格式的视频（不含音频） */
-export async function canExportContainer(container: Container, width: number, height: number) {
-  try {
-    return (await pickVideoCodec(container, width, height)) !== null
-  } catch {
-    return false
+/** H.264 的常见编码串，用来在不加载导出库的情况下探测 MP4 能力 */
+const AVC_PROBES = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028']
+
+/**
+ * 这个浏览器能不能离线编出 MP4 的视频轨。只用原生 VideoEncoder.isConfigSupported 探测，
+ * 不加载 Mediabunny（首页打开时就会调用，导出库要等真正导出时再下载）。
+ */
+export async function canEncodeMp4Video(width: number, height: number) {
+  if (!canEncodeOffline()) return false
+  for (const codec of AVC_PROBES) {
+    try {
+      const { supported } = await VideoEncoder.isConfigSupported({
+        codec,
+        width,
+        height,
+        bitrate: VIDEO_BITRATE,
+      })
+      if (supported) return true
+    } catch {
+      // 不支持该编码串，试下一个
+    }
   }
+  return false
 }
 
 /** 成功返回 Blob 与是否带了音轨；浏览器编不了该格式的视频返回 null；编码出错抛出 */

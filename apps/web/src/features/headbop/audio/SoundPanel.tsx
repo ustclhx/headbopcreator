@@ -27,7 +27,12 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
           No sound
         </Chip>
         {BEATS.map((b) => (
-          <Chip key={b.id} active={choice === b.id} onClick={() => sound.chooseBeat(b.id)}>
+          <Chip
+            key={b.id}
+            active={choice === b.id}
+            onClick={() => sound.chooseBeat(b.id)}
+            label={`${b.name}, ${b.bpm} BPM`}
+          >
             {b.name} <span className="tabular-nums opacity-70">{b.bpm}</span>
           </Chip>
         ))}
@@ -39,7 +44,7 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
       </div>
       {choice !== 'mute' && choice !== 'file' && (
         <p className="text-caption text-muted-foreground">
-          Copyright-free beats, made in your browser
+          Copyright-free built-in beat, made in your browser
         </p>
       )}
 
@@ -47,7 +52,9 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
         <span className="font-semibold">
           {sound.loading ? 'Reading audio…' : file ? 'Change audio' : 'Choose audio'}
         </span>
-        <span className="text-caption text-muted-foreground">Stays on your device</span>
+        <span className="text-caption text-muted-foreground">
+          Stays on your device · Use audio you have rights to
+        </span>
         <input type="file" accept="audio/*" className="sr-only" onChange={onAudioFile} />
       </label>
 

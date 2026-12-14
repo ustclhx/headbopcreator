@@ -16,6 +16,30 @@ export interface LocalAudio {
 
 /** 本地音频大小上限（解码后整段都在内存里） */
 const MAX_FILE_BYTES = 60 * 1024 * 1024
+/** 本地音频时长上限：解码后 48kHz 立体声浮点约 23 MB/分钟，5 分钟约 115 MB */
+export const MAX_AUDIO_SECONDS = 5 * 60
+const TOO_LONG =
+  'That audio is longer than 5 minutes. Trim it to the part you need, then try again.'
+
+/** 解码前先用媒体元素读本地文件的时长（不发网络请求）；读不到返回 null，解码后再查一次 */
+function probeDuration(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file)
+    const el = document.createElement('audio')
+    const done = (value: number | null) => {
+      clearTimeout(timer)
+      el.removeAttribute('src')
+      el.load()
+      URL.revokeObjectURL(url)
+      resolve(value)
+    }
+    const timer = setTimeout(() => done(null), 5000)
+    el.preload = 'metadata'
+    el.onloadedmetadata = () => done(Number.isFinite(el.duration) ? el.duration : null)
+    el.onerror = () => done(null)
+    el.src = url
+  })
+}
 
 export function useSound({
   bpm,
@@ -37,6 +61,7 @@ export function useSound({
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const playerRef = useRef<LivePlayer | null>(null)
+  const restartRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const player = () => {
     playerRef.current ??= new LivePlayer()
@@ -44,6 +69,28 @@ export function useSound({
   }
 
   useEffect(() => () => playerRef.current?.close(), [])
+
+  /** 停止预览：取消待执行的重切，停掉音源与排程（音频上下文随后挂起），按钮回到 Play sound */
+  function halt() {
+    if (restartRef.current) clearTimeout(restartRef.current)
+    restartRef.current = null
+    playerRef.current?.stop()
+    setPlaying(false)
+  }
+
+  // 切到后台或离开页面时停播；回来后由用户再点 Play sound
+  // biome-ignore lint/correctness/useExhaustiveDependencies: halt 只用 ref 与 setState，挂载时绑定一次即可
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') halt()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', halt)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', halt)
+    }
+  }, [])
 
   useEffect(() => {
     playerRef.current?.setVolume(volume)
@@ -63,8 +110,15 @@ export function useSound({
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在片段相关的值变化时重切（选中与换文件时已直接开播）；offsetMs 由下一个 effect 即时生效
   useEffect(() => {
     if (!playing || choice !== 'file' || !file) return
-    const id = setTimeout(() => startFile(file, startSec, offsetMs), 150)
-    return () => clearTimeout(id)
+    restartRef.current = setTimeout(() => {
+      restartRef.current = null
+      // 等待期间已停止（点了 Stop、切到后台）就不再开播
+      if (playerRef.current?.playing) startFile(file, startSec, offsetMs)
+    }, 150)
+    return () => {
+      if (restartRef.current) clearTimeout(restartRef.current)
+      restartRef.current = null
+    }
   }, [startSec, seconds, bpm])
 
   useEffect(() => {
@@ -82,9 +136,9 @@ export function useSound({
   }
 
   function chooseMute() {
-    playerRef.current?.stop()
-    setPlaying(false)
+    halt()
     setChoice('mute')
+    setMessage('')
   }
 
   function chooseFile() {
@@ -97,8 +151,7 @@ export function useSound({
 
   function togglePlay() {
     if (playing) {
-      playerRef.current?.stop()
-      setPlaying(false)
+      halt()
       return
     }
     if (choice === 'file' && file) startFile(file, startSec, offsetMs)
@@ -113,15 +166,23 @@ export function useSound({
       setMessage('That file is too big. Try one under 60 MB.')
       return
     }
-    playerRef.current?.stop()
-    setPlaying(false)
+    halt()
     setLoading(true)
     setMessage('')
     try {
+      const known = await probeDuration(input)
+      if (known !== null && known > MAX_AUDIO_SECONDS) {
+        setMessage(TOO_LONG)
+        return
+      }
       const data = await input.arrayBuffer()
       // 离线上下文只用来解码，不需要用户点击就能用
       const decoder = new OfflineAudioContext(1, 1, 48000)
       const buffer = await decoder.decodeAudioData(data)
+      if (buffer.duration > MAX_AUDIO_SECONDS) {
+        setMessage(TOO_LONG)
+        return
+      }
       const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
         buffer.getChannelData(i),
       )
@@ -138,7 +199,7 @@ export function useSound({
           : 'Couldn’t detect the tempo. Use Tap tempo or drag the Tempo slider.',
       )
     } catch {
-      setMessage('Couldn’t read that audio file. Try MP3, WAV, M4A, or OGG.')
+      setMessage('Couldn’t read that audio file. Try MP3, WAV, or M4A.')
     } finally {
       setLoading(false)
     }

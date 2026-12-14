@@ -90,6 +90,11 @@ export class LivePlayer {
     this.live = null
     if (!live || !this.ctx) return
     const t = this.ctx.currentTime
+    // 停播后挂起音频上下文，不占用音频设备；再次播放时 ensure() 会恢复
+    const ctx = this.ctx
+    setTimeout(() => {
+      if (!this.live && this.ctx === ctx && ctx.state === 'running') void ctx.suspend()
+    }, 350)
     if (live.kind === 'beat') {
       // 已排上的音符随输出一起淡出断开
       live.out.gain.setTargetAtTime(0, t, 0.015)

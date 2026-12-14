@@ -8,8 +8,8 @@ import { SoundPanel } from './audio/SoundPanel.tsx'
 import { useSound } from './audio/use-sound.ts'
 import {
   type Container,
+  canEncodeMp4Video,
   canEncodeOffline,
-  canExportContainer,
   exportVideo,
 } from './audio/video-export.ts'
 import {
@@ -189,7 +189,7 @@ export default function HeadbopStudio() {
   // MP4 只在浏览器能编 H.264 时提供
   useEffect(() => {
     let alive = true
-    void canExportContainer('mp4', size.w, size.h).then((ok) => {
+    void canEncodeMp4Video(size.w, size.h).then((ok) => {
       if (alive) setCanMp4(ok)
     })
     return () => {
@@ -374,7 +374,9 @@ export default function HeadbopStudio() {
         (r) => setStatus(`Creating GIF… ${Math.round(r * 100)}%`),
       )
       download(blob, `${baseName}.gif`)
-      setStatus(`GIF saved · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`)
+      setStatus(
+        `GIF saved${sound.choice === 'mute' ? '' : ' (no sound)'} · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`,
+      )
     } catch {
       setStatus('Couldn’t export GIF. Try again or use another browser.')
     } finally {
@@ -400,15 +402,18 @@ export default function HeadbopStudio() {
       base.bg === 'transparent' ? { ...base, bg: 'solid', solid: SOLID_COLORS[5] } : base
     const beats = exportBeats
     const FPS = 30
-    const frames = Math.round((beats * 60 * FPS) / sc.bpm)
+    // 视频按帧取整；音轨取理论拍长与视频长的较短者，编码器末尾的补齐（Opus 约 20ms）也落在一帧以内
+    const loopSeconds = (beats * 60) / sc.bpm
+    const frames = Math.round(loopSeconds * FPS)
     const seconds = frames / FPS
+    const audioSeconds = Math.min(loopSeconds, seconds)
     const whiteNote = base.bg === 'transparent' ? ' (white background)' : ''
     // 优先离线逐帧编码：帧数、帧间隔与时长固定，不受设备忙或切后台影响；声音一起写进去
     if (canEncodeOffline()) {
       setBusy(container)
       try {
         setStatus(`Creating ${label}…`)
-        const audio = await sound.renderForExport(seconds)
+        const audio = await sound.renderForExport(audioSeconds)
         const result = await exportVideo({
           container,
           width: size.w,
@@ -430,8 +435,8 @@ export default function HeadbopStudio() {
       } catch {
         setStatus(
           container === 'mp4'
-            ? 'Couldn’t export MP4. Try WebM or a GIF instead.'
-            : 'Couldn’t export WebM. Try downloading a GIF instead.',
+            ? 'Couldn’t export MP4. Try WebM or GIF instead.'
+            : 'Couldn’t export WebM. Try GIF instead.',
         )
         return
       } finally {
@@ -439,7 +444,7 @@ export default function HeadbopStudio() {
       }
     }
     if (container === 'mp4') {
-      setStatus('This browser can’t export MP4. Try WebM or a GIF instead.')
+      setStatus('This browser can’t export MP4. Try WebM or GIF instead.')
       return
     }
     // 不支持 WebCodecs 的浏览器：退回实时录制（无声）
@@ -532,7 +537,7 @@ export default function HeadbopStudio() {
       const silent = sound.choice === 'mute' ? '' : ' · no sound (this browser can’t export audio)'
       setStatus(`WebM saved · ${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`)
     } catch {
-      setStatus('Couldn’t export WebM. Try downloading a GIF instead.')
+      setStatus('Couldn’t export WebM. Try GIF instead.')
     } finally {
       setBusy(null)
     }
@@ -566,9 +571,10 @@ export default function HeadbopStudio() {
     try {
       await navigator.clipboard.writeText(url)
       // 照片与声音都不进链接，提示一下
-      const left = [mode === 'photo' && 'your photo', sound.choice !== 'mute' && 'sound'].filter(
-        Boolean,
-      )
+      const left = [
+        mode === 'photo' && photo && 'your photo',
+        sound.choice !== 'mute' && 'sound',
+      ].filter(Boolean)
       setStatus(
         left.length
           ? `Link copied (${left.join(' and ')} ${left.length > 1 ? 'aren’t' : 'isn’t'} included)`
