@@ -133,7 +133,7 @@ headbopcreator/
 | 层 | 位置 | 内容 | 修改方式 |
 |---|---|---|---|
 | 密钥 | 线上 Wrangler secrets；本地支付 `.env.local`、认证 app `.dev.vars` | API Key、Webhook secret、Auth secret | 本地按模板填写；线上 `wrangler secret put` |
-| 运行时设置 | 数据库 `setting` 表（KV 缓存） | 公告、注册开关、功能所用模型 | 管理后台或 Admin MCP |
+| 运行时设置 | 数据库 `setting` 表（KV 缓存；公告另存一份不过期的公开副本供访客读取，不回落数据库） | 公告、注册开关、功能所用模型 | 管理后台或 Admin MCP |
 | 模板配置 | `template.config.ts`（代码） | 功能开关与产品形态 | 改代码、重新部署 |
 
 本地支付统一使用仓库根目录 `.env.example` / `.env.local`；Web、Jobs 与 billing seed/sync 共用 `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET`、`PAYPAL_CLIENT_ID`、`PAYPAL_CLIENT_SECRET`、`PAYPAL_WEBHOOK_ID`，进程环境优先。本地 dev 入口只把这五项同步到对应 app 已忽略的 `.dev.vars` 管理区块，保留认证配置；其他认证/未来 AI 密钥不由这套支付入口加载。`.env.worktree` 继续负责 Orca 数据库与端口，不写支付密钥。线上不读取本机 `.env.local`，仍需分别配置 Worker secrets。步骤与本地预览构建边界见 [07 §4](./07-infrastructure.md#4-环境变量与绑定清单)。

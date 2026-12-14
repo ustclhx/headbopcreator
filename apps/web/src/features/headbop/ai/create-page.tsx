@@ -27,6 +27,7 @@ import {
   creditsText,
   HEADBOP_TERMS_VERSION,
 } from './models.ts'
+import { createSubmitGate } from './submit-gate.ts'
 
 type Page = Awaited<ReturnType<typeof getHeadbopCreate>>
 
@@ -87,9 +88,9 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
   const [task, setTask] = useState<AiTask | null>(null)
   const [credits, setCredits] = useState(page.credits)
   const poller = useRef<{ stop: () => void } | null>(null)
-  // 已上传的照片不重复上传；未确认结果的提交保留请求键，重试时服务端返回同一个任务
+  // 已上传的照片不重复上传；提交闸防连点，结果不确定时保留请求键，重试时服务端返回同一个任务
   const uploaded = useRef<{ file: File; id: string } | null>(null)
-  const pending = useRef<{ mode: AiMode; fileId: string; requestId: string } | null>(null)
+  const [gate] = useState(createSubmitGate)
   const termsId = useId()
   const config = AI_MODES[mode]
 
@@ -117,29 +118,31 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
 
   async function generate() {
     if (!file && !sourceFileId) return
-    setBusy(true)
-    setError(null)
-    setTask(null)
     try {
-      let fileId = sourceFileId
-      if (!fileId) {
-        const photo = file as File
-        if (uploaded.current?.file !== photo)
-          uploaded.current = { file: photo, id: await uploadImage(page.workspaceId, photo) }
-        fileId = uploaded.current.id
-      }
-      const attempt =
-        pending.current?.mode === mode && pending.current.fileId === fileId
-          ? pending.current
-          : { mode, fileId, requestId: crypto.randomUUID() }
-      pending.current = attempt
-      const taskId = await submitTask({
-        workspaceId: page.workspaceId,
-        ...attempt,
-        termsVersion: HEADBOP_TERMS_VERSION,
-        consent: true,
-      })
-      pending.current = null
+      const taskId = await gate.run(
+        async () => {
+          setBusy(true)
+          setError(null)
+          setTask(null)
+          let fileId = sourceFileId
+          if (!fileId) {
+            const photo = file as File
+            if (uploaded.current?.file !== photo)
+              uploaded.current = { file: photo, id: await uploadImage(page.workspaceId, photo) }
+            fileId = uploaded.current.id
+          }
+          return { mode, fileId }
+        },
+        (attempt) =>
+          submitTask({
+            workspaceId: page.workspaceId,
+            ...attempt,
+            termsVersion: HEADBOP_TERMS_VERSION,
+            consent: true,
+          }),
+      )
+      // 上一次「生成」还没答复：这次点击不发请求
+      if (taskId === undefined) return
       setCredits((c) => Math.max(0, c - config.credits))
       poller.current?.stop()
       poller.current = pollTask({
@@ -162,11 +165,10 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
       })
     } catch (err) {
       setBusy(false)
-      if (err instanceof AiRequestError) {
-        pending.current = null
+      if (err instanceof AiRequestError)
         // 照片审核的拦截原因由服务端写好（含未扣积分）
         setError(err.code === 'PHOTO_BLOCKED' && err.message ? err.message : errorText(err.code))
-      } else setError(UNCONFIRMED)
+      else setError(UNCONFIRMED)
     }
   }
 

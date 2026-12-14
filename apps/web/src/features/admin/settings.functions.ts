@@ -4,8 +4,8 @@ import { getWebRuntime } from '../../server/runtime.ts'
 import { withAdminAction } from './action.server.ts'
 import { adminMiddleware } from './admin.functions.ts'
 import {
-  invalidateRuntimeSettings,
   readRuntimeSettings,
+  refreshRuntimeSettingsCache,
   runtimeSettingEntries,
   writeRuntimeSettings,
 } from './settings.ts'
@@ -25,7 +25,7 @@ export const saveAdminSettings = createServerFn({ method: 'POST' })
       (scope) => writeRuntimeSettings(scope, data),
     )
     try {
-      await invalidateRuntimeSettings(getWebRuntime().cache)
+      await refreshRuntimeSettingsCache(getWebRuntime().cache, runtimeSettingEntries(data))
     } catch (error) {
       log.error('admin.settings_cache_invalidation_failed', {
         error,
@@ -36,7 +36,7 @@ export const saveAdminSettings = createServerFn({ method: 'POST' })
         // 已经保存：带回规范化后的公告（输入校验已去掉首尾空白），页面横幅据此更新
         announcement: data.announcement,
         error:
-          'Settings were saved, but cache refresh failed. They will apply within about 60 seconds. Reload before editing again.',
+          'Settings were saved, but cache refresh failed. Save again to make sure the announcement shows to visitors.',
       }
     }
     log.info('admin.settings_updated', { actorUserId: context.admin.id })

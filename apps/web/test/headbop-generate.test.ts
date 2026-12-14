@@ -283,6 +283,25 @@ describe.skipIf(!templateConfig.plugins.media)('headbop AI generation', () => {
     expect(started()).toBe(2)
   })
 
+  it('两个同键的并发提交只建一个任务、只预扣一次', async () => {
+    const who = await account('concurrent')
+    const { deps, objects, started } = dependencies()
+    const fileId = await upload(who, objects)
+    const requestId = crypto.randomUUID()
+    const responses = await Promise.all([
+      generate(who, deps, { fileId, requestId }),
+      generate(who, deps, { fileId, requestId }),
+    ])
+    expect(responses.map((r) => r.status)).toEqual([202, 202])
+    const ids = await Promise.all(
+      responses.map(async (r) => ((await r.json()) as { taskId: string }).taskId),
+    )
+    expect(ids[0]).toBe(ids[1])
+    expect(started()).toBe(1)
+    expect(await scoped(db, who.workspaceId).count(aiTask)).toBe(1)
+    expect(await getCreditBalance(db, who.workspaceId)).toMatchObject({ held: 3 })
+  })
+
   it.each([
     ['a type outside PNG, JPEG and WebP', { mime: 'image/gif' }, 'FILE_TYPE_NOT_ALLOWED'],
     ['a file over 10 MiB', { size: 10 * 1024 * 1024 + 1 }, 'FILE_TOO_LARGE'],

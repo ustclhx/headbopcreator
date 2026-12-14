@@ -1,17 +1,14 @@
-import { dbSettingStore, getSetting } from '@headbopcreator/db'
 import { log } from '@headbopcreator/shared/log'
 import { createServerFn } from '@tanstack/react-start'
-import { OPTIONAL_READ_DEADLINE_MS, readWithin } from '../../server/optional-read.ts'
 import { publicRead } from '../../server/public-read.ts'
 import { getWebRuntime } from '../../server/runtime.ts'
+import { readPublicAnnouncement } from './public-announcement.ts'
 
-// 公开入口只返回公告，不暴露后台其余设置。
-// 公告不是关键内容：读取出错不能让根布局的 loader 失败而导致所有页面 500（营销页须在数据库停止时仍可访问）。
-// 返回值：字符串是确认读到的公告（'' 为确认没有公告，或存储值不合规时的默认值）；null 是「这次没读到」——
-// 读取失败（数据库不可达、缓存出错）或共享设置缓存未命中且数据库在截止时间内没有返回（冷库、连接挂起），
-// 横幅据此保留当前显示并在之后补读（announcement-banner.tsx），不把失败当成管理员清空了公告。
-// 截止后读取交给后台继续并写入共享设置缓存。构建期预渲染没有请求 runtime，按无公告写进静态 HTML。
-// 共享缓存里只有这一条全站公告，不放任何登录用户的状态。
+// 公开入口只返回公告，不暴露后台其余设置。根布局和前台横幅都经这里读，访客也会调用：
+// 只读共享缓存里的公告副本（后台保存时写入，public-announcement.ts），不查数据库，
+// 冷缓存时不会为访客唤醒数据库（docs/runbooks/production-neon.md §4）。
+// 返回值：字符串是确认的公告（'' 为没有公告或副本缺失，横幅隐藏）；null 是缓存读取出错，横幅保留当前显示并在之后补读。
+// 构建期预渲染没有请求 runtime，按无公告写进静态 HTML。共享缓存里只有这一条全站公告，不放任何登录用户的状态。
 export const getAnnouncement = createServerFn({ method: 'GET' })
   .middleware([publicRead])
   .handler(async (): Promise<string | null> => {
@@ -23,20 +20,7 @@ export const getAnnouncement = createServerFn({ method: 'GET' })
       return ''
     }
     try {
-      const read = getSetting(
-        { store: dbSettingStore(runtime.db), cache: runtime.cache },
-        'site.announcement',
-      )
-      const result = await readWithin(read, OPTIONAL_READ_DEADLINE_MS)
-      if (result.done) return result.value
-      runtime.background?.waitUntil(
-        read.then(
-          () => undefined,
-          (error) => log.warn('site.announcement_read_failed', { error }),
-        ),
-      )
-      log.warn('site.announcement_read_slow', { deadlineMs: OPTIONAL_READ_DEADLINE_MS })
-      return null
+      return await readPublicAnnouncement(runtime.cache)
     } catch (error) {
       log.warn('site.announcement_read_failed', { error })
       return null

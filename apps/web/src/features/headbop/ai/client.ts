@@ -10,13 +10,14 @@ export interface AiTask {
 }
 
 /**
- * 服务端明确答复的失败（带错误码）：请求已被拒收，没有预扣积分。
- * 断网、超时或无法解析的答复不是这种错误，结果不确定，重试要沿用同一个请求键。
+ * 服务端带错误码的答复。只有 4xx 是确认拒收（没建任务、没预扣积分）；
+ * 5xx（含网关 502、审核暂不可用 503）与断网、超时一样结果不确定，重试要沿用同一个请求键（submit-gate.ts）。
  */
 export class AiRequestError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    readonly status: number,
   ) {
     super(message)
   }
@@ -28,7 +29,11 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
   if (!response.ok) {
     const error = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error
     if (typeof error?.code === 'string')
-      throw new AiRequestError(error.code, typeof error.message === 'string' ? error.message : '')
+      throw new AiRequestError(
+        error.code,
+        typeof error.message === 'string' ? error.message : '',
+        response.status,
+      )
     throw new Error('AI_REQUEST_FAILED')
   }
   return body

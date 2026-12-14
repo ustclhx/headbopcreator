@@ -29,8 +29,8 @@ export const Route = createRootRoute({
     documentLang: getDocumentLang(location.pathname),
   }),
   loader: async () => {
-    // 公开页不为可选数据等冷库：公告读库有 500 ms 截止（server/optional-read.ts），超时按「暂未读到」返回，
-    // 横幅水合后补读；站点地址与统计配置只读环境变量，不访问数据库。
+    // 公开页不查数据库：公告只读共享缓存里的公开副本（admin/public-announcement.ts），
+    // 站点地址与统计配置只读环境变量。
     // 根加载数据会进入公开页的 HTML（分享页带共享缓存头），这里不放任何会话相关的内容：
     // 模拟登录横幅在水合后自行读取（impersonation-banner.tsx）。
     const [announcement, appUrl, { plausible, pvuv }] = await Promise.all([

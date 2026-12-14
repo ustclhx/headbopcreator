@@ -13,6 +13,7 @@ import {
 import { AppError } from '@headbopcreator/shared'
 import { eq, sql } from 'drizzle-orm'
 import type { AdminActionScope } from './action.ts'
+import { writePublicAnnouncement } from './public-announcement.ts'
 import type { RuntimeSettingsInput } from './settings-schema.ts'
 
 export const RUNTIME_SETTING_KEYS = [
@@ -143,4 +144,23 @@ export async function invalidateRuntimeSettings(
   keys: readonly string[] = RUNTIME_SETTING_KEYS,
 ) {
   await Promise.all(keys.map((key) => cache.delete(`setting:${key}`)))
+}
+
+/**
+ * 设置写入提交后刷新缓存：删掉运行时设置缓存，公告另写一份公开副本（访客只读它，见 public-announcement.ts）。
+ * 设置页与 MCP settings.set 都经此刷新，公告无论从哪里改，访客都立即看到。
+ */
+export async function refreshRuntimeSettingsCache(
+  cache: { delete(key: string): Promise<void>; put(key: string, value: string): Promise<void> },
+  entries: readonly (readonly [string, unknown])[],
+) {
+  await Promise.all([
+    invalidateRuntimeSettings(
+      cache,
+      entries.map(([key]) => key),
+    ),
+    ...entries
+      .filter(([key]) => key === 'site.announcement')
+      .map(([, value]) => writePublicAnnouncement(cache, String(value))),
+  ])
 }
