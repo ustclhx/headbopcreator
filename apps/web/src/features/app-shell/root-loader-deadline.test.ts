@@ -127,6 +127,16 @@ async function sessionCookie() {
   return `${context.authCookies.sessionToken.name}=${encodeURIComponent(value)}`
 }
 
+/** 上一条用例留在后台的读取（定价目录刷新）可能稍后才连上挂起端口：等连接数 200 ms 不变再取基数 */
+async function settledConnections() {
+  let last = -1
+  while (last !== connections) {
+    last = connections
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  return connections
+}
+
 async function timed<T>(run: () => Promise<T>) {
   const started = performance.now()
   const value = await run()
@@ -139,12 +149,12 @@ const loadRoot = () => (RootRoute.options.loader as () => Promise<Record<string,
 const loadPricing = () => (PricingRoute.options.loader as () => Promise<unknown>)()
 
 describe('数据库挂起时公开页的根布局与定价加载按时返回', () => {
-  it('匿名请求：公告超时按「暂未读到」返回并交给后台继续', async () => {
+  it('匿名请求：公告只读缓存（冷缓存按无公告），定价按时返回', async () => {
     state.request = new Request('https://app.example/pricing')
     const [root, pricing] = await Promise.all([timed(loadRoot), timed(loadPricing)])
     expect(root.ms).toBeLessThan(LIMIT_MS)
     expect(pricing.ms).toBeLessThan(LIMIT_MS)
-    expect(root.value).toMatchObject({ announcement: null })
+    expect(root.value).toMatchObject({ announcement: '' })
     expect(pricing.value).toMatchObject({ plans: examplePricingCatalog().plans, snapshot: true })
     // 构建快照态的可买状态未确认：结构化数据不输出套餐报价，也就不会宣称缺货
     const head = (PricingRoute.options.head as (context: unknown) => unknown)({
@@ -152,8 +162,8 @@ describe('数据库挂起时公开页的根布局与定价加载按时返回', (
       loaderData: pricing.value,
     })
     expect(JSON.stringify(head)).not.toMatch(/Product|OutOfStock/)
-    // 公告读取与目录刷新都在后台继续
-    expect(background.length).toBeGreaterThanOrEqual(2)
+    // 目录刷新在后台继续；公告不读数据库，不留后台读取
+    expect(background.length).toBeGreaterThanOrEqual(1)
   })
 
   it('带有效签名会话：根加载不读会话，加载数据与匿名请求相同（会进入可共享缓存的公开页 HTML）', async () => {
@@ -203,7 +213,7 @@ describe('数据库挂起时带会话的 server function 请求不被语言中�
     ['有同源 Referer', { referer: 'https://app.example/zh/pricing' }],
     ['没有 Referer', {}],
   ])('公开读取（定价快重读）%s：不连接数据库，按时返回', async (_name, headers) => {
-    const before = connections
+    const before = await settledConnections()
     const { value, ms } = await serverFn(
       { ...(await publicReadHeaders()), ...headers },
       quickReread,

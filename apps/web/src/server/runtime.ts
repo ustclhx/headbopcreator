@@ -51,6 +51,9 @@ export interface WebRuntime {
       readonly INDEXNOW_KEY?: string | undefined
       /** 组件预览页 /dev/ui 开关，仅 `true` 时开放（features/ui-preview） */
       readonly UI_PREVIEW?: string | undefined
+      /** AI 生成照片审核的提示词与判定配置（Workers secrets，features/headbop/ai/photo-review.ts） */
+      readonly MODERATION_PROMPT?: string | undefined
+      readonly MODERATION_CONFIG?: string | undefined
     } & AiFaultInjectionEnv
   readonly db: Database
   /** 公开读取保留目标自身的缓存策略，不拥有连接池。 */

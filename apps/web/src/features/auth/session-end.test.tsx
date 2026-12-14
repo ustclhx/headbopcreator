@@ -382,6 +382,11 @@ describe('signInDestination 与 signInCallbackURL 回跳校验', () => {
     ['/app/u-1/billing?tab=a', '/app/u-1/billing?tab=a'],
     ['/app/u-1?returnTo=%2Fapp%2Fu-1', '/app/u-1?returnTo=%2Fapp%2Fu-1'],
     [invitation, invitation],
+    // 本站：从 AI 生成页、定价页和购买入口登录后回到原页
+    ['/create', '/create'],
+    ['/create?mode=video', '/create?mode=video'],
+    ['/pricing', '/pricing'],
+    ['/buy', '/buy'],
   ])('放行合法的应用区与邀请回跳：%s', (target, expected) => {
     expect(signInDestination(`?redirect=${encodeURIComponent(target)}`)).toBe(expected)
   })
@@ -395,7 +400,9 @@ describe('signInDestination 与 signInCallbackURL 回跳校验', () => {
     '/app/../login',
     '/app-evil',
     '/account-evil',
-    '/pricing',
+    '/pricing/../admin',
+    '/create?mode=evil',
+    '/buy?next=https://evil.example',
     '/admin',
     '/app/u-1\r\nSet-Cookie: a=1',
     '/app/u-1#notifications',

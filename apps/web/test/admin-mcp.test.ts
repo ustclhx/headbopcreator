@@ -41,6 +41,7 @@ import {
   seedStudioOutput,
   seedStudioWorkspace,
 } from '../../../plugins/studio/test/works-fixtures.ts'
+import { readPublicAnnouncement } from '../src/features/admin/public-announcement.ts'
 import { templateConfig } from '../src/server/template-config.ts'
 import { adminCache, cacheValues, createAdminTestDb } from './admin-test-resources.ts'
 
@@ -892,6 +893,31 @@ describe.skipIf(!templateConfig.plugins['admin-mcp'])('管理员 MCP', () => {
       }
     },
   )
+
+  it('MCP 改公告后刷新访客读取的公开副本，预览不写', async () => {
+    const { db, connect, createAdmin } = setup()
+    const adminId = await createAdmin()
+    const { token } = await issueToken(db, adminId, true)
+    const client = await connect(token)
+    const key = 'site.announcement'
+    try {
+      cacheValues.delete('public:site.announcement')
+      await client.callTool({
+        name: 'settings.set',
+        arguments: { key, value: 'Preview', dryRun: true },
+      })
+      expect(await readPublicAnnouncement(adminCache)).toBe('')
+      await client.callTool({
+        name: 'settings.set',
+        arguments: { key, value: 'Maintenance tonight' },
+      })
+      expect(await readPublicAnnouncement(adminCache)).toBe('Maintenance tonight')
+    } finally {
+      await db.delete(setting).where(eq(setting.key, key))
+      cacheValues.delete('public:site.announcement')
+      await client.close()
+    }
+  })
 
   it.skipIf(!templateConfig.billing.enabled)(
     '设置功能模型后即时清除缓存，预览停用不落库，实际停用后立即沿用',

@@ -9,6 +9,8 @@ const NAV = [
   { href: '/presets', label: 'Presets' },
   { href: '/how-to-make-headbop-animation', label: 'How to' },
   { href: '/gif-export-tips', label: 'GIF tips' },
+  { href: '/create', label: 'AI' },
+  { href: '/pricing', label: 'Pricing' },
 ]
 
 // 触屏上链接自身上下内边距撑到 44（20 + 12 × 2），文字与左右间距不变；鼠标设备不变（add-ui-touch-targets 5.8）

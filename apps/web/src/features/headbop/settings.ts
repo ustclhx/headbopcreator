@@ -1,5 +1,6 @@
 // 工作台设置与地址栏查询串互转：分享链接、预设链接和页面入口都经过这里归一化。
 import { type CharacterId, resolveCharacterId } from './characters/index.ts'
+import { BPM_MAX, BPM_MIN } from './content.ts'
 import {
   BACKGROUNDS,
   type BackgroundId,
@@ -10,8 +11,8 @@ import {
   type StyleId,
 } from './engine.ts'
 
-export const BPM_MIN = 70
-export const BPM_MAX = 190
+// BPM 范围的单一来源在 content.ts（功能表与编辑器共用）
+export { BPM_MAX, BPM_MIN }
 
 export interface Settings {
   c: CharacterId

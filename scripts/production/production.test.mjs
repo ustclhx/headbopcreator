@@ -44,13 +44,13 @@ test('production drift, staging reuse and forbidden vars are reported', () => {
   config.env.staging.hyperdrive[0].id = 'f'.repeat(32)
   production.hyperdrive[0].id = config.env.staging.hyperdrive[0].id
   production.queues.producers[0].queue = 'email-staging'
-  production.vars.PAYMENT_MODE = 'live'
+  production.vars.PAYMENT_MODE = 'test'
   production.vars.UI_PREVIEW = 'true'
   const problems = checkEnvs('web', config)
   assert.ok(problems.includes('web: production is missing binding kv:CACHE'))
   assert.ok(problems.some((line) => line.includes('reuses staging resource id')))
   assert.ok(problems.includes('web: production references staging value email-staging'))
-  assert.ok(problems.includes('web: production must not set PAYMENT_MODE'))
+  assert.ok(problems.includes('web: production PAYMENT_MODE must be live'))
   assert.ok(problems.includes('web: production must not set UI_PREVIEW'))
 })
 
@@ -95,10 +95,10 @@ test('production jobs must declare a Cron profile that matches its triggers', ()
     ),
   )
   const mismatch = wrangler('jobs')
-  mismatch.env.production.triggers.crons = ['*/5 * * * *']
+  mismatch.env.production.triggers.crons = ['*/30 * * * *']
   assert.ok(
     checkEnvs('jobs', mismatch).includes(
-      'jobs: production crons do not match CRON_PROFILE=reduced',
+      'jobs: production crons do not match CRON_PROFILE=default',
     ),
   )
 })

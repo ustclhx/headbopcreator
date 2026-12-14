@@ -3,7 +3,7 @@ import { checkCi, ciRunsViaGh, isOnMainViaGit, policyEnv } from './release-polic
 
 /**
  * 生产发布前置校验：被发布的提交必须在 main 历史上，且该完整 SHA 有成功的 main push CI 运行；
- * 之后由 production environment 审批。headbopcreator 是纯静态站，没有 staging，不查 staging 发布记录。
+ * 之后由 production environment 审批。headbopcreator 没有 staging，不查 staging 发布记录。
  * CI 仅允许共享策略声明的绕过。只输出结论，不输出 API 响应正文。
  */
 export async function checkRelease(sha, { isOnMain, write = console.error, ...policy }) {

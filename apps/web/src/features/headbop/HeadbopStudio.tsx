@@ -3,6 +3,7 @@
 import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
 import { useLocation } from '@tanstack/react-router'
 import { type ChangeEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
 import { SoundPanel } from './audio/SoundPanel.tsx'
 import { useSound } from './audio/use-sound.ts'
@@ -100,6 +101,7 @@ export default function HeadbopStudio() {
   const [pickedCategory, setPickedCategory] = useState<CategoryId | null>(null)
   const category = pickedCategory ?? getCharacter(settings.c).category
   const [photo, setPhoto] = useState<PhotoState | null>(null)
+  const [aiTab, setAiTab] = useState(false)
   const [exportBeats, setExportBeats] = useState<(typeof EXPORT_BEATS)[number]>(8)
   const [canMp4, setCanMp4] = useState(false)
   // 首轮按能写音轨处理，挂载后探测；不支持时导出区改说明为无声
@@ -302,7 +304,10 @@ export default function HeadbopStudio() {
   function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (!file) return
+    if (file) loadPhoto(file)
+  }
+
+  function loadPhoto(file: Blob) {
     const url = URL.createObjectURL(file)
     const img = new Image()
     img.onload = () => {
@@ -324,6 +329,22 @@ export default function HeadbopStudio() {
     }
     img.src = url
   }
+
+  // AI 生成页「Load into 2D studio」把头像地址放在 sessionStorage，回到首页后载入照片模式
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时读一次
+  useEffect(() => {
+    const url = sessionStorage.getItem(AI_PHOTO_KEY)
+    if (!url) return
+    sessionStorage.removeItem(AI_PHOTO_KEY)
+    fetch(url)
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
+      .then(loadPhoto)
+      .catch(() =>
+        setStatus(
+          'Couldn’t load your AI avatar. Go back to download it, then upload it under Your photo.',
+        ),
+      )
+  }, [])
 
   function updatePhoto(patch: Partial<PhotoState>) {
     setPhoto((p) => (p ? { ...p, ...patch } : p))
@@ -703,13 +724,19 @@ export default function HeadbopStudio() {
           <Tabs
             aria-label="Head source"
             idPrefix="hb-mode"
-            selectedIndex={mode === 'character' ? 0 : 1}
-            onSelect={(i) => setMode(i === 0 ? 'character' : 'photo')}
+            selectedIndex={aiTab ? 2 : mode === 'character' ? 0 : 1}
+            onSelect={(i) => {
+              setAiTab(i === 2)
+              if (i < 2) setMode(i === 0 ? 'character' : 'photo')
+            }}
           >
             <TabsItem index={0} label="Built-in" />
             <TabsItem index={1} label="Your photo" />
+            <TabsItem index={2} label="AI" />
           </Tabs>
-          {mode === 'character' ? (
+          {aiTab ? (
+            <AiPanel />
+          ) : mode === 'character' ? (
             <>
               <fieldset aria-label="Character style" className="grid grid-cols-3 gap-2">
                 {CATEGORIES.map((c) => (
@@ -957,6 +984,115 @@ export default function HeadbopStudio() {
           </p>
         </Group>
       </div>
+    </div>
+  )
+}
+
+/** 「AI」页签：两种 AI 功能的入口，生成在需要登录的 /create 页完成。
+ *  打开页签时才查一次登录状态与余额（动态导入，首页首屏不带这段请求代码）；AI 未开放时只显示暂不可用。 */
+function AiPanel() {
+  if (!AI_OPEN)
+    return (
+      <div className="grid gap-2">
+        {(Object.keys(AI_MODES) as AiMode[]).map((key) => (
+          <AiCard key={key} mode={key} />
+        ))}
+        <p className="text-caption text-muted-foreground" role="status">
+          AI modes are coming soon. The 2D maker is free to use now.
+        </p>
+      </div>
+    )
+  return <AiPanelOpen />
+}
+
+function AiCard({ mode, href }: { mode: AiMode; href?: string }) {
+  const body = (
+    <>
+      <span className="flex items-center justify-between gap-2">
+        <span className="font-semibold">{AI_MODES[mode].name}</span>
+        <span className="whitespace-nowrap text-caption text-muted-foreground">
+          {AI_MODES[mode].credits} credits
+        </span>
+      </span>
+      <span className="text-caption text-muted-foreground">{AI_MODES[mode].line}</span>
+    </>
+  )
+  return href ? (
+    <a
+      href={href}
+      className="grid gap-1 rounded-xl border bg-background p-3 hover:bg-hover focus-visible:outline-2 focus-visible:outline-(--focus-ring)"
+    >
+      {body}
+    </a>
+  ) : (
+    <div className="grid gap-1 rounded-xl border bg-background p-3">{body}</div>
+  )
+}
+
+function AiPanelOpen() {
+  const [account, setAccount] = useState<{ credits: number } | null | undefined>(undefined)
+  const [pending, setPending] = useState(false)
+  useEffect(() => {
+    let alive = true
+    import('./ai/create.functions.ts')
+      .then(({ getHeadbopCreate }) => getHeadbopCreate({ data: {} }))
+      .then((page) => alive && setAccount({ credits: page.credits }))
+      .catch(() => alive && setAccount(null))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  async function signIn() {
+    setPending(true)
+    try {
+      const res = await fetch('/api/auth/sign-in/social', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'google',
+          callbackURL: '/create',
+          errorCallbackURL: '/login',
+        }),
+      })
+      const body = (await res.json()) as { url?: string }
+      if (body.url) {
+        window.location.assign(body.url)
+        return
+      }
+    } catch {}
+    window.location.assign('/login?redirect=%2Fcreate')
+  }
+
+  const pricing = (
+    <a href="/pricing" className="underline underline-offset-2">
+      Pricing
+    </a>
+  )
+  return (
+    <div className="grid gap-2">
+      {(Object.keys(AI_MODES) as AiMode[]).map((key) => (
+        <AiCard key={key} mode={key} href={`/create?mode=${key}`} />
+      ))}
+      {account === null ? (
+        <div className="grid gap-1">
+          <Button
+            variant="outline"
+            disabled={pending}
+            aria-busy={pending}
+            onClick={() => void signIn()}
+          >
+            Continue with Google
+          </Button>
+          <span className="text-caption text-muted-foreground">
+            New accounts get 10 free credits. {pricing}
+          </span>
+        </div>
+      ) : account ? (
+        <p className="text-caption text-muted-foreground">
+          {creditsText(account.credits)} left · {pricing}
+        </p>
+      ) : null}
     </div>
   )
 }

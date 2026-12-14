@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { examplePricingCatalog } from '../../../scripts/pricing-snapshot.ts'
 import { m } from '../../paraglide/messages.js'
 import { baseLocale, overwriteGetLocale } from '../../paraglide/runtime.js'
 import {
@@ -13,6 +12,7 @@ import {
   yearlySavings,
 } from './pricing-data.ts'
 import { PricingGroups, PricingHero, pricingKind } from './pricing-page.tsx'
+import { catalogWithTemplateSubscriptions } from './template-subscriptions.test-fixture.ts'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: React.ReactNode; to: string }) => (
@@ -25,7 +25,7 @@ vi.mock('@tanstack/react-router', () => ({
 beforeEach(() => overwriteGetLocale(() => baseLocale))
 afterEach(() => overwriteGetLocale(() => baseLocale))
 
-const plans = marketingPlans(examplePricingCatalog())
+const plans = marketingPlans(catalogWithTemplateSubscriptions())
 const subscriptions = plans.filter((plan) => plan.type === 'subscription')
 const packs = plans.filter((plan) => plan.type === 'credit_pack')
 const render = (input: readonly PricingPlan[], interval: 'month' | 'year' = 'month') =>
@@ -58,8 +58,8 @@ describe('定价页订阅与积分包并列（add-ui-design-system 8.7）', () =
     expect(monthly).toContain('$19<')
     expect(yearly).toContain('$190<')
     expect(yearly).not.toContain('$19<')
-    expect(monthly).toContain('$10<')
-    expect(yearly).toContain('$10<')
+    expect(monthly).toContain('$4.99<')
+    expect(yearly).toContain('$4.99<')
   })
 
   it('只有积分包时不显示周期切换与订阅组', () => {

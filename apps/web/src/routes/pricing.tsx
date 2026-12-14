@@ -1,26 +1,13 @@
 import { createFileRoute, notFound as featureNotFound, useRouter } from '@tanstack/react-router'
 import { type ReactNode, useEffect } from 'react'
 import { trackEvent } from '../features/analytics/track.ts'
+import { CreditPacks, PacksHero } from '../features/headbop/pricing-packs.tsx'
 import { MarketingShell } from '../features/marketing/marketing-shell.tsx'
 import { StaticPageBreadcrumb, staticTrail } from '../features/marketing/page-links.tsx'
 import { getMarketingPricing } from '../features/marketing/pricing.functions.ts'
-import {
-  groupPricingPlans,
-  marketingPlans,
-  packExpiryDays,
-} from '../features/marketing/pricing-data.ts'
+import { groupPricingPlans, marketingPlans } from '../features/marketing/pricing-data.ts'
 import { useLivePricing } from '../features/marketing/pricing-live.ts'
-import {
-  PricingBody,
-  PricingError,
-  PricingFacts,
-  PricingFaq,
-  PricingGroups,
-  PricingHero,
-  type PricingKind,
-  PricingSkeleton,
-  pricingKind,
-} from '../features/marketing/pricing-page.tsx'
+import { PricingBody, PricingError, PricingSkeleton } from '../features/marketing/pricing-page.tsx'
 import { originFromMatches, pageHead, staticPage } from '../features/seo/metadata.ts'
 import { mainLabel } from '../features/seo/page-links.ts'
 import { breadcrumbListData, pricingData } from '../features/seo/structured-data.ts'
@@ -50,22 +37,12 @@ export const Route = createFileRoute('/pricing')({
   },
 })
 
-function PricingFrame({
-  children,
-  facts,
-  kind,
-}: {
-  children: ReactNode
-  facts?: ReactNode
-  kind?: PricingKind
-}) {
+function PricingFrame({ children }: { children: ReactNode }) {
   return (
     <MarketingShell>
-      <StaticPageBreadcrumb path="/pricing" className="mx-auto max-w-6xl px-4 pt-12 md:px-8" />
-      <PricingHero kind={kind} />
-      {facts}
+      <StaticPageBreadcrumb path="/pricing" className="mx-auto max-w-6xl px-4 pt-6 md:px-8" />
+      <PacksHero />
       <PricingBody>{children}</PricingBody>
-      <PricingFaq />
     </MarketingShell>
   )
 }
@@ -89,18 +66,11 @@ function PricingPage() {
   const settled = status === 'ready'
   useEffect(() => trackEvent('paywall_view'), [])
   const groups = groupPricingPlans(marketingPlans(catalog))
-  const kind = pricingKind(groups)
-  const both = kind === 'both' && groups.subscriptions.length > 0
   return (
-    <PricingFrame
-      kind={kind}
-      facts={
-        settled && both ? <PricingFacts packExpiry={packExpiryDays(groups.creditPacks)} /> : null
-      }
-    >
+    <PricingFrame>
       {settled ? (
-        <PricingGroups
-          groups={groups}
+        <CreditPacks
+          packs={groups.creditPacks}
           paymentsAvailable={catalog.providers.some((provider) => provider.available)}
         />
       ) : status === 'unavailable' ? (

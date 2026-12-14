@@ -8,6 +8,8 @@ import {
 import { getAnnouncement } from '../features/admin/settings-announcement.functions.ts'
 import { ProductAnalytics } from '../features/analytics/analytics.tsx'
 import { analyticsHeadScripts } from '../features/analytics/head.ts'
+import { AnnouncementBanner } from '../features/app-shell/announcement-banner.tsx'
+import { ImpersonationBanner } from '../features/app-shell/impersonation-banner.tsx'
 import { RootError, RootNotFound } from '../features/app-shell/root-fallbacks.project.tsx'
 import { isAppAreaPath } from '../features/i18n/app-area.ts'
 import { getDocumentLang } from '../features/i18n/document-lang.isomorphic.ts'
@@ -27,8 +29,8 @@ export const Route = createRootRoute({
     documentLang: getDocumentLang(location.pathname),
   }),
   loader: async () => {
-    // 公开页不为可选数据等冷库：公告读库有 500 ms 截止（server/optional-read.ts），超时按「暂未读到」返回，
-    // 横幅水合后补读；站点地址与统计配置只读环境变量，不访问数据库。
+    // 公开页不查数据库：公告只读共享缓存里的公开副本（admin/public-announcement.ts），
+    // 站点地址与统计配置只读环境变量。
     // 根加载数据会进入公开页的 HTML（分享页带共享缓存头），这里不放任何会话相关的内容：
     // 模拟登录横幅在水合后自行读取（impersonation-banner.tsx）。
     const [announcement, appUrl, { plausible, pvuv }] = await Promise.all([
@@ -93,6 +95,7 @@ function RootErrorComponent({ error }: ErrorComponentProps) {
 
 function RootComponent() {
   const loaderData = Route.useLoaderData()
+  const { announcement } = loaderData
   const { htmlAttributes, documentLang } = Route.useRouteContext()
   // 后台侧栏、认证页脚与工作台侧边栏布局自带控件，路由也可用 staticData.floatingControls = false 声明不需要，
   // 避免浮动控件遮挡正文。
@@ -124,7 +127,8 @@ function RootComponent() {
       lang={documentLang}
     >
       <ProductAnalytics pvuvConfigured={'pvuv' in loaderData} />
-      {/* headbopcreator 是纯静态站，生产没有数据库与登录：不挂公告与模拟登录横幅，它们水合后会请求服务端函数 */}
+      <ImpersonationBanner />
+      <AnnouncementBanner initial={announcement} poll={!adminPage} />
       {templateConfig.i18n.enabled && !hasInlineControls && <LanguageControls />}
       <Outlet />
       {/* 语言提示条与首页记住语言：只在公开页、水合后挂载，服务端 HTML 中没有（multilingual-seo 4.2、4.4） */}

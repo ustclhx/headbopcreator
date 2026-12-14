@@ -16,6 +16,7 @@ import {
 import {
   invalidateRuntimeSettings,
   readRuntimeSetting,
+  refreshRuntimeSettingsCache,
   writeRuntimeSetting,
 } from '@web/features/admin/settings.ts'
 import { eq, sql } from 'drizzle-orm'
@@ -101,7 +102,7 @@ const settingsSet = defineAdminTool({
   adminAction: ({ key, value }) => ({ name: 'setting.update', input: { entries: [[key, value]] } }),
   async run(ctx, { key, value }) {
     const changes = await writeRuntimeSetting(ctx, key, value, ctx.dryRun)
-    ctx.afterCommit(() => invalidateRuntimeSettings(ctx.cache, [key]))
+    ctx.afterCommit(() => refreshRuntimeSettingsCache(ctx.cache, [[key, changes.newValue]]))
     return toolResult({ key, ...changes, dryRun: ctx.dryRun })
   },
   // 只有改动密钥类设置时才走确认（setting.update 的判定），值加密保存，不进 payload / display

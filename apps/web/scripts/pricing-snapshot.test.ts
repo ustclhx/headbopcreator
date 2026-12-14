@@ -23,11 +23,16 @@ describe('构建期定价快照', () => {
     expect(warn.mock.calls.flat().join(' ')).toContain('pricing.build_fallback')
   })
 
-  it('没有构建数据库配置时仍生成含月付、年付和积分包的快照', async () => {
+  it('没有构建数据库配置时仍生成含免费层和三档积分包的快照', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const catalog = await buildPricingSnapshot()
-    expect(catalog.plans.map((p) => p.key)).toEqual(['free', 'pro', 'team', 'credit_pack'])
-    expect(new Set(catalog.prices.map((p) => p.interval))).toEqual(new Set(['month', 'year', null]))
+    expect(catalog.plans.map((p) => p.key)).toEqual([
+      'free',
+      'credits_100',
+      'credits_300',
+      'credits_750',
+    ])
+    expect(new Set(catalog.prices.map((p) => p.interval))).toEqual(new Set([null]))
     expect(catalog.prices.every((p) => !p.available)).toBe(true)
   })
 })

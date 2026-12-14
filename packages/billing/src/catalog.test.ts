@@ -122,7 +122,7 @@ describe('offline catalog', () => {
     await seedCatalog(state.db)
     const free = state.plans.find((p) => p.key === 'free')
     expect(free?.features).toEqual(DEFAULT_FREE_FEATURES)
-    expect(state.prices).toHaveLength(10)
+    expect(state.prices).toHaveLength(6)
     expect(
       state.prices.every((p) => !p.active && String(p.providerPriceId).startsWith('unsynced:')),
     ).toBe(true)
@@ -139,24 +139,24 @@ describe('offline catalog', () => {
     await seedCatalog(state.db)
     await syncCatalog(state.db, [stripe, paypal])
     expect(state.plans).toHaveLength(4)
-    expect(state.prices.slice(0, 10)).toEqual(before)
-    expect(state.prices).toHaveLength(11)
+    expect(state.prices.slice(0, 6)).toEqual(before)
+    expect(state.prices).toHaveLength(7)
     // 同槽位里不在目录的旧价（金额 123）被当作被替换的旧价：本地停用、编号不变，并按停用状态同步到提供方
-    const historical = state.prices[10]
+    const historical = state.prices[6]
     expect(historical).toMatchObject({ active: false, providerPriceId: 'old-immutable' })
     for (const adapter of [stripe, paypal]) {
       const all = vi.mocked(adapter.syncPlan).mock.calls
       const retire = all.filter(([i]) => !i.price.active)
       expect(retire.every(([i]) => i.providerPriceId === 'old-immutable')).toBe(true)
       const calls = all.filter(([i]) => i.price.active)
-      expect(calls).toHaveLength(10)
+      expect(calls).toHaveLength(6)
       expect(calls.every(([i]) => i.plan.key !== 'free' && i.price.active)).toBe(true)
       expect(
         calls
-          .slice(5)
+          .slice(3)
           .every(([i]) => i.providerPriceId && !i.providerPriceId.startsWith('unsynced:')),
       ).toBe(true)
-      expect(calls[0]?.[0].idempotencyKey).toBe(calls[5]?.[0].idempotencyKey)
+      expect(calls[0]?.[0].idempotencyKey).toBe(calls[3]?.[0].idempotencyKey)
     }
   })
 
@@ -176,7 +176,7 @@ describe('offline catalog', () => {
     ).toBe(true)
     await seedCatalog(state.db)
     await syncCatalog(state.db, [stripe])
-    expect(state.prices.filter((p) => p.active)).toHaveLength(5)
+    expect(state.prices.filter((p) => p.active)).toHaveLength(3)
   })
 
   it('Stripe 已归档的价格：重跑保留原 Price ID、本地保持停用并提示（本地与远端都已停用后重跑）', async () => {
@@ -271,18 +271,18 @@ describe('套餐条款保护', () => {
     const state = memoryDb()
     await seedCatalog(state.db)
     await syncCatalog(state.db, [provider('stripe')], () => {})
-    const pro = EXAMPLE_CATALOG.find((entry) => entry.key === 'pro')
-    if (!pro) throw new Error('missing pro')
+    const pro = EXAMPLE_CATALOG.find((entry) => entry.key === 'credits_100')
+    if (!pro) throw new Error('missing credits_100')
     const original = pro.credits
     try {
       pro.credits = original + 1500
       await expect(seedCatalog(state.db)).rejects.toThrow(
-        /Plan pro: credits .* already has synced prices\. Repricing may only change amounts/,
+        /Plan credits_100: credits .* already has synced prices\. Repricing may only change amounts/,
       )
       await expect(syncCatalog(state.db, [provider('stripe')], () => {})).rejects.toBeInstanceOf(
         CatalogTermsChangedError,
       )
-      expect(state.plans.find((p) => p.key === 'pro')?.credits).toBe(original)
+      expect(state.plans.find((p) => p.key === 'credits_100')?.credits).toBe(original)
     } finally {
       pro.credits = original
     }
@@ -291,13 +291,13 @@ describe('套餐条款保护', () => {
   it('套餐还没有同步过的价格（只有占位）时，允许改积分', async () => {
     const state = memoryDb()
     await seedCatalog(state.db)
-    const pro = EXAMPLE_CATALOG.find((entry) => entry.key === 'pro')
-    if (!pro) throw new Error('missing pro')
+    const pro = EXAMPLE_CATALOG.find((entry) => entry.key === 'credits_100')
+    if (!pro) throw new Error('missing credits_100')
     const original = pro.credits
     try {
       pro.credits = original + 1500
       await seedCatalog(state.db)
-      expect(state.plans.find((p) => p.key === 'pro')?.credits).toBe(original + 1500)
+      expect(state.plans.find((p) => p.key === 'credits_100')?.credits).toBe(original + 1500)
       expect(await catalogTermsProblems(state.db)).toEqual([])
     } finally {
       pro.credits = original
