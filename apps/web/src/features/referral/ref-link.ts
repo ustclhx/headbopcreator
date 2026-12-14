@@ -11,3 +11,21 @@ export function withRef(link: string, code: string | null | undefined): string {
   url.searchParams.set('ref', code)
   return url.toString()
 }
+
+/** 带着邀请码去 Google 登录的标记：回跳后据此读一次归因结果，平时页面加载不请求 */
+export const REF_SIGNIN_KEY = 'headbop:ref-signin'
+
+/**
+ * 发起 Google 登录时随请求带上本标签页暂存的邀请码（Better Auth 的 additionalData，随登录状态回到服务端）。
+ * 服务端只在这次登录首次实际创建用户时归因；已有账号登录时邀请码被忽略。
+ */
+export function inviteSignInData(): { additionalData?: { ref: string } } {
+  try {
+    const ref = sessionStorage.getItem(REF_STORAGE_KEY)
+    if (!ref || !REF_CODE.test(ref)) return {}
+    sessionStorage.setItem(REF_SIGNIN_KEY, '1')
+    return { additionalData: { ref } }
+  } catch {
+    return {}
+  }
+}

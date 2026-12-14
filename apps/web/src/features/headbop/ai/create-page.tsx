@@ -369,6 +369,11 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
                   : 'I turned my photo into an AI avatar with Headbop Creator'
               }
               link={() => `${window.location.origin}/`}
+              copyLabel="Copy invite link"
+              copiedMessage={() =>
+                'Invite link copied (your AI result isn’t included—download it to share)'
+              }
+              onEarned={(added) => setCredits((c) => c + added)}
             />
           )}
         </div>

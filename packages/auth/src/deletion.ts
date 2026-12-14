@@ -376,7 +376,7 @@ export async function deleteAccount(options: Options) {
     await sql`delete from waitlist where email in ${sql(emails)}`
     await sql`delete from notification where user_id=${current.id}`
     await sql`delete from user_attribution where user_id=${current.id}`
-    // 邀请码随删号作废；referral 记录保留，邀请人名额与被邀请人的邮箱摘要不因删号回收
+    // 邀请码随删号作废；referral、signup_identity、share_bonus 保留：名额、Google 身份与邮箱摘要不因删号回收
     await sql`delete from referral_code where user_id=${current.id}`
     await sql`delete from analytics_delivery where event_key=${`sign_up:${current.id}`}`
     await sql`update "user" set email=${`deleted+${current.id}@invalid`},name='',image=null,locale=null,timezone=null,email_verified=false,two_factor_enabled=false,banned=true,ban_reason='Account deleted',ban_expires=null,updated_at=now() where id=${current.id}`

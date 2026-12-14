@@ -7,7 +7,7 @@ import { newId } from '@headbopcreator/shared'
 import { log } from '@headbopcreator/shared/log'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError } from 'better-auth/api'
+import { APIError, getOAuthState } from 'better-auth/api'
 import {
   admin,
   emailOTP,
@@ -49,6 +49,14 @@ export interface CreateAuthDeps {
   /** 可信运行时入口直接指定的已配置站点 ID（优先于请求 URL/Host 解析）。 */
   readonly site?: string | null | undefined
   readonly beforeUserCreate?: (user: { readonly email: string }, headers?: Headers) => Promise<void>
+  /**
+   * 首次实际创建用户、注册提交后调用（已有账号再次登录不会触发）。inviteCode 是 Google 登录时
+   * 随请求带来的邀请码（`additionalData.ref`，客户端提供、未经校验）。抛错只记日志不影响注册。
+   */
+  readonly onUserCreated?: (
+    user: { readonly id: string },
+    signup: { readonly inviteCode: string | null },
+  ) => Promise<void>
   /** 注册提交后调用；headers 缺失表示非浏览器请求。实现方自行兜底，抛错只记日志不影响注册。 */
   readonly onUserSignedUp?: (user: { readonly id: string }, headers?: Headers) => Promise<void>
   readonly deletionSteps?: readonly DeletionStep[]
@@ -67,6 +75,16 @@ export interface CreateAuthDeps {
     readonly id: string
     readonly email: string
   }) => Promise<unknown>
+}
+
+/** Google 回调里客户端随登录带来的邀请码（additionalData.ref）；不是 OAuth 回调或没带时为 null */
+async function oauthInviteCode(): Promise<string | null> {
+  try {
+    const ref = (await getOAuthState())?.ref
+    return typeof ref === 'string' && ref.length <= 32 ? ref : null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -159,6 +177,14 @@ export function createAuth(env: AuthEnv, db: Database, deps: CreateAuthDeps) {
                 )
               } catch (error) {
                 log.warn('analytics.sign_up_failed', { error })
+              }
+            }
+            // 后台代建账号不是本人注册，不登记注册身份、不归因邀请
+            if (deps.onUserCreated && !context?.path?.startsWith('/admin/')) {
+              try {
+                await deps.onUserCreated({ id: user.id }, { inviteCode: await oauthInviteCode() })
+              } catch (error) {
+                log.warn('referral.signup_failed', { error })
               }
             }
             // Better Auth defers create.after until registration commits. Keep the
