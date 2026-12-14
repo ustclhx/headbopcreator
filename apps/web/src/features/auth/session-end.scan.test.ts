@@ -28,6 +28,8 @@ const FORWARDS: Record<string, 'importers' | { file: string; name: string }> = {
 const EXEMPT: Record<string, string> = {
   'features/ai/chat-session.ts#getFollowUps': '回复后自动取推荐追问，不是使用者的操作，失败不提示',
   'features/ai/chat-session.ts#renameConversation': '首轮回复后自动起标题，不是使用者的操作',
+  'routes/buy.tsx#checkoutCustomer':
+    '路由加载时的服务端跳转，不是页面按钮：会话失效由 features/headbop/buy.ts 转成带回跳的登录，其余失败回账单页（buy.test.ts 守着）',
 }
 
 function files(dir: string): string[] {
