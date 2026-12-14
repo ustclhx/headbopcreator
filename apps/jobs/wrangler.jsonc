@@ -137,7 +137,7 @@
     },
     // add-cloud-production-neon 2.1：生产绑定与 staging 一一对应（production runbook §8.B）。
     // 模板生产资源已于 2026-10-18 拆除（docs/07 §0）：KV 与 Hyperdrive 为占位 ID，由 pnpm deploy:resources 解析。
-    // 无真实用户期间用 reduced Cron，开放支付前显式改回 default（成本基线见 production-neon §4）；不设 PAYMENT_MODE / AI_FAULT_INJECTION。
+    // 已开放支付，用 default Cron（成本基线见 production-neon §4）；PAYMENT_MODE 为 live，不设 AI_FAULT_INJECTION。
     "production": {
       "name": "headbopcreator-jobs-production",
       "observability": { "enabled": true, "head_sampling_rate": 1, "traces": { "enabled": false } },
@@ -145,10 +145,11 @@
       "preview_urls": false,
       "vars": {
         "SENTRY_ENVIRONMENT": "production",
+        "PAYMENT_MODE": "live",
         "APP_URL": "https://headbopcreator.com",
         "PLAUSIBLE_DOMAIN": "",
         "PLAUSIBLE_HOST": "",
-        "CRON_PROFILE": "reduced"
+        "CRON_PROFILE": "default"
       },
 
       "r2_buckets": [{ "binding": "FILES", "bucket_name": "headbopcreator-files-production" }],

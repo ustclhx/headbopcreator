@@ -141,7 +141,7 @@
       }
     },
     // add-cloud-production-neon 2.1：生产绑定与 staging 一一对应，不复用任何 staging ID（production runbook §8.B）。
-    // 不设 PAYMENT_MODE（Q9 前支付关闭）、AI_FAULT_INJECTION（生产禁止）与 UI_PREVIEW（组件预览页生产 404）；Turnstile 站点 headbopcreator-production 仅允许本项目的生产域名。
+    // PAYMENT_MODE 为 live（Stripe 正式账户）；不设 AI_FAULT_INJECTION（生产禁止）与 UI_PREVIEW（组件预览页生产 404）；Turnstile 站点 headbopcreator-production 仅允许本项目的生产域名。
     "production": {
       "name": "headbopcreator-web-production",
       "observability": { "enabled": true, "head_sampling_rate": 1, "traces": { "enabled": false } },
@@ -155,6 +155,7 @@
       "r2_buckets": [{ "binding": "FILES", "bucket_name": "headbopcreator-files-production" }],
       "vars": {
         "SENTRY_ENVIRONMENT": "production",
+        "PAYMENT_MODE": "live",
         "PLAUSIBLE_DOMAIN": "",
         "PLAUSIBLE_HOST": "",
         // pvuv 的公开 site id，可由 `pnpm growth:provision --only pvuv --write-config` 写入
