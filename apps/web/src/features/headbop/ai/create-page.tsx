@@ -41,13 +41,15 @@ function errorText(code: string) {
   if (code === 'RATE_LIMITED') return 'Too many requests. Wait a moment and try again.'
   if (code === 'STORAGE_QUOTA_EXCEEDED') return 'Storage limit reached.'
   if (code === 'WORKSPACE_READ_ONLY') return 'This account is read-only.'
-  if (code === 'TERMS_NOT_ACCEPTED') return 'Our photo rules have changed. Refresh the page.'
+  if (code === 'TERMS_NOT_ACCEPTED')
+    return 'Our photo rules have been updated. Refresh the page to continue.'
   if (code === 'AI_UNAVAILABLE') return 'AI modes are unavailable right now. No credits were used.'
   return 'Something went wrong. No credits were used. Try again.'
 }
 
 /** 没收到服务端答复：不知道是否已提交，重试沿用同一个请求键，不会重复扣积分 */
-const UNCONFIRMED = "We couldn't confirm your request. Try again. You won't be charged twice."
+const UNCONFIRMED =
+  "We couldn't tell if this went through. Try again. You won't spend credits twice."
 
 const POLL_LOST = 'Lost connection while checking status. Refresh the page before trying again.'
 
@@ -264,11 +266,12 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
             </div>
             <p className="text-caption text-muted-foreground">
               No celebrities or public figures, and no nudity, sexual, or violent content. We check
-              every photo before generating. See{' '}
+              every photo before generating. If generation fails, credits are refunded
+              automatically. See{' '}
               <a href="/terms" className="underline underline-offset-2">
                 Terms
               </a>
-              . Failed runs refund credits automatically.
+              .
             </p>
           </div>
 

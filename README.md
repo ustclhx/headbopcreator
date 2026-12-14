@@ -152,3 +152,14 @@ pnpm dev        # web 默认 http://localhost:3000，jobs 默认 8788
 GitHub 上手动运行「Deploy production」工作流（在 main 上，tag 留空即发布 main 当前提交，填旧 tag 或提交即回滚）。门禁是该提交在 main 上、main 的 CI 成功，再经 production 环境审批；本站没有 staging。
 
 工作流依次迁移数据库（`PRODUCTION_MIGRATION_DATABASE_URL`）、部署 jobs、部署 web，再做健康检查和 9 页冒烟。仓库的 production 环境需要配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和 `PRODUCTION_MIGRATION_DATABASE_URL`。
+
+本机手动发布只用一条命令，与工作流同序：
+
+```sh
+export CLOUDFLARE_API_TOKEN="$(security find-generic-password -s cloudflare-api-token -w)"
+export CLOUDFLARE_ACCOUNT_ID=170a06d37ad50396b19943eb6b77a21d
+export MIGRATION_DATABASE_URL="$(security find-generic-password -s headbop-production-neon-migrator-url -w)"
+node scripts/deploy/manual-production.mjs
+```
+
+脚本要求工作区没有未提交改动；先删旧产物再构建 jobs 与 web，核对 web 产物里的版本就是当前提交，然后迁移、部署 jobs、部署 web，最后核对 `/api/health` 报的版本和 14 个页面与爬虫文件。任一步失败立即退出，构建或核对没通过时不会调用 `wrangler deploy`（`scripts/deploy/manual-production.test.mjs` 守着）。不要手敲构建和部署命令。

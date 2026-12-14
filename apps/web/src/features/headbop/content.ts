@@ -5,7 +5,7 @@ export const SITE_NAME = 'Headbop Creator'
 export const SITE_URL = 'https://headbopcreator.com'
 export const CONTACT_EMAIL = 'contact@headbopcreator.com'
 export const SITE_SUMMARY =
-  'Free in-browser tool for making headbop animations synced to any BPM. Pick one of 29 original characters in 6 styles (animals, pixel & retro, doodles, cyber & street, food & things, and pop shapes) or use your own local photo, choose a motion and background, and export a looping GIF, WebM, or transparent PNG sticker. No sign-up and nothing uploaded in the free maker. Optional AI modes (sign-in, credits) turn a photo into a 2D avatar or a short headbop video.'
+  'Free in-browser tool for making headbop animations synced to any BPM. Pick one of 29 original characters in 6 styles (animals, pixel & retro, doodles, cyber & street, food & things, and pop shapes) or use your own photo, choose a motion and background, and export a looping GIF or WebM, or a transparent PNG sticker. No sign-up required, and nothing is uploaded in the free maker. Optional AI modes (sign-in and credits required) turn a photo into a 2D avatar or a short headbop video.'
 /** 编辑器 BPM 滑杆范围，功能表与编辑器共用 */
 export const BPM_MIN = 70
 export const BPM_MAX = 190
@@ -35,7 +35,7 @@ export const FEATURES_TABLE: Table = {
     ['BPM', `${BPM_MIN}–${BPM_MAX}\u00a0BPM`, '—', 'Auto'],
     ['Processing', 'In your browser', 'Cloud', 'Cloud'],
   ],
-  note: 'New accounts get 10 free credits. Failed runs refund credits automatically.',
+  note: 'New accounts get 10 free credits. If generation fails, credits are refunded automatically.',
 }
 
 /** 站点地图 lastmod：正文的最后更新日期 */
@@ -414,7 +414,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'The free 2D maker runs entirely in your browser. Any photo you use there stays on your device—we never receive, store, or see it, your settings, or your exported files.',
           'If you sign in with Google, we store your email address, name, and credit balance to run your account.',
-          'If you use an AI mode, the photo you upload and the AI result are stored with your account. Before generating, the photo is checked by an automated review that runs on Cloudflare Workers AI, then sent to our AI provider (fal.ai) to generate the result.',
+          'If you use an AI mode, the photo you upload and the AI result are stored in your account. Before generating, the photo is checked automatically using Cloudflare Workers AI and, if it passes, sent to our AI provider (fal.ai) to generate the result.',
           'Payments are handled by Stripe; we don’t see your card details.',
           'You can delete your account anytime in account settings.',
           'We use a privacy-friendly page counter (pvuv.ai) to count page views. It does not use cookies for advertising and does not build a profile of you.',
@@ -436,7 +436,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'The 2D maker is free to use; optional AI modes use paid credits. The service is provided as is, without warranties.',
           'Exports and AI results you generate are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports. If you use your own photo, make sure you have the right to use it.',
-          `AI modes: before each upload you must confirm: “${AI_CONSENT}” Photos of celebrities or public figures, and nudity, sexual, or violent content are not allowed. We check every photo automatically before generating and reject it if we can’t confirm it’s allowed; rejected photos use no credits. We may remove content and close accounts that break these rules.`,
+          `AI modes: Before each upload, you must confirm the statement “${AI_CONSENT}” Photos of celebrities or public figures, and nudity, sexual, or violent content are not allowed. We check every photo automatically before generating and reject it if we can’t confirm it’s allowed; rejected photos use no credits. We may remove content and close accounts that break these rules.`,
           'Credit packs are one-time purchases and expire 365 days after purchase. You can request a refund within 30 days of payment (subject to review); used credits are non-refundable. If an AI run fails, its credits are returned in full.',
           'Do not use the site to break the law or to overload the service.',
           `We may update these terms from time to time. Last updated ${CONTENT_UPDATED}.`,

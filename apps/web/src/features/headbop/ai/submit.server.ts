@@ -142,10 +142,12 @@ export interface PhotoReviewDeps {
 }
 
 const BLOCKED: Record<Exclude<PhotoReview, 'approved'>, string> = {
-  public_figure: 'This photo may show a celebrity or public figure. Use a photo of yourself.',
+  public_figure:
+    'This photo may show a celebrity or public figure. Try another photo you have permission to use.',
   sexual: 'This photo may contain nudity or sexual content.',
   violent: 'This photo may contain violent or graphic content.',
-  unsure: "We couldn't confirm this photo is allowed. Try a clear photo of yourself.",
+  unsure:
+    "We couldn't confirm this photo is allowed. Try another photo where the face is clearly visible.",
   unavailable: "We couldn't check this photo right now. Try again in a few minutes.",
 }
 
