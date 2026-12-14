@@ -45,6 +45,7 @@ import {
   BPM_MIN,
   clamp,
   DEFAULTS,
+  isOwnQueryWrite,
   parseSettings,
   type Settings,
   toQuery,
@@ -120,16 +121,23 @@ export default function HeadbopStudio() {
   const tapsRef = useRef<number[]>([])
   const dragRef = useRef<{ x: number; y: number } | null>(null)
   const lastSearch = useRef<string | null>(null)
+  // 最近一次写回地址栏、还没被路由回报的参数
+  const writtenQuery = useRef<string | null>(null)
   const videoExportRef = useRef<HTMLDivElement>(null)
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setSettings((s) => ({ ...s, [key]: value }))
 
-  // 挂载后应用查询串；之后站内跳转（如点预设）改变查询串时重新读取
+  // 挂载后应用查询串；之后站内跳转（如点预设）改变查询串时重新读取。
+  // 本页自己写回的参数会被路由回报一次，跳过它，否则载入的照片会被切回内置角色。
   useEffect(() => {
     if (searchStr === lastSearch.current) return
     const first = lastSearch.current === null
     lastSearch.current = searchStr
+    if (!first && isOwnQueryWrite(searchStr, writtenQuery.current)) {
+      writtenQuery.current = null
+      return
+    }
     setSettings(parseSettings(searchStr))
     setPickedCategory(null)
     if (!first) setMode('character')
@@ -142,6 +150,7 @@ export default function HeadbopStudio() {
     const qs = toQuery(settings)
     const id = setTimeout(() => {
       const url = `${window.location.pathname}?${qs}${window.location.hash}`
+      writtenQuery.current = qs
       window.history.replaceState(window.history.state, '', url)
     }, 250)
     return () => clearTimeout(id)

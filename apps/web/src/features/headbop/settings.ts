@@ -95,3 +95,11 @@ export function toQuery(s: Settings) {
   if (s.fx) q.set('fx', '1')
   return q.toString()
 }
+
+/**
+ * 地址栏的新查询串是否只是本页刚写回去的参数。路由会把 history.replaceState 也当作地址变化通知页面，
+ * 回写不能当成站内跳转处理，否则会把照片模式切回内置角色。按解析后的参数比较，不受查询串格式影响。
+ */
+export function isOwnQueryWrite(searchStr: string, written: string | null): boolean {
+  return written !== null && toQuery(parseSettings(searchStr)) === written
+}
