@@ -7,7 +7,8 @@ test('首页渲染', async ({ page }) => {
   const response = await page.goto('/')
   expect(response?.status()).toBe(200)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await expect(page.locator('section#features')).toBeVisible()
+  // 本站首页是动画工作台（替换了模板的营销首页）：预览画布渲染出来即首页可用
+  await expect(page.getByRole('img', { name: 'Headbop preview' })).toBeVisible()
 })
 
 test('定价页渲染', async ({ page }) => {

@@ -2,12 +2,8 @@ import { createDb, type Database, plan, planPrice } from '@headbopcreator/db'
 import { readLocalEnv } from '@headbopcreator/db/worktree-env'
 import { and, eq, inArray } from 'drizzle-orm'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import {
-  CatalogArchiveIncompleteError,
-  EXAMPLE_CATALOG,
-  seedCatalog,
-  syncCatalog,
-} from './catalog.ts'
+import { CatalogArchiveIncompleteError, seedCatalog, syncCatalog } from './catalog.ts'
+import { fixtureCatalog } from './catalog-fixture.ts'
 import type { PaymentProvider, PlanSyncInput } from './provider.ts'
 
 // 调价时停用旧价：新价就绪 → 归档远端旧价 → 同一事务里启用新价、停用旧价；任何一步失败保持原状，重跑收敛。
@@ -25,6 +21,15 @@ if (
   throw new Error('Catalog tests require an isolated headbopcreator_wt_* database')
 const db = createDb({ connectionString: url })
 afterAll(() => db.$client.end())
+
+// 用独立夹具目录（月付/年付订阅），与本站售卖目录无关；全部写入都在回滚的事务里
+const catalog = fixtureCatalog()
+const seed = (target: Database) => seedCatalog(target, catalog)
+const sync = (
+  target: Database,
+  providers: PaymentProvider[],
+  warn: (message: string) => void = () => {},
+) => syncCatalog(target, providers, warn, catalog)
 
 /**
  * 远端替身：记录每个价格是否可售；归档先读状态、已归档跳过；同一幂等键的响应（成功或失败）会被缓存重放，
@@ -107,11 +112,11 @@ async function repriced(
   await expect(
     db.transaction(async (tx) => {
       const fx = tx as unknown as Database
-      await seedCatalog(fx)
+      await seed(fx)
       const stripe = provider('stripe')
       const paypal = provider('paypal', false)
-      await syncCatalog(fx, [stripe, paypal], () => {})
-      const [pro] = await fx.select().from(plan).where(eq(plan.key, 'pro'))
+      await sync(fx, [stripe, paypal], () => {})
+      const [pro] = await fx.select().from(plan).where(eq(plan.key, 'fixture_pro'))
       if (!pro) throw new Error('Missing pro plan')
       const [current] = await fx
         .select()
@@ -126,7 +131,7 @@ async function repriced(
         )
       if (!current?.active) throw new Error('Expected the synced Pro monthly price to be active')
       await fx.update(planPrice).set({ amount: 1500 }).where(eq(planPrice.id, current.id))
-      await seedCatalog(fx)
+      await seed(fx)
       const [next] = await fx
         .select()
         .from(planPrice)
@@ -171,7 +176,7 @@ describe('调价时停用旧价（隔离库）', () => {
   it('成功：先本地切换再归档远端旧价，编号不变；键带旧价、新价和本次运行；重跑不再写远端、数据不变', async () => {
     await repriced(async (fx, ids, { stripe }) => {
       const warn = vi.fn()
-      await syncCatalog(fx, [stripe], warn)
+      await sync(fx, [stripe], warn)
       const after = await rows(fx, [ids.old, ids.next])
       expect(after[ids.next]?.active).toBe(true)
       expect(after[ids.old]).toMatchObject({ active: false, providerPriceId: ids.oldMapping })
@@ -189,7 +194,7 @@ describe('调价时停用旧价（隔离库）', () => {
         .where(and(eq(planPrice.provider, 'stripe'), eq(planPrice.active, true)))
       const slots = selling.map((p) => `${p.planId}|${p.interval}|${p.currency}`)
       expect(new Set(slots).size).toBe(slots.length)
-      await syncCatalog(fx, [stripe], () => {})
+      await sync(fx, [stripe], () => {})
       expect(stripe.writes).toEqual([ids.oldMapping])
       expect(await rows(fx, [ids.old, ids.next])).toEqual(after)
     })
@@ -200,10 +205,10 @@ describe('调价时停用旧价（隔离库）', () => {
       stripe.syncPlan.mockImplementationOnce(async () => {
         throw new Error('create failed')
       })
-      await expect(syncCatalog(fx, [stripe], () => {})).rejects.toThrow('create failed')
+      await expect(sync(fx, [stripe], () => {})).rejects.toThrow('create failed')
       expect(await selling(fx, ids)).toEqual({ old: true, next: false })
       expect(stripe.archivePrice).not.toHaveBeenCalled()
-      await syncCatalog(fx, [stripe], () => {})
+      await sync(fx, [stripe], () => {})
       expect(await selling(fx, ids)).toEqual({ old: false, next: true })
       expect(stripe.remoteActive.get(ids.oldMapping)).toBe(false)
     })
@@ -211,13 +216,13 @@ describe('调价时停用旧价（隔离库）', () => {
 
   it('本地提交失败：整体回滚，旧价照卖、新价不启用，远端不归档；重跑收敛', async () => {
     await repriced(async (fx, ids, { stripe }) => {
-      await expect(syncCatalog(failingSwitch(fx), [stripe], () => {})).rejects.toThrow(
+      await expect(sync(failingSwitch(fx), [stripe], () => {})).rejects.toThrow(
         'local switch failed',
       )
       expect(await selling(fx, ids)).toEqual({ old: true, next: false })
       expect(stripe.archivePrice).not.toHaveBeenCalled()
       expect(stripe.remoteActive.get(ids.oldMapping)).toBe(true)
-      await syncCatalog(fx, [stripe], () => {})
+      await sync(fx, [stripe], () => {})
       expect(await selling(fx, ids)).toEqual({ old: false, next: true })
       expect(stripe.remoteActive.get(ids.oldMapping)).toBe(false)
     })
@@ -226,12 +231,12 @@ describe('调价时停用旧价（隔离库）', () => {
   it('本地提交后、归档前中断：站内只卖新价，同步报错提示重跑；重跑补归档', async () => {
     await repriced(async (fx, ids, { stripe }) => {
       stripe.failNext.push(new Error('process interrupted'))
-      await expect(syncCatalog(fx, [stripe], () => {})).rejects.toBeInstanceOf(
+      await expect(sync(fx, [stripe], () => {})).rejects.toBeInstanceOf(
         CatalogArchiveIncompleteError,
       )
       expect(await selling(fx, ids)).toEqual({ old: false, next: true })
       expect(stripe.remoteActive.get(ids.oldMapping)).toBe(true)
-      await syncCatalog(fx, [stripe], () => {})
+      await sync(fx, [stripe], () => {})
       expect(stripe.remoteActive.get(ids.oldMapping)).toBe(false)
       expect(await selling(fx, ids)).toEqual({ old: false, next: true })
     })
@@ -244,9 +249,7 @@ describe('调价时停用旧价（隔离库）', () => {
       stripe.remoteActive.set(odd, true)
       stripe.failNext.push(new Error('rejected before request'))
       const warn = vi.fn()
-      await expect(syncCatalog(fx, [stripe], warn)).rejects.toBeInstanceOf(
-        CatalogArchiveIncompleteError,
-      )
+      await expect(sync(fx, [stripe], warn)).rejects.toBeInstanceOf(CatalogArchiveIncompleteError)
       const printed = warn.mock.calls.map(([line]) => String(line)).join('\n')
       expect(printed).toContain('[unrecognized price id]')
       expect(printed).not.toContain('secret-marker')
@@ -256,10 +259,10 @@ describe('调价时停用旧价（隔离库）', () => {
   it('归档失败被缓存（同键重放 500）：重跑换本次运行的新键，按远端实际状态补归档', async () => {
     await repriced(async (fx, ids, { stripe }) => {
       stripe.failNext.push(new Error('stripe 500'))
-      await expect(syncCatalog(fx, [stripe], () => {})).rejects.toBeInstanceOf(
+      await expect(sync(fx, [stripe], () => {})).rejects.toBeInstanceOf(
         CatalogArchiveIncompleteError,
       )
-      await syncCatalog(fx, [stripe], () => {})
+      await sync(fx, [stripe], () => {})
       expect(stripe.remoteActive.get(ids.oldMapping)).toBe(false)
       const [first, second] = stripe.keys
       expect(first).not.toBe(second)
@@ -269,30 +272,30 @@ describe('调价时停用旧价（隔离库）', () => {
 
   it('回滚用同步脚本、与调价同顺序：旧价在平台未恢复时不切换；在平台恢复旧价、目录改回旧金额后，同一事务切回旧价并停用远端新价', async () => {
     await repriced(async (fx, ids, { stripe }) => {
-      await syncCatalog(fx, [stripe], () => {})
+      await sync(fx, [stripe], () => {})
       const [next] = await fx.select().from(planPrice).where(eq(planPrice.id, ids.next))
       const nextMapping = next?.providerPriceId ?? ''
-      const proMonth = EXAMPLE_CATALOG.find((e) => e.key === 'pro')?.prices.find(
-        (p) => p.interval === 'month',
-      )
+      const proMonth = catalog
+        .find((e) => e.key === 'fixture_pro')
+        ?.prices.find((p) => p.interval === 'month')
       if (!proMonth) throw new Error('missing pro monthly catalog price')
       const amount = proMonth.amount
       try {
         // 目录改回旧金额，但还没在 Stripe 恢复旧价：不切换，新价照卖，提示先恢复
         proMonth.amount = 1500
         const warn = vi.fn()
-        await syncCatalog(fx, [stripe], warn)
+        await sync(fx, [stripe], warn)
         expect(await selling(fx, ids)).toEqual({ old: false, next: true })
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('is archived on the provider'))
         // 先在 Stripe 恢复旧价，再跑同步：同一事务切回旧价，提交后归档远端新价
         stripe.remoteActive.set(ids.oldMapping, true)
-        await syncCatalog(fx, [stripe], () => {})
+        await sync(fx, [stripe], () => {})
         expect(await selling(fx, ids)).toEqual({ old: true, next: false })
         expect(stripe.remoteActive.get(nextMapping)).toBe(false)
         // 回滚后再调价：目录改回新金额、在 Stripe 恢复目标新价后同步，按实际状态重新归档旧价
         proMonth.amount = amount
         stripe.remoteActive.set(nextMapping, true)
-        await syncCatalog(fx, [stripe], () => {})
+        await sync(fx, [stripe], () => {})
         expect(await selling(fx, ids)).toEqual({ old: false, next: true })
         expect(stripe.remoteActive.get(ids.oldMapping)).toBe(false)
       } finally {
@@ -305,10 +308,10 @@ describe('调价时停用旧价（隔离库）', () => {
     await expect(
       db.transaction(async (tx) => {
         const fx = tx as unknown as Database
-        await seedCatalog(fx)
+        await seed(fx)
         const paypal = provider('paypal', false)
-        await syncCatalog(fx, [paypal], () => {})
-        const [team] = await fx.select().from(plan).where(eq(plan.key, 'team'))
+        await sync(fx, [paypal], () => {})
+        const [team] = await fx.select().from(plan).where(eq(plan.key, 'fixture_team'))
         const [current] = await fx
           .select()
           .from(planPrice)
@@ -321,23 +324,21 @@ describe('调价时停用旧价（隔离库）', () => {
           )
         if (!current) throw new Error('Missing team yearly PayPal price')
         await fx.update(planPrice).set({ amount: 45000 }).where(eq(planPrice.id, current.id))
-        await seedCatalog(fx)
-        await expect(syncCatalog(failingSwitch(fx), [paypal], () => {})).rejects.toThrow(
+        await seed(fx)
+        await expect(sync(failingSwitch(fx), [paypal], () => {})).rejects.toThrow(
           'local switch failed',
         )
         expect(paypal.remoteActive.get(current.providerPriceId)).toBe(true)
         paypal.failNext.push(new Error('paypal 503'))
         const warn = vi.fn()
-        await expect(syncCatalog(fx, [paypal], warn)).rejects.toBeInstanceOf(
-          CatalogArchiveIncompleteError,
-        )
+        await expect(sync(fx, [paypal], warn)).rejects.toBeInstanceOf(CatalogArchiveIncompleteError)
         expect(warn).toHaveBeenCalledWith(
           expect.stringContaining('existing subscriptions keep renewing'),
         )
         const [old] = await fx.select().from(planPrice).where(eq(planPrice.id, current.id))
         expect(old).toMatchObject({ active: false, providerPriceId: current.providerPriceId })
         expect(paypal.remoteActive.get(current.providerPriceId)).toBe(true)
-        await syncCatalog(fx, [paypal], () => {})
+        await sync(fx, [paypal], () => {})
         expect(paypal.remoteActive.get(current.providerPriceId)).toBe(false)
         expect(paypal.writes).toEqual([current.providerPriceId])
         throw rollback

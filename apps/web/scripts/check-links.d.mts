@@ -12,6 +12,8 @@ export function hostRequest(
   baseUrl: string,
   hosts: ReadonlySet<string>,
 ): (url: string, headers?: Record<string, string>) => Promise<LinkResponse>
+/** preview Worker 实际使用的 APP_URL（.dev.vars 优先，其次 wrangler.json 的 vars） */
+export function previewAppUrl(serverDir?: string): string | undefined
 export function checkLinks(input: {
   baseUrl: string
   templateConfig: {
@@ -25,4 +27,6 @@ export function checkLinks(input: {
   cookieName?: string | undefined
   /** 除语言首页外抽样做 Accept-Language 对比的可索引页数，默认 3 */
   acceptLanguageSamples?: number | undefined
+  /** preview Worker 的 APP_URL，单站点时计为本站主机 */
+  previewAppUrl?: string | undefined
 }): Promise<{ result: LinkGraphResult; mode: string; config: LinkingConfig }>
