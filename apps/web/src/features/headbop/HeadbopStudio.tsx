@@ -12,8 +12,15 @@ import {
 } from 'react'
 import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { ACCENT_DOT, SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
-import { CHARACTER_IDS, CHARACTERS, type CharacterId, type PhotoHead } from './characters.ts'
-import { BPM_MAX, BPM_MIN } from './content.ts'
+import {
+  CATEGORIES,
+  type CategoryId,
+  type CharacterId,
+  charactersIn,
+  getCharacter,
+  type PhotoHead,
+  resolveCharacterId,
+} from './characters/index.ts'
 import {
   BACKGROUNDS,
   type BackgroundId,
@@ -30,89 +37,16 @@ import {
 } from './engine.ts'
 import { encodeGif } from './gif.ts'
 import { CharacterFace } from './PresetThumb.tsx'
+import {
+  BPM_MAX,
+  BPM_MIN,
+  clamp,
+  DEFAULTS,
+  parseSettings,
+  type Settings,
+  toQuery,
+} from './settings.ts'
 import { canEncodeOffline, encodeWebmOffline } from './webm-encode.ts'
-
-interface Settings {
-  c: CharacterId
-  s: StyleId
-  bpm: number
-  amp: number
-  bg: BackgroundId
-  bc: string
-  r: RatioId
-  top: string
-  bot: string
-  fx: boolean
-}
-
-const DEFAULTS: Settings = {
-  c: 'shiba',
-  s: 'classic',
-  bpm: 120,
-  amp: 1,
-  bg: 'radial',
-  bc: SOLID_COLORS[0],
-  r: '1:1',
-  top: '',
-  bot: '',
-  fx: false,
-}
-
-function clamp(v: number, lo: number, hi: number) {
-  return Math.min(hi, Math.max(lo, v))
-}
-
-function parseSettings(searchStr: string): Settings {
-  const q = new URLSearchParams(searchStr)
-  const pick = <T extends string>(key: string, list: readonly T[], fallback: T): T => {
-    const v = q.get(key)
-    return v !== null && (list as readonly string[]).includes(v) ? (v as T) : fallback
-  }
-  const num = (key: string, fallback: number, lo: number, hi: number) => {
-    const v = Number(q.get(key))
-    return q.get(key) !== null && Number.isFinite(v) ? clamp(v, lo, hi) : fallback
-  }
-  const bc = q.get('bc')
-  return {
-    c: pick('c', CHARACTER_IDS, DEFAULTS.c),
-    s: pick(
-      's',
-      STYLES.map((x) => x.id),
-      DEFAULTS.s,
-    ),
-    bpm: Math.round(num('bpm', DEFAULTS.bpm, BPM_MIN, BPM_MAX)),
-    amp: Math.round(num('amp', DEFAULTS.amp, 0.2, 2) * 100) / 100,
-    bg: pick(
-      'bg',
-      BACKGROUNDS.map((x) => x.id),
-      DEFAULTS.bg,
-    ),
-    bc: bc && /^#[0-9a-f]{6}$/i.test(bc) ? bc.toLowerCase() : DEFAULTS.bc,
-    r: pick(
-      'r',
-      RATIOS.map((x) => x.id),
-      DEFAULTS.r,
-    ),
-    top: (q.get('top') ?? '').slice(0, 40),
-    bot: (q.get('bot') ?? '').slice(0, 40),
-    fx: q.get('fx') === '1',
-  }
-}
-
-function toQuery(s: Settings) {
-  const q = new URLSearchParams()
-  q.set('c', s.c)
-  q.set('s', s.s)
-  q.set('bpm', String(s.bpm))
-  if (s.amp !== DEFAULTS.amp) q.set('amp', String(s.amp))
-  q.set('bg', s.bg)
-  if (s.bg === 'solid') q.set('bc', s.bc)
-  if (s.r !== DEFAULTS.r) q.set('r', s.r)
-  if (s.top) q.set('top', s.top)
-  if (s.bot) q.set('bot', s.bot)
-  if (s.fx) q.set('fx', '1')
-  return q.toString()
-}
 
 const TEMPO_PRESETS: { label: string; bpm: number; style?: StyleId }[] = [
   { label: 'Chill', bpm: 95 },
@@ -244,6 +178,9 @@ export default function HeadbopStudio() {
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
   const [applied, setApplied] = useState(false)
   const [mode, setMode] = useState<'character' | 'photo'>('character')
+  // 品类标签：没手动切换时跟随当前角色所在品类
+  const [pickedCategory, setPickedCategory] = useState<CategoryId | null>(null)
+  const category = pickedCategory ?? getCharacter(settings.c).category
   const [photo, setPhoto] = useState<PhotoState | null>(null)
   const [aiTab, setAiTab] = useState(false)
   const [videoSec, setVideoSec] = useState<(typeof VIDEO_SECONDS)[number]>(5)
@@ -271,6 +208,7 @@ export default function HeadbopStudio() {
     const first = lastSearch.current === null
     lastSearch.current = searchStr
     setSettings(parseSettings(searchStr))
+    setPickedCategory(null)
     if (!first) setMode('character')
     setApplied(true)
   }, [searchStr])
@@ -797,25 +735,38 @@ export default function HeadbopStudio() {
           {aiTab ? (
             <AiPanel />
           ) : mode === 'character' ? (
-            <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:grid sm:grid-cols-5 sm:px-0">
-              {CHARACTERS.map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  aria-pressed={settings.c === ch.id}
-                  aria-label={ch.name}
-                  title={ch.name}
-                  onClick={() => set('c', ch.id)}
-                  className={cn(
-                    'grid aspect-square size-16 shrink-0 place-items-center rounded-xl border-2 border-transparent bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring) sm:size-auto',
-                    settings.c === ch.id && 'scale-105',
-                  )}
-                  style={settings.c === ch.id ? SELECTED_TILE : undefined}
-                >
-                  <CharacterFace id={ch.id} className="size-full" />
-                </button>
-              ))}
-            </div>
+            <>
+              <fieldset aria-label="Character style" className="grid grid-cols-3 gap-2">
+                {CATEGORIES.map((c) => (
+                  <Chip
+                    key={c.id}
+                    active={c.id === category}
+                    onClick={() => setPickedCategory(c.id)}
+                    label={c.name}
+                  >
+                    {c.short}
+                  </Chip>
+                ))}
+              </fieldset>
+              <div className="-mx-3 flex gap-2 overflow-x-auto px-3 py-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0">
+                {charactersIn(category).map((ch) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    aria-pressed={settings.c === ch.id}
+                    aria-label={ch.name}
+                    title={ch.name}
+                    onClick={() => set('c', ch.id)}
+                    className={cn(
+                      'grid aspect-square size-16 shrink-0 place-items-center rounded-xl bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring) sm:size-auto',
+                    )}
+                    style={settings.c === ch.id ? SELECTED_TILE : undefined}
+                  >
+                    <CharacterFace id={ch.id} className="size-full" />
+                  </button>
+                ))}
+              </div>
+            </>
           ) : (
             <div className="grid gap-3">
               <label className="grid cursor-pointer place-items-center rounded-xl border-2 border-dashed p-4 text-center text-body hover:bg-hover">

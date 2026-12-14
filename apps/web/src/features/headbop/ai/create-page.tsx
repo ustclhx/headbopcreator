@@ -8,7 +8,7 @@ import {
   Label,
 } from '@headbopcreator/ui'
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react'
-import { SELECTED_TILE } from '../art-colors.ts'
+import { SELECTED_TILE, STUDIO } from '../art-colors.ts'
 import {
   AiRequestError,
   type AiTask,
@@ -213,12 +213,10 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
               setError(null)
             }}
             className={cn(
-              'grid gap-0.5 rounded-xl border-2 p-3 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-(--focus-ring) disabled:opacity-60',
-              mode === key ? 'bg-background' : 'border-transparent bg-muted',
+              'grid gap-0.5 rounded-xl p-3 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-(--focus-ring) disabled:opacity-60',
+              mode !== key && 'bg-muted',
             )}
-            style={
-              mode === key ? { ...SELECTED_TILE, color: SELECTED_TILE.borderColor } : undefined
-            }
+            style={mode === key ? { ...SELECTED_TILE, color: STUDIO.ink } : undefined}
           >
             <span className="font-semibold">{AI_MODES[key].short}</span>
             <span className={cn('text-caption', mode !== key && 'text-muted-foreground')}>
