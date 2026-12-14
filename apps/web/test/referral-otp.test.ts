@@ -1,4 +1,3 @@
-import { env } from 'cloudflare:workers'
 import type { AuthEmail } from '@headbopcreator/auth'
 import {
   ensureReferralCode,
@@ -10,7 +9,6 @@ import {
 } from '@headbopcreator/billing'
 import {
   account as authAccount,
-  createDb,
   creditGrant,
   creditLedger,
   member,
@@ -26,6 +24,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { REFERRAL_RULES } from '../src/features/referral/rules.ts'
 import { createWebAuth } from '../src/server/auth.ts'
 import { templateConfig } from '../src/server/template-config.ts'
+import { createAdminTestDb } from './admin-test-resources.ts'
 
 // 受邀的非 Gmail Google 新用户注册时邮箱按 0.24.0 规则未验证，邀请归因待定。之后若改用同一邮箱的
 // 验证码登录完成验证，Better Auth 会先删掉验证前挂上的全部登录方式（含这个 Google 身份）再标记已验证
@@ -36,7 +35,7 @@ const APP_URL = 'http://localhost:3000'
 const EMAIL_DOMAIN = `${newId()}.referral-otp-test.example`
 const ids: string[] = []
 const identities: string[] = []
-const db = createDb(env.HYPERDRIVE)
+const db = createAdminTestDb()
 
 /** 建账号与个人空间；google 为 Google 账号标识（不传则没有 Google 登录方式） */
 async function account(options: { email: string; verified: boolean; googleId?: string }) {
