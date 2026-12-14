@@ -1,3 +1,4 @@
+import { EMAIL_OTP_EXPIRES_IN_MINUTES } from '@headbopcreator/auth/otp-expiry'
 import { expect, type Page, type Response, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
 import { loginOtp, message, simulateClientIp, siteverifyFixtureResults } from './fixtures.ts'
@@ -81,6 +82,102 @@ test('验证码登录：申请验证码、提交后建立会话进入 /app', asy
   const session = await page.request.get('/api/auth/get-session')
   expect(session.ok()).toBe(true)
   expect((await session.json())?.user?.email).toMatch(/^e2e-.*@example\.com$/)
+})
+
+/** 带 {name} 占位的文案转成匹配任意数字的正则 */
+function messagePattern(key: string, placeholder: string) {
+  const [before = '', after = ''] = message(key)
+    .split(`{${placeholder}}`)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  return new RegExp(`^${before}\\d+${after}$`)
+}
+
+test('验证码第二步：冷却中显示倒计时，结束后用同一邮箱重发；标签页标题带站名', async ({ page }) => {
+  test.skip(!auth.emailOtp, '模板配置关闭了邮箱验证码')
+  await page.clock.install()
+  await page.goto('/login')
+  await expect(page).toHaveTitle(`${message('auth_sign_in')} | ${templateConfig.app.name}`)
+  const modeButton = page.getByRole('button', { name: message('auth_sign_in_with_email_code') })
+  if (await modeButton.isVisible()) await modeButton.click()
+  const form = page.getByRole('form', { name: message('auth_sign_in_with_email_code') })
+  const email = uniqueEmail()
+  await form.getByLabel(message('auth_email')).fill(email)
+  const sent = page.waitForResponse('**/api/auth/email-otp/send-verification-otp')
+  await form.getByRole('button', { name: message('auth_send_code') }).click()
+  expect((await sent).status()).toBe(200)
+  // 提示里的有效期与插件实际 expiresIn 同一来源
+  await expect(
+    form.getByText(
+      message('auth_we_sent_a_6_digit_code_to_it')
+        .replace('{email}', email)
+        .replace('{minutes}', String(EMAIL_OTP_EXPIRES_IN_MINUTES)),
+    ),
+  ).toBeVisible()
+
+  const countdown = form.getByRole('button', {
+    name: messagePattern('auth_resend_code_in', 'seconds'),
+  })
+  await expect(countdown).toBeDisabled()
+  await expect(
+    form.getByRole('button', { name: message('auth_use_a_different_email') }),
+  ).toBeVisible()
+
+  await page.clock.fastForward(61_000)
+  const resend = form.getByRole('button', { name: message('auth_resend_code'), exact: true })
+  await expect(resend).toBeEnabled()
+  const again = page.waitForResponse('**/api/auth/email-otp/send-verification-otp')
+  await resend.click()
+  const response = await again
+  expect(response.status()).toBe(200)
+  expect(response.request().postDataJSON()).toEqual({ email, type: 'sign-in' })
+  if (auth.turnstile) expect(response.request().headers()['x-turnstile-token']).toBeTruthy()
+  await expect(countdown).toBeDisabled()
+})
+
+test('验证码第二步：重发的人机验证失败后留在第二步重试，拿到新令牌只发送一次', async ({ page }) => {
+  test.skip(!auth.emailOtp || !auth.turnstile, '需要邮箱验证码与人机验证')
+  test.skip(process.env.E2E_REAL_TURNSTILE === '1', '用本地桩模拟小组件失败')
+  // send-otp 第 1 次渲染是第一步发码，第 2 次是第一次点重发（失败），第 3 次是重试
+  await stubTurnstile(page, { failRenders: { 'send-otp': [2] } })
+  await page.clock.install()
+  await page.goto('/login')
+  const modeButton = page.getByRole('button', { name: message('auth_sign_in_with_email_code') })
+  if (await modeButton.isVisible()) await modeButton.click()
+  const form = page.getByRole('form', { name: message('auth_sign_in_with_email_code') })
+  const email = uniqueEmail()
+  await form.getByLabel(message('auth_email')).fill(email)
+  const first = page.waitForResponse('**/api/auth/email-otp/send-verification-otp')
+  await form.getByRole('button', { name: message('auth_send_code') }).click()
+  expect((await first).status()).toBe(200)
+
+  const codeInput = form.getByLabel(message('auth_verification_code'))
+  await codeInput.fill('123')
+  const sends: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/auth/email-otp/send-verification-otp'))
+      sends.push(request.url())
+  })
+  await page.clock.fastForward(61_000)
+  const resend = form.getByRole('button', { name: message('auth_resend_code'), exact: true })
+  await resend.click()
+  await expect(
+    form.getByText(message('auth_human_verification_could_not_load_refresh_the_page')),
+  ).toBeVisible()
+  await expect(resend).toBeEnabled()
+  expect(sends).toEqual([])
+  await expect(codeInput).toHaveValue('123')
+
+  const again = page.waitForResponse('**/api/auth/email-otp/send-verification-otp')
+  await resend.click()
+  const response = await again
+  expect(response.status()).toBe(200)
+  expect(response.request().postDataJSON()).toEqual({ email, type: 'sign-in' })
+  await expect(
+    form.getByRole('button', { name: messagePattern('auth_resend_code_in', 'seconds') }),
+  ).toBeDisabled()
+  await page.clock.runFor(2_000)
+  expect(sends).toHaveLength(1)
+  await expect(codeInput).toHaveValue('123')
 })
 
 test('注册 → 进入 /app；退出后登录 → 进入 /app', async ({ page, context }) => {
