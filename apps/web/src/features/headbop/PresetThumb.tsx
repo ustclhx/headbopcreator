@@ -233,6 +233,8 @@ function bgFill(bg: BackgroundId, uid: string): ReactNode {
       )
     case 'solid':
       return <rect width="120" height="120" fill={ART.cffd84d} />
+    case 'green':
+      return <rect width="120" height="120" fill={ART.c00b140} />
     case 'radial':
       return (
         <>

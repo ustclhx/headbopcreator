@@ -1,6 +1,7 @@
 // 缩略图 SVG 的插画用色（与 Canvas 角色同色），不属于页面主题 token
 export const ART = {
   c23314a: '#23314a',
+  c00b140: '#00b140',
   c24104f: '#24104f',
   c2f2a36: '#2f2a36',
   c5ef0ff: '#5ef0ff',
