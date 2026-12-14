@@ -180,6 +180,7 @@ export default function HeadbopStudio() {
   const tapsRef = useRef<number[]>([])
   const dragRef = useRef<{ x: number; y: number } | null>(null)
   const lastSearch = useRef<string | null>(null)
+  const videoExportRef = useRef<HTMLDivElement>(null)
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setSettings((s) => ({ ...s, [key]: value }))
@@ -445,6 +446,16 @@ export default function HeadbopStudio() {
     }
   }
 
+  /** 「Export video」：滚到视频导出的拍数与格式，并把焦点放到当前拍数上 */
+  function showVideoExport() {
+    const el = videoExportRef.current
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus({
+      preventScroll: true,
+    })
+  }
+
   async function exportClip(container: Container) {
     const label = container === 'mp4' ? 'MP4' : 'WebM'
     const base = sceneRef.current!
@@ -698,16 +709,29 @@ export default function HeadbopStudio() {
           <Button type="button" variant="outline" onClick={tap}>
             Tap tempo
           </Button>
-          <Button
-            type="button"
-            variant="primary"
-            className="ml-auto font-bold"
-            disabled={busy !== null}
-            aria-busy={busy === 'gif'}
-            onClick={exportGif}
-          >
-            Download GIF
-          </Button>
+          {sound.choice === 'mute' ? (
+            <Button
+              type="button"
+              variant="primary"
+              className="ml-auto font-bold"
+              disabled={busy !== null}
+              aria-busy={busy === 'gif'}
+              onClick={exportGif}
+            >
+              Download GIF
+            </Button>
+          ) : (
+            // 有声音时主按钮带到视频导出（拍数与格式），GIF 没有声音
+            <Button
+              type="button"
+              variant="primary"
+              className="ml-auto font-bold"
+              disabled={busy !== null}
+              onClick={showVideoExport}
+            >
+              Export video
+            </Button>
+          )}
         </div>
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0">
           {TEMPO_PRESETS.map((t) => (
@@ -919,16 +943,20 @@ export default function HeadbopStudio() {
               PNG sticker
             </Button>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-body">Video length</span>
-            {EXPORT_BEATS.map((n) => (
-              <Chip key={n} active={exportBeats === n} onClick={() => setExportBeats(n)}>
-                {n} beats
-              </Chip>
-            ))}
-            <span className="text-caption text-muted-foreground tabular-nums">
-              {((exportBeats * 60) / settings.bpm).toFixed(1)}s
-            </span>
+          <div ref={videoExportRef} className="grid scroll-mt-36 gap-2">
+            <div className="flex items-center justify-between gap-2 text-body">
+              <span>Video length</span>
+              <span className="font-semibold tabular-nums">
+                {((exportBeats * 60) / settings.bpm).toFixed(1)}s
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {EXPORT_BEATS.map((n) => (
+                <Chip key={n} active={exportBeats === n} onClick={() => setExportBeats(n)}>
+                  {n} beats
+                </Chip>
+              ))}
+            </div>
           </div>
           <div className={cn('grid gap-2', canMp4 && 'grid-cols-2')}>
             <Button

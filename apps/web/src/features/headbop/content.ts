@@ -5,7 +5,7 @@ export const SITE_NAME = 'Headbop Creator'
 export const SITE_URL = 'https://headbopcreator.com'
 export const CONTACT_EMAIL = 'contact@headbopcreator.com'
 export const SITE_SUMMARY =
-  'Free in-browser tool for making headbop animations synced to any BPM. Use a built-in character or your own local photo, pick a motion and background, and export a looping GIF, WebM, or transparent PNG sticker. No sign-up, no server uploads, no AI.'
+  'Free in-browser tool for making headbop animations synced to any BPM. Use a built-in character or your own local photo, pick a motion and background, add a copyright-free built-in beat or your own audio, and export a looping GIF, a WebM or MP4 video with sound, or a transparent PNG sticker. No sign-up, no server uploads, no AI.'
 /** 站点地图 lastmod：正文的最后更新日期 */
 export const CONTENT_UPDATED = '2026-12-14'
 
@@ -79,7 +79,7 @@ const homeFaq: Faq[] = [
   },
   {
     q: 'Do you upload my files or use AI?',
-    a: 'No. Built-in characters and any photo you choose are processed right in your browser. Nothing is sent to a server, and no AI is used.',
+    a: 'No. Built-in characters, the built-in beats, and any photo or audio file you choose are processed right in your browser. Nothing is sent to a server, and no AI is used.',
   },
   {
     q: 'How do I match the nod to a song?',
@@ -365,7 +365,7 @@ export const PAGES: readonly SitePage[] = [
         heading: 'How it works',
         paragraphs: [
           'Headbop Creator is a small free tool for making characters nod to a beat. It started as a way to make tempo-accurate reaction loops without opening an animation app.',
-          'Built-in vector characters and your own photos are animated right in your browser. There’s no account, no server upload, and no AI.',
+          'Built-in vector characters and your own photos are animated right in your browser, and the built-in beats are synthesized there too. There’s no account, no server upload, and no AI.',
         ],
       },
     ],
@@ -380,7 +380,7 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'Data & privacy',
         paragraphs: [
-          'Animations are made entirely in your browser. Any photo you choose stays on your device—we never receive, store, or see your photos, settings, or exported files.',
+          'Animations are made entirely in your browser. Any photo or audio file you choose stays on your device—we never receive, store, or see your photos, audio, settings, or exported files.',
           'We use a privacy-friendly page counter (pvuv.ai) to count page views. It does not use cookies for advertising and does not build a profile of you.',
           'Our hosting provider (Cloudflare) processes standard request data such as IP address to deliver the site and block abuse.',
           `Questions? Email ${CONTACT_EMAIL}. Last updated ${CONTENT_UPDATED}.`,
@@ -399,7 +399,7 @@ export const PAGES: readonly SitePage[] = [
         heading: 'Using Headbop Creator',
         paragraphs: [
           'Headbop Creator is provided free and as is, without warranties.',
-          'Animations you export are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports. If you use your own photo, make sure you have the right to use it.',
+          'Animations you export are yours to use, including commercially. The built-in characters are original to this site and may be used in your exports. The built-in beats are made by code in your browser and are free to use in your exports, including commercially. If you use your own photo or audio, make sure you have the right to use it.',
           'Do not use the site to break the law or to overload the service.',
           `We may update these terms from time to time. Last updated ${CONTENT_UPDATED}.`,
         ],

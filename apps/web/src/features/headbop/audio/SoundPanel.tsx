@@ -37,9 +37,11 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
           </Chip>
         )}
       </div>
-      <p className="text-caption text-muted-foreground">
-        Copyright-free beats, made in your browser
-      </p>
+      {choice !== 'mute' && choice !== 'file' && (
+        <p className="text-caption text-muted-foreground">
+          Copyright-free beats, made in your browser
+        </p>
+      )}
 
       <label className="grid cursor-pointer place-items-center rounded-xl border-2 border-dashed p-3 text-center text-body hover:bg-hover">
         <span className="font-semibold">
