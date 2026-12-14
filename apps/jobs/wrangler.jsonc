@@ -4,7 +4,12 @@
   "main": "./src/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  "vars": { "SENTRY_ENVIRONMENT": "development", "PAYMENT_MODE": "test" },
+  // R2_ACCOUNT_ID / R2_FILES_BUCKET 供媒体任务给模型输入签名下载（storage presign），与 web 同名变量一致
+  "vars": {
+    "SENTRY_ENVIRONMENT": "development",
+    "PAYMENT_MODE": "test",
+    "R2_FILES_BUCKET": "headbopcreator-files"
+  },
 
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "headbopcreator-files" }],
   // 本地开发时 localConnectionString 指向主 checkout 的 headbopcreator_dev；
@@ -73,6 +78,8 @@
     "staging": {
       "name": "headbopcreator-jobs-staging",
       "vars": {
+        "R2_ACCOUNT_ID": "",
+        "R2_FILES_BUCKET": "headbopcreator-files-staging",
         "SENTRY_ENVIRONMENT": "staging",
         "APP_URL": "https://staging.headbopcreator.com",
         "PLAUSIBLE_DOMAIN": "",
@@ -144,6 +151,8 @@
       "workers_dev": false,
       "preview_urls": false,
       "vars": {
+        "R2_ACCOUNT_ID": "170a06d37ad50396b19943eb6b77a21d",
+        "R2_FILES_BUCKET": "headbopcreator-files-production",
         "SENTRY_ENVIRONMENT": "production",
         "PAYMENT_MODE": "live",
         "APP_URL": "https://headbopcreator.com",
