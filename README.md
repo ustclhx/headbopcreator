@@ -147,7 +147,11 @@ pnpm dev        # web 默认 http://localhost:3000，jobs 默认 8788
 
 ## 发布
 
-本站是纯静态站：生产只部署 web Worker，不建数据库、KV、R2 与队列，也不部署 jobs。合并到 main 后在本机发布：
+本站是纯静态站：生产只部署 web Worker，不建数据库、KV、R2 与队列，也不部署 jobs。
+
+GitHub 上手动运行「Deploy production」工作流（在 main 上，tag 留空即发布 main 当前提交，填旧 tag 或提交即回滚）：门禁是该提交在 main 上、main 的 CI 成功，再经 production 环境审批；需要仓库的 production 环境配置 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`。
+
+也可以在本机发布：
 
 ```sh
 CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… \

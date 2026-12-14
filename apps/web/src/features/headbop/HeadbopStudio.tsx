@@ -28,6 +28,7 @@ import {
 } from './engine.ts'
 import { encodeGif } from './gif.ts'
 import { CharacterFace } from './PresetThumb.tsx'
+import { canEncodeOffline, encodeWebmOffline } from './webm-encode.ts'
 
 const BPM_MIN = 70
 const BPM_MAX = 190
@@ -500,6 +501,38 @@ export default function HeadbopStudio() {
   }
 
   async function exportWebm() {
+    // 优先离线逐帧编码（webm-encode.ts）：帧数、帧间隔与时长固定，不受设备忙或切后台影响
+    if (canEncodeOffline()) {
+      setBusy('webm')
+      try {
+        const base = sceneRef.current!
+        const sc: Scene =
+          base.bg === 'transparent' ? { ...base, bg: 'solid', solid: SOLID_COLORS[5] } : base
+        const { seconds, beats } = loopBeats(videoSec, sc.bpm)
+        const FPS = 30
+        const blob = await encodeWebmOffline({
+          width: size.w,
+          height: size.h,
+          fps: FPS,
+          frames: Math.round(seconds * FPS),
+          draw: (ctx, i) => renderFrame(ctx, sc, size.w, size.h, i / FPS, { preview: false }),
+          onProgress: (r) => setStatus(`Creating WebM… ${Math.round(r * 100)}%`),
+        })
+        if (blob) {
+          download(blob, `${baseName}.webm`)
+          setStatus(
+            `WebM saved · ${beats} beats · ~${seconds.toFixed(1)}s${base.bg === 'transparent' ? ' (white background)' : ''}`,
+          )
+          return
+        }
+      } catch {
+        setStatus('Couldn’t export WebM. Try downloading a GIF instead.')
+        return
+      } finally {
+        setBusy(null)
+      }
+    }
+    // 不支持 WebCodecs 的浏览器：退回实时录制
     const mime = pickVideoMime()
     const probe = document.createElement('canvas')
     if (!mime || typeof probe.captureStream !== 'function') {

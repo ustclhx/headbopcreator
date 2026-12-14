@@ -109,7 +109,6 @@ function run(overrides = {}) {
   const lines = []
   const deps = {
     isOnMain: async () => true,
-    stagingRuns: async () => [{ head_sha: sha, status: 'completed', conclusion: 'success' }],
     ciRuns: async () => [
       {
         head_sha: sha,
@@ -126,17 +125,17 @@ function run(overrides = {}) {
   return checkRelease(target, deps).then((code) => ({ code, lines }))
 }
 
-test('accepts a main commit with a successful staging deployment', async () => {
+test('accepts a main commit with successful main CI (static site, no staging gate)', async () => {
   const { code, lines } = await run()
   assert.equal(code, 0)
-  assert.match(lines[0], /deployed to staging/)
+  assert.match(lines[0], /is on main$/)
 })
 
-test('rejects a commit that is not on main before querying staging runs', async () => {
+test('rejects a commit that is not on main before querying CI runs', async () => {
   let queried = false
   const { code, lines } = await run({
     isOnMain: async () => false,
-    stagingRuns: async () => {
+    ciRuns: async () => {
       queried = true
       return []
     },
@@ -144,20 +143,6 @@ test('rejects a commit that is not on main before querying staging runs', async 
   assert.equal(code, 1)
   assert.equal(queried, false)
   assert.match(lines[0], /not on main/)
-})
-
-test('rejects a commit without a successful staging deployment of the same SHA', async () => {
-  const other = 'b'.repeat(40)
-  for (const runs of [
-    [],
-    [{ head_sha: sha, status: 'completed', conclusion: 'failure' }],
-    [{ head_sha: other, status: 'completed', conclusion: 'success' }],
-    [{ head_sha: sha, status: 'in_progress', conclusion: null }],
-  ]) {
-    const { code, lines } = await run({ stagingRuns: async () => runs })
-    assert.equal(code, 1)
-    assert.match(lines[0], /no successful Deploy staging run/)
-  }
 })
 
 test('rejects abbreviated or malformed SHAs', async () => {
@@ -232,14 +217,13 @@ test('restore verification fails when any check is false and never prints creden
   assert.ok(lines.every((line) => !line.includes('secret-pw') && !line.includes('db.example')))
 })
 
-test('production requires successful main push CI in addition to staging', async () => {
+test('production requires successful main push CI', async () => {
   const { code } = await run({ ciRuns: async () => [] })
   assert.equal(code, 1)
 })
 
-test('testing CI bypass still requires main ancestry and staging success', async () => {
+test('testing CI bypass still requires main ancestry', async () => {
   assert.equal((await run({ phase: 'testing', isOnMain: async () => false })).code, 1)
-  assert.equal((await run({ phase: 'testing', stagingRuns: async () => [] })).code, 1)
 })
 
 test('site vars: staging must not share production site settings, web and jobs must agree', () => {
