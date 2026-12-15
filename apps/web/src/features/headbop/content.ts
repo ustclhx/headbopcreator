@@ -271,6 +271,36 @@ export const PAGES: readonly SitePage[] = [
     sections: [],
   },
   {
+    path: '/examples',
+    title: 'Headbop Examples',
+    headTitle: 'Headbop Examples and Downloads',
+    label: 'Examples',
+    group: 'tool',
+    description:
+      'Download looping headbop GIFs, transparent PNG stickers, or MP4s with sound. Open an example in the free maker and edit it.',
+    intro:
+      'Download a GIF, transparent PNG sticker, or MP4 with sound. Use Open in Maker to edit the setup.',
+    sections: [
+      {
+        heading: 'How we made these examples',
+        paragraphs: [
+          'We exported every sample from a preset in the free maker. Each card shows the dimensions, file size, and, for animations, the length of that download.',
+          'These examples use our original characters and built-in beats. You can use them in posts, streams, and commercial projects.',
+          'Open in Maker loads the character, motion, tempo, and background.',
+        ],
+      },
+      {
+        heading: 'Choose a file format',
+        list: [
+          'GIF loops without sound. Use it for reactions or emotes. Choose a transparent background in the maker if you need one.',
+          'PNG is a still image with a transparent background. Use it for stickers, thumbnails, or overlays.',
+          'MP4 works well for video posts and editors. The MP4 examples include sound. If you choose a transparent background in the maker, MP4 exports use white.',
+          'In the maker, use Download WebM if Download MP4 is unavailable. Sound depends on browser support.',
+        ],
+      },
+    ],
+  },
+  {
     path: '/how-to-make-headbop-animation',
     title: 'How to Make a Headbop Animation',
     label: 'How to make a headbop',

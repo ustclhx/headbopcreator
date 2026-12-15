@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { Route as ExamplesRoute } from '../../routes/examples.tsx'
 import { Route as GifRoute } from '../../routes/gif-export-tips.tsx'
+import { Route as HomeRoute } from '../../routes/index.tsx'
 import { Route as PresetsRoute } from '../../routes/presets.tsx'
 import { Route as VectorRoute } from '../../routes/vector-headbop-guide.tsx'
 import { isNoindexPath } from '../seo/private-paths.ts'
+import { EXAMPLES } from './examples-list.ts'
 import { PRESETS } from './presets.ts'
 
 const appUrl = 'https://preview.example'
@@ -11,12 +14,15 @@ const matches = [{ routeId: '__root__', loaderData: { appUrl } }]
 /** 经路由真实的 head 输出取 JSON-LD 与 <title>，路由里删掉注入就会失败 */
 function headOf(route: { options: { head?: unknown } }) {
   const head = route.options.head as (ctx: { matches: unknown }) => {
-    meta: { title?: string }[]
+    meta: { title?: string; name?: string; content?: string }[]
+    links?: { rel: string; href: string }[]
     scripts: { type: string; children: string }[]
   }
   const result = head({ matches })
   return {
     title: result.meta.find((meta) => meta.title)?.title,
+    description: result.meta.find((meta) => meta.name === 'description')?.content,
+    canonical: result.links?.find((link) => link.rel === 'canonical')?.href,
     data: result.scripts
       .filter((script) => script.type === 'application/ld+json')
       .map((script) => JSON.parse(script.children)),
@@ -53,6 +59,39 @@ describe('站内页结构化数据（经路由 head 输出）', () => {
       url: `${appUrl}${PRESETS[0]?.href}`,
     })
     expect(data.some((item) => item['@type'] === 'BreadcrumbList')).toBe(true)
+  })
+
+  it('/examples 是 CollectionPage + ItemList：每项带真实文件的 ImageObject / VideoObject 与面包屑', () => {
+    const { title, description, data } = headOf(ExamplesRoute)
+    expect(title?.length).toBeLessThanOrEqual(60)
+    expect(title?.toLowerCase()).toContain('headbop examples')
+    expect(description?.length).toBeLessThanOrEqual(160)
+    const collection = data.find((item) => item['@type'] === 'CollectionPage')
+    expect(collection.url).toBe(`${appUrl}/examples`)
+    const items = collection.mainEntity.itemListElement
+    expect(items).toHaveLength(EXAMPLES.length)
+    for (const [index, example] of EXAMPLES.entries()) {
+      const media = items[index].item
+      expect(media['@type']).toBe(
+        example.spec.mime.startsWith('video/') ? 'VideoObject' : 'ImageObject',
+      )
+      expect(media).toMatchObject({
+        contentUrl: `${appUrl}${example.file}`,
+        thumbnailUrl: `${appUrl}${example.preview}`,
+        encodingFormat: example.spec.mime,
+        width: { '@type': 'QuantitativeValue', value: example.spec.width, unitText: 'px' },
+        height: { '@type': 'QuantitativeValue', value: example.spec.height, unitText: 'px' },
+      })
+      if (media['@type'] === 'VideoObject') {
+        expect(media.uploadDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+        expect(media.duration).toMatch(/^PT[\d.]+S$/)
+      }
+    }
+    expect(data.some((item) => item['@type'] === 'BreadcrumbList')).toBe(true)
+  })
+
+  it('首页 canonical 是不带参数的首页（预设链接 /?c=… 的 HTML 与首页同一份）', () => {
+    expect(headOf(HomeRoute).canonical).toBe(`${appUrl}/`)
   })
 
   it.each([

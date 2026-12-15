@@ -59,10 +59,13 @@ export function pageBreadcrumbData(page: SitePage, { appUrl }: SiteHeadContext) 
   return breadcrumbListData([{ href: '/', label: SITE_NAME }], page.label, appUrl, 'en')
 }
 
-/** 预设列表页：CollectionPage 加 ItemList，列表项与页面上展示的预设卡片一一对应 */
+/**
+ * 列表页（预设、示例）：CollectionPage 加 ItemList，列表项与页面上展示的卡片一一对应。
+ * 列表项可带 item（如示例文件的 ImageObject / VideoObject）。
+ */
 export function collectionPageData(
   page: SitePage,
-  items: readonly { name: string; href: string }[],
+  items: readonly { name: string; href: string; item?: Record<string, unknown> }[],
   { appUrl }: SiteHeadContext,
 ) {
   return {
@@ -79,6 +82,7 @@ export function collectionPageData(
         position: index + 1,
         name: item.name,
         url: absoluteUrl(appUrl, item.href),
+        ...(item.item && { item: item.item }),
       })),
     },
   }
@@ -209,16 +213,25 @@ export function FaqList({ faq }: { faq: readonly Faq[] }) {
   )
 }
 
+/** 只经页脚与 /presets 正文进入、不进其他页 Keep reading 的页面 */
+const KEEP_READING_EXCLUDED = new Set(['/examples'])
+
 /** 指南页之间的互链 */
 function GuideLinks({ current }: { current: string }) {
-  const guides = PAGES.filter((page) => page.group !== 'site' && page.path !== current)
+  const guides = PAGES.filter(
+    (page) =>
+      page.group !== 'site' && page.path !== current && !KEEP_READING_EXCLUDED.has(page.path),
+  )
   return (
     <nav aria-label="Keep reading" className="grid gap-2 border-t pt-6">
       <p className="font-medium">Keep reading</p>
       <ul className="flex flex-wrap gap-x-6 gap-y-2">
         {guides.map((page) => (
           <li key={page.path}>
-            <a href={page.path} className="text-primary hover:underline">
+            <a
+              href={page.path}
+              className="text-primary underline underline-offset-4 dark:text-foreground"
+            >
               {page.label}
             </a>
           </li>

@@ -81,6 +81,16 @@ function PresetsPage() {
             </li>
           ))}
         </ul>
+        <p className="text-muted-foreground">
+          See{' '}
+          <a
+            href="/examples"
+            className="text-primary underline underline-offset-4 dark:text-foreground"
+          >
+            downloadable headbop examples
+          </a>{' '}
+          in GIF, MP4, and PNG.
+        </p>
       </div>
     </SitePageView>
   )
