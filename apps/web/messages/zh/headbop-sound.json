@@ -1,0 +1,4 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "headbop_waveform_label": "音频波形。高亮部分（{start} 到 {end}）会放进视频。"
+}

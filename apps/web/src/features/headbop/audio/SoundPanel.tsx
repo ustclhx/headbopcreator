@@ -3,13 +3,10 @@ import { Button } from '@headbopcreator/ui'
 import type { ChangeEvent } from 'react'
 import { Chip, Range } from '../controls.tsx'
 import { BEATS } from './beats.ts'
+import { formatTime } from './format-time.ts'
 import type { SoundState } from './use-sound.ts'
-
-function formatTime(sec: number) {
-  const m = Math.floor(sec / 60)
-  const s = sec - m * 60
-  return `${m}:${s.toFixed(1).padStart(4, '0')}`
-}
+import { Waveform } from './Waveform.tsx'
+import { maxStart } from './waveform-peaks.ts'
 
 export function SoundPanel({ sound }: { sound: SoundState }) {
   const { choice, file } = sound
@@ -69,11 +66,19 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
           <p className="truncate text-caption text-muted-foreground">
             {file.name} · {formatTime(file.buffer.duration)}
           </p>
+          <Waveform
+            file={file}
+            startSec={sound.startSec}
+            segmentSeconds={sound.segmentSeconds}
+            onStart={sound.setStartSec}
+            loopTime={sound.loopTime}
+            playing={sound.playing}
+          />
           <Range
             label="Start at"
             value={sound.startSec}
             min={0}
-            max={Math.max(0, Math.floor(file.buffer.duration * 10) / 10)}
+            max={maxStart(file.buffer.duration)}
             step={0.1}
             onChange={sound.setStartSec}
             display={formatTime(sound.startSec)}

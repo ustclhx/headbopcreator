@@ -1,0 +1,4 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "headbop_waveform_label": "Waveform of your audio. The highlighted part, {start} to {end}, goes into your video."
+}

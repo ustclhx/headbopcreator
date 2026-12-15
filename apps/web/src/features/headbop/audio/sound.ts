@@ -150,6 +150,18 @@ export class LivePlayer {
     if (this.live?.kind === 'file') this.live.offsetSec = offsetSec
   }
 
+  /** 本地音频当前听到的位置在片段里的秒数（扣除输出延迟）；没在播本地音频返回 null */
+  loopTime(): number | null {
+    const live = this.live
+    const ctx = this.ctx
+    if (!live || !ctx || live.kind !== 'file') return null
+    const elapsed = Math.max(
+      0,
+      ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - live.t0,
+    )
+    return elapsed - Math.floor(elapsed / live.seconds) * live.seconds
+  }
+
   /** 当前听到的拍相位（扣除输出延迟）；没在播放返回 null */
   phase(): number | null {
     const live = this.live
