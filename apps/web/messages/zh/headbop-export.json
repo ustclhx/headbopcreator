@@ -5,5 +5,6 @@
   "headbop_export_bridge_close_label": "关闭下载提示",
   "headbop_export_bridge_sign_in": "用 Google 登录试试 AI",
   "headbop_export_bridge_sign_in_note": "符合条件的新账号可领 {credits} 个免费 AI 积分。",
-  "headbop_export_bridge_open_ai": "打开 AI 工作室"
+  "headbop_export_bridge_open_ai": "打开 AI 工作室",
+  "headbop_export_png_failed": "无法导出 PNG，请重试。"
 }

@@ -3,19 +3,11 @@ import { useEffect, useId, useState } from 'react'
 import { m } from '../../paraglide/messages.js'
 import { templateConfig } from '../../server/template-config.ts'
 import { trackPvuvEvent } from '../analytics/track.ts'
-import { BANNED_ERROR, isLoginRedirect } from '../auth/session-end.ts'
 import { usePageLocale } from '../i18n/page-locale.ts'
 import { startGoogleSignIn } from './google-sign-in.ts'
 
 /** guest：明确是访客；member：明确已登录；其余（查询中、失败、被拒）都不显示提示 */
 type Identity = 'checking' | 'guest' | 'member' | 'unknown'
-
-/** 只有跳到普通登录页才是访客；封禁同样跳登录页，但带封禁错误码，不当访客 */
-function isGuestRedirect(error: unknown): boolean {
-  if (!isLoginRedirect(error)) return false
-  const href = (error as { options: { href?: string } }).options.href ?? ''
-  return new URL(href, 'http://x').searchParams.get('error') !== BANNED_ERROR
-}
 
 /**
  * 免费导出成功（文件已下载）之后的轻量提示：登录试 AI，或直达 AI 工作室。
@@ -32,8 +24,16 @@ export function PostExportCard({ aiOpen, onDismiss }: { aiOpen: boolean; onDismi
     let alive = true
     import('./ai/identity.functions.ts')
       .then(({ getHeadbopIdentity }) => getHeadbopIdentity())
-      .then(() => alive && setIdentity('member'))
-      .catch((error) => alive && setIdentity(isGuestRedirect(error) ? 'guest' : 'unknown'))
+      .then((result) => {
+        // 只接受服务端声明的两种身份，其他返回值一律不显示卡片
+        if (alive)
+          setIdentity(
+            result.identity === 'guest' || result.identity === 'member'
+              ? result.identity
+              : 'unknown',
+          )
+      })
+      .catch(() => alive && setIdentity('unknown'))
     return () => {
       alive = false
     }

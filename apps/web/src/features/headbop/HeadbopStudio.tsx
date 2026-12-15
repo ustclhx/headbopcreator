@@ -3,8 +3,10 @@
 import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
 import { useLocation } from '@tanstack/react-router'
 import { type ChangeEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { m } from '../../paraglide/messages.js'
 import { templateConfig } from '../../server/template-config.ts'
 import { trackPvuvEvent } from '../analytics/track.ts'
+import { usePageLocale } from '../i18n/page-locale.ts'
 import { ShareEarn } from '../referral/share-earn.tsx'
 import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
@@ -98,6 +100,7 @@ function pickVideoMime() {
 }
 
 export default function HeadbopStudio() {
+  const locale = usePageLocale()
   const searchStr = useLocation({ select: (l) => l.searchStr })
   // 首轮渲染用默认值，与预渲染的 HTML 一致；挂载后再读查询串（避免水合不一致）
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
@@ -627,7 +630,7 @@ export default function HeadbopStudio() {
       reportExport('png', false)
       setStatus('PNG sticker saved')
     } catch {
-      setStatus('Couldn’t export PNG. Try again.')
+      setStatus(m.headbop_export_png_failed({}, { locale }))
     } finally {
       setBusy(null)
     }
