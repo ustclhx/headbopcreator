@@ -15,7 +15,7 @@ const paymentSecrets = [
 // RESEND_API_KEY 只有 EMAIL_TRANSPORT=resend 需要；log 与 cloudflare 通道不缺它，所以只列为可选。
 const optionalSecrets = ['RESEND_API_KEY', 'AI_GATEWAY_TOKEN', 'SENTRY_DSN']
 const webOnlyOptionalSecrets = ['INDEXNOW_KEY']
-// pvuv 只写令牌：web 用于爬虫上报与服务端事件，jobs 用于 AI 生成结算后的 ai_generate_done；缺少时只是不上报
+// pvuv 只写令牌：web 用于爬虫上报，jobs 的事件队列消费者用它发送服务端事件；缺少时只是不上报
 const pvuvSecrets = ['PVUV_INGEST_TOKEN']
 // 缺少时仅文件签名入口返回 503，不阻断认证、营销页和不需要 S3 的清理 Cron。
 const storageSecrets = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']

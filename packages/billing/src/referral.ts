@@ -110,7 +110,7 @@ export async function getReferralStatus(db: Database, userId: string): Promise<R
 }
 
 export type ShareBonusResult =
-  | { status: 'granted'; credits: number; bonusId: string }
+  | { status: 'granted'; credits: number }
   | { status: 'already_claimed' | 'unverified' | 'blacklisted' | 'ineligible' }
 
 /**
@@ -161,7 +161,7 @@ export async function grantShareBonus(input: {
         return { status: 'already_claimed' }
       throw error
     }
-    return { status: 'granted', credits: rules.shareCredits, bonusId: created.id }
+    return { status: 'granted', credits: rules.shareCredits }
   })
 }
 

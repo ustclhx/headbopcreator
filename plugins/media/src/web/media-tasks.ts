@@ -90,24 +90,11 @@ import { z } from 'zod'
 export interface MediaHttpEnv extends MediaProviderEnv, AiFaultInjectionEnv {
   APP_URL?: string | undefined
 }
-/**
- * 站内 AI 生成随 Workflow 参数带上的 pvuv 关联：提交请求的 site、访客与派生好的事件 id
- * （apps/web/src/features/analytics/pvuv-server.ts 的 pvuvTaskContext），结算成功后 jobs 用它发 ai_generate_done。
- */
-export type MediaWorkflowPvuv = {
-  site: string
-  visitorId: string
-  eventId: string
-}
-export type MediaWorkflowParams = {
-  taskId: string
-  pvuv?: MediaWorkflowPvuv
-}
 export interface MediaHttpDeps {
   db: Database
   auth: AuthContextSource
   env: MediaHttpEnv
-  workflow: Capability<Workflow<MediaWorkflowParams>>
+  workflow: Capability<Workflow<{ taskId: string }>>
   rateLimiter: RateLimiter
   providerFactory?: (env: MediaHttpEnv, task: AiTask) => TaskMediaProvider
   entitlements?: (
@@ -376,12 +363,7 @@ export function handleMediaSubmit(request: Request, deps: MediaHttpDeps): Promis
  */
 export function handleHeadbopSubmit(
   request: Request,
-  deps: MediaHttpDeps & {
-    storage: Storage
-    review: PhotoReviewDeps
-    /** 新任务启动 Workflow 前取 pvuv 关联（同一操作的重放不再取）；不得抛错 */
-    pvuvContext?: (userId: string, taskId: string) => Promise<MediaWorkflowPvuv | undefined>
-  },
+  deps: MediaHttpDeps & { storage: Storage; review: PhotoReviewDeps },
 ): Promise<Response> {
   return response(async () => {
     assertHeadbopOpen()
@@ -412,14 +394,6 @@ export function handleHeadbopSubmit(
         headbop: true,
         prepareParams: () => prepareHeadbopParams(input.mode, input.fileId),
         validateInputFile: (upload) => assertHeadbopFile(upload, userId, input.mode),
-        ...(deps.pvuvContext
-          ? {
-              workflowParams: async (task: AiTask) => {
-                const pvuv = await deps.pvuvContext?.(userId, task.id)
-                return pvuv ? { pvuv } : {}
-              },
-            }
-          : {}),
       },
     )
     return Response.json({ taskId: task.id, status: task.status }, { status: 202 })
@@ -439,8 +413,6 @@ export type WorkspaceMediaDeps = Omit<MediaHttpDeps, 'auth' | 'rateLimiter'> & {
   validateInputFile?: (file: File, field: string) => void
   /** 站内 AI 生成入口（/api/headbop/generate）；其他入口不能提交 headbop 模型 */
   headbop?: true
-  /** 新任务启动 Workflow 时附加的参数（站内 AI 生成的 pvuv 关联）；不得抛错 */
-  workflowParams?: (task: AiTask) => Promise<Omit<MediaWorkflowParams, 'taskId'>>
 }
 
 /** 幂等键查重的时间范围：agent 工具的重放发生在同一轮的恢复中，远小于此范围 */
@@ -653,8 +625,7 @@ export async function submitWorkspaceMedia(
   const { task } = submitted
   if (!submitted.created) return task
   try {
-    const extra = deps.workflowParams ? await deps.workflowParams(task) : {}
-    await workflow.create({ id: task.id, params: { ...extra, taskId: task.id } })
+    await workflow.create({ id: task.id, params: { taskId: task.id } })
   } catch {
     await settleMediaTask(deps.db, {
       workspaceId: task.workspaceId,

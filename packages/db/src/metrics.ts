@@ -1,6 +1,7 @@
-import { sql as drizzleSql, type SQL } from 'drizzle-orm'
+import { sql as drizzleSql, eq, type SQL } from 'drizzle-orm'
 import type { PgColumn } from 'drizzle-orm/pg-core'
 import type { Sql, TransactionSql } from 'postgres'
+import type { Database } from './client.ts'
 import { user } from './schema/auth.ts'
 
 /** 连接或事务内的查询函数 */
@@ -57,6 +58,16 @@ export function isCountedUser(account: {
 }): boolean {
   if (account.testAccount) return false
   return !(account.role ?? '').split(',').some((role) => role.trim() === 'admin')
+}
+
+/** 是否计入 pvuv 统计：测试账号、管理员、已注销或封禁的账号都不计（isCountedUser 加封禁） */
+export async function pvuvCountedUser(db: Database, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ role: user.role, testAccount: user.testAccount, banned: user.banned })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1)
+  return Boolean(row && !row.banned && isCountedUser(row))
 }
 
 /**

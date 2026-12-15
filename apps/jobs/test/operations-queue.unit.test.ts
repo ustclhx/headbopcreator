@@ -91,7 +91,7 @@ it('事件队列里的 pvuv 消息交给 pvuv 发送，用 jobs 的只写令牌�
     const pvuv = {
       site: 'wtm9aiLj',
       visitorId: '2a9d93d6-29ac-4987-867d-876a44fe433f',
-      event: { name: 'purchase', id: 'f'.repeat(64), props: { amount: 900 }, ts: 1 },
+      event: { name: 'checkout_start', id: 'f'.repeat(64), props: { amount: 900 }, ts: 1 },
     }
     const ack = vi.fn()
     const business = vi.fn()

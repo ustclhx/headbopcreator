@@ -196,7 +196,7 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 
 ### 漏斗事件
 
-首页的「免费导出 → 点 AI → 注册 → AI 生成 → 分享 → 付费」漏斗在 pvuv 里看。事件名与属性固定，属性只带下表字段，不带邮箱、姓名、用户 ID 或 IP。
+首页的「免费导出 → 点 AI → 注册 → 分享 → 下单」漏斗在 pvuv 里看。AI 生成完成与付款成功两步还没有接入：这两步没有浏览器请求，要可靠地关联到下单、提交的访客，之后作为模板的通用能力单独做。事件名与属性固定，属性只带下表字段，不带邮箱、姓名、用户 ID 或 IP。
 
 | 事件 | 来源 | 触发位置 | 属性 |
 |---|---|---|---|
@@ -207,18 +207,16 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 | `sign_up` | web | 新用户创建并提交后（Better Auth `create.after`） | `entry`：`google` / `email_otp` / `github`（按创建用户的接口路径）；`has_referral`：注册时带了邀请码 |
 | `checkout_start` | web | 结账会话创建成功后（`checkoutCustomer`） | `plan`（套餐键）、`amount`（最小单位整数）、`currency` |
 | `share_credit_granted` | web | 分享奖励积分实际入账后（`claimShareCredits`） | `credits` |
-| `purchase` | web | 付款回调验签、去重、入账提交后（含后台重放） | 同 `checkout_start`；另带 pvuv 的 `revenue`（主单位）与 `currency` |
-| `ai_generate_done` | jobs | 媒体 Workflow 生成成功并结算积分后（结算之外的独立步骤里入队） | `mode`：`avatar` / `video`；`credits`：本次扣的积分 |
 
-浏览器事件经 `trackPvuvEvent`（`apps/web/src/features/analytics/track.ts`）进 `f.js` 的队列，门禁与页面统计相同：未配置 pvuv（本地、测试与 staging）、DNT / GPC、应用区（`/account`、`/app` 等）与敏感页都不发，所以个人页上的分享与「Copy invite link」不计入。登录的管理员、测试账号与管理员模拟登录在公开页也不发：第一次要发时向服务端问一次排除标记（`exclusion.functions.ts`，判定与服务端事件相同）。出错静默。
+浏览器事件经 `trackPvuvEvent`（`apps/web/src/features/analytics/track.ts`）进 `f.js` 的队列，门禁与页面统计相同：未配置 pvuv（本地、测试与 staging）、DNT / GPC、应用区（`/account`、`/app` 等）与敏感页都不发，所以个人页上的分享与「Copy invite link」不计入。登录的管理员、测试账号、封禁账号与管理员模拟登录在公开页也不发：第一次要发时向服务端问一次排除标记（`exclusion.functions.ts`，判定与服务端事件相同），只有明确没有登录才按访客；查询出错或断网时这次不发，下一次事件再查。
 
 服务端事件按 [pvuv 服务端事件](https://api.pvuv.ai/docs/server-events.md)（2026-12-15 核对）发到 `POST https://api.pvuv.ai/v1/sites/{site}/events`，与爬虫上报共用只写令牌 `PVUV_INGEST_TOKEN`：
 
-- 投递：业务提交之后，web 把事件放进 jobs 已有的事件队列（`EVENTS_QUEUE`，与计费后处理、运营通知同一队列），jobs 的消费者发送（`apps/jobs/src/notifications/pvuv.ts`）。按 pvuv 的应答正文判断：接收或判为重复即确认；拒收（逐条 `rejected`，或 400、401 等）不重试、只记日志；网络错误、超时、429、5xx 按队列退避重试，6 次仍失败进死信（落库并发运营告警）。入队失败只记日志，不影响注册、结账、领奖与付款的结果。
-- 事件 id：`HMAC-SHA256(BETTER_AUTH_SECRET, "pvuv:事件名:内部标识")` 的十六进制，内部标识分别是用户 id（`sign_up`）、结账幂等键（`checkout_start`）、分享奖励流水 id（`share_credit_granted`）、付款行 id（`purchase`）、AI 任务 id（`ai_generate_done`）。同一业务事件经回调重放、后台重放、队列重试都是同一个 id，由 pvuv 丢弃重复；原始支付单号、订单号与用户 id 不外发。
-- 访客：只用 pvuv 自己的 `_pv_id` Cookie（`visitor_id`），按 f.js 的格式只收小写 UUID v4，其他值丢弃；不调用 `identify`、不发 `user_id`。有浏览器请求的事件（注册、结账、领奖、AI 提交）只用这次请求的 Cookie，没有就不发。付款回调没有浏览器请求，用结账时记在 `pvuv_visitor` 表的 site 与访客（每个用户一行，只在结账时写；注销事务里删除，已注销或封禁的账号不再写入）。AI 生成在提交时把 site、访客与事件 id 随 Workflow 参数保存，结算后用它。测试账号、管理员与封禁账号不发。
-- site：按访问域名取 `PVUV_SITES`，未登记的域名用 `PVUV_SITE`，都没有就不发；付款回调与 AI 生成用下单、提交那次请求定下的 site，不另设兜底。目前只配置了单站。
-- 开关：web 需要 `PVUV_SITE`（或 `PVUV_SITES`）、`PVUV_INGEST_TOKEN` 与 `BETTER_AUTH_SECRET` 才入队；jobs 需要 `PVUV_INGEST_TOKEN` 才发送，没有时确认丢弃。生产需要 web 与 jobs 都设置 `PVUV_INGEST_TOKEN` secret（`wrangler secret put PVUV_INGEST_TOKEN --env production`，在 `apps/web`、`apps/jobs` 各执行一次）。自托管部署暂不上报。
+- 投递：业务提交之后，web 把事件放进 jobs 已有的事件队列（`EVENTS_QUEUE`，与计费后处理、运营通知同一队列），jobs 的消费者发送（`apps/jobs/src/notifications/pvuv.ts`）。按 pvuv 的应答正文判断：接收或判为重复即确认；拒收（逐条 `rejected`，或 400、401 等）不重试、只记日志；网络错误、超时、429、5xx 按队列退避重试，6 次仍失败进死信（落库并发运营告警）。入队失败只记日志，不影响注册、结账与领奖的结果。
+- 事件 id：入队时生成的 64 位十六进制，随队列消息重试不变，由 pvuv 丢弃重复；不依赖任何服务端密钥，不含用户 id 或订单号。`sign_up` 与 `share_credit_granted` 每个账号只提交一次，用随机数；`checkout_start` 用 `SHA-256("pvuv:checkout_start:结账幂等键")`，幂等键是页面为这次购买生成的随机 UUID，同一操作的重试得到同一 id。
+- 访客：只用 pvuv 自己的 `_pv_id` Cookie（`visitor_id`），按 f.js 的格式只收小写 UUID v4，其他值丢弃；不调用 `identify`、不发 `user_id`。三个服务端事件都只用触发它的那次浏览器请求的 Cookie，没有就不发，不在本库保存访客。测试账号、管理员与封禁账号不发。
+- site：按这次请求的访问域名取 `PVUV_SITES`，未登记的域名用 `PVUV_SITE`，都没有就不发，不另设兜底。目前只配置了单站。
+- 开关：web 需要 `PVUV_SITE`（或 `PVUV_SITES`）与 `PVUV_INGEST_TOKEN` 才入队；jobs 需要 `PVUV_INGEST_TOKEN` 才发送，没有时确认丢弃。生产需要 web 与 jobs 都设置 `PVUV_INGEST_TOKEN` secret（`wrangler secret put PVUV_INGEST_TOKEN --env production`，在 `apps/web`、`apps/jobs` 各执行一次）。生产的事件队列 `headbopcreator-events-production` 与死信队列 `headbopcreator-events-dlq-production` 要在发布前建好。自托管部署暂不上报。
 
 验收：在 pvuv 用 `get_breakdown`（`dimension: "goal"`）查看事件计数，用 `get_visitor_journey` 查看自己的访客：服务端事件排在浏览过的页面之后。
 

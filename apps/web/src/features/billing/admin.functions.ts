@@ -22,7 +22,6 @@ import { withAdminAction, withDelegatedAdminAction } from '../admin/action.serve
 import { adminMiddleware } from '../admin/admin.functions.ts'
 import { ADMIN_MAX_OFFSET, ADMIN_SORTS } from '../admin/list.ts'
 import { rethrowStepUpRequired } from '../admin/step-up/client.ts'
-import { enqueuePvuvPurchase } from '../analytics/pvuv-server.ts'
 import { enqueueServerAnalytics } from '../analytics/server.ts'
 import {
   listAdminPayments,
@@ -188,10 +187,6 @@ export const replayAdminWebhook = createServerFn({ method: 'POST' })
         }),
         onFailure: createCompensationFailureHandler(context.db),
         notify: async ({ delivery, events }) => {
-          // 重放才入账的付款同样发 pvuv 的 purchase：先于其他后处理入队、从不抛错，事件 id 与回调一致
-          for (const event of events)
-            if (event.type === 'payment.succeeded' && event.payment.status === 'succeeded')
-              await enqueuePvuvPurchase(queue, event.provider, event.payment.providerPaymentId)
           await queue.send(withRequestId({ v: 1, deliveryId: delivery.id }))
           // 首次处理失败的付款经重放才真正入账，此时才产生 payment_success。
           for (const event of events)

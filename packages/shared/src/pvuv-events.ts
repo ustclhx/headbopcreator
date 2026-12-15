@@ -1,7 +1,7 @@
 // pvuv.ai 服务端事件（https://api.pvuv.ai/docs/server-events.md，2026-12-15 核对）。
-// 注册、AI 生成、分享奖励、结账与付款在业务提交后由 web 放进 jobs 的事件队列，jobs 的消费者发送；
-// 失败按队列重试，超过次数进死信。访客只用 pvuv 自己的 `_pv_id` Cookie 关联（不调用 identify、
-// 不发 user_id、邮箱或 IP）；拿不到就不发。事件 id 由内部标识经 HMAC 派生，原始单号不外发。
+// 注册、分享奖励与结账在业务提交后由 web 放进 jobs 的事件队列，jobs 的消费者发送；
+// 失败按队列重试，超过次数进死信。访客只用触发事件那次浏览器请求的 `_pv_id` Cookie 关联（不调用 identify、
+// 不发 user_id、邮箱或 IP）；拿不到就不发。事件 id 入队时生成、随消息重试不变，不含任何本库标识。
 import { readCookie } from './analytics.ts'
 import { log } from './log.ts'
 
@@ -19,28 +19,18 @@ const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 /** pvuv 的 site id：公开值，只含字母数字 */
 const SITE_ID = /^[A-Za-z0-9_-]{1,64}$/
 const EVENT_ID = /^[0-9a-f]{64}$/
-const CURRENCY = /^[A-Z]{3}$/
 
-export const PVUV_SERVER_EVENTS = [
-  'sign_up',
-  'ai_generate_done',
-  'share_credit_granted',
-  'checkout_start',
-  'purchase',
-] as const
+export const PVUV_SERVER_EVENTS = ['sign_up', 'share_credit_granted', 'checkout_start'] as const
 export type PvuvServerEventName = (typeof PVUV_SERVER_EVENTS)[number]
 
 export type PvuvProps = Readonly<Record<string, string | number | boolean>>
 
 export interface PvuvServerEvent {
   readonly name: PvuvServerEventName
-  /** pvuvEventId 派生的 64 位十六进制：同一业务事件固定不变，pvuv 丢弃同 id 的重复 */
+  /** pvuvEventId 生成的 64 位十六进制：随队列消息重试不变，pvuv 丢弃同 id 的重复 */
   readonly id: string
   /** 只放事件约定的字段，不放个人信息 */
   readonly props: PvuvProps
-  /** 主单位金额（29.00 而不是 2900），只有 purchase 带 */
-  readonly revenue?: number
-  readonly currency?: string
   /** 业务发生时间（Unix 毫秒）：队列重试晚到时仍记在发生的时刻 */
   readonly ts: number
 }
@@ -77,24 +67,19 @@ export function pvuvVisitorFromHeaders(headers: Headers | null | undefined): str
 }
 
 /**
- * 事件 id：HMAC-SHA256(服务端密钥, `事件名:内部标识`) 的十六进制。内部标识是订单、任务、奖励流水等本库的 id；
- * 回调重放、后台重放、队列重试得到同一个值，由 pvuv 去重；不可逆，外部拿不到原始单号与用户 id。
+ * 事件 id（64 位十六进制），不依赖任何服务端密钥：
+ * - 不传 key：32 字节随机数。用于每次业务提交只入队一次的事件（注册、分享奖励入账），队列重试沿用消息里的 id。
+ * - 传 key：SHA-256(`pvuv:事件名:key`)。key 必须是页面为一次操作生成的随机 UUID（如结账的幂等键），
+ *   同一操作的重试得到同一 id 由 pvuv 去重；不可逆，外部拿不到原始键。
  */
-export async function pvuvEventId(
-  secret: string,
-  name: PvuvServerEventName,
-  internalId: string,
-): Promise<string> {
-  const encoder = new TextEncoder()
-  const key = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  )
-  const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(`pvuv:${name}:${internalId}`))
-  return Array.from(new Uint8Array(mac), (byte) => byte.toString(16).padStart(2, '0')).join('')
+export async function pvuvEventId(name: PvuvServerEventName, key?: string): Promise<string> {
+  const bytes =
+    key === undefined
+      ? crypto.getRandomValues(new Uint8Array(32))
+      : new Uint8Array(
+          await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`pvuv:${name}:${key}`)),
+        )
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 /** 队列消息的边界校验：只放行约定字段，其他消息返回 null */
@@ -124,13 +109,6 @@ export function parsePvuvQueueMessage(
       return null
     props[key] = prop
   }
-  const revenue =
-    typeof event.revenue === 'number' &&
-    Number.isFinite(event.revenue) &&
-    typeof event.currency === 'string' &&
-    CURRENCY.test(event.currency)
-      ? { revenue: event.revenue, currency: event.currency }
-      : {}
   return {
     pvuv: {
       site: input.site,
@@ -140,7 +118,6 @@ export function parsePvuvQueueMessage(
         id: event.id,
         props,
         ts: event.ts,
-        ...revenue,
       },
     },
     ...(typeof message.requestId === 'string' && /^[\w-]{1,64}$/.test(message.requestId)
@@ -177,9 +154,6 @@ export async function sendPvuvServerEvent(
               id: event.id,
               props: event.props,
               ts: event.ts,
-              ...(event.revenue === undefined
-                ? {}
-                : { revenue: event.revenue, currency: event.currency }),
             },
           ],
         }),

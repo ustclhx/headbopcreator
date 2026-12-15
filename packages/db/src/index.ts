@@ -33,6 +33,7 @@ export {
   populationCtes,
   populationDigests,
   populationDigestsBySite,
+  pvuvCountedUser,
   type SiteMetricScope,
   SQL_TRIM_CHARS,
   siteBucket,
@@ -40,12 +41,6 @@ export {
   workspaceOwner,
 } from './metrics.ts'
 export { notificationLink, writeNotification } from './notifications.ts'
-export {
-  pvuvCountedUser,
-  pvuvPaymentOf,
-  pvuvVisitorOf,
-  rememberPvuvVisitor,
-} from './pvuv-visitor.ts'
 export * from './schema/index.ts'
 export {
   NOT_FOUND_CODE,

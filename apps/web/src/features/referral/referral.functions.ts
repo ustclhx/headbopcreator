@@ -36,18 +36,13 @@ export const claimShareCredits = createServerFn({ method: 'POST' })
       rules: REFERRAL_RULES,
     })
     if (result.status !== 'granted') return result
-    const { bonusId, ...granted } = result
+    // 每个账号只入账一次（再领返回 already_claimed），事件 id 随机即可
     reportPvuvEvent({
       headers: () => getRequest().headers,
       userId: context.user.id,
-      // 事件 id 由本次奖励流水 id 派生；流水 id 不返回给页面
-      draft: async () => ({
-        name: 'share_credit_granted',
-        internalId: bonusId,
-        props: { credits: granted.credits },
-      }),
+      draft: async () => ({ name: 'share_credit_granted', props: { credits: result.credits } }),
     })
-    return granted
+    return result
   })
 
 /**

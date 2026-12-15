@@ -54,6 +54,19 @@ describe('trackPvuvEvent', () => {
     expect(mocks.send).not.toHaveBeenCalled()
   })
 
+  it('查询失败（出错、断网）时这次不发、不记住失败，下一次事件重新查询', async () => {
+    mocks.exclusion.mockRejectedValueOnce(new Error('offline'))
+    const trackPvuvEvent = await track()
+    trackPvuvEvent('share_click', { channel: 'x' })
+    await vi.waitFor(() => expect(mocks.exclusion).toHaveBeenCalledOnce())
+    await flush()
+    expect(mocks.send).not.toHaveBeenCalled()
+    trackPvuvEvent('referral_copy')
+    await vi.waitFor(() => expect(mocks.send).toHaveBeenCalledOnce())
+    expect(mocks.send).toHaveBeenCalledWith('referral_copy', {})
+    expect(mocks.exclusion).toHaveBeenCalledTimes(2)
+  })
+
   it('当前页不转发 pvuv（未配置、应用区）时不查账号也不发', async () => {
     mocks.active.mockReturnValue(false)
     const trackPvuvEvent = await track()

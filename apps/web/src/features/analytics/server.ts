@@ -100,14 +100,13 @@ export function signUpEntry(
   return provider === 'google' || provider === 'github' ? provider : undefined
 }
 
-/** pvuv 的 sign_up：注册已提交（create.after），访客只取本次注册请求的 _pv_id；事件 id 由用户 id 派生 */
+/** pvuv 的 sign_up：注册已提交（create.after），访客只取本次注册请求的 _pv_id；用户 id 只用来查统计资格 */
 function reportSignUpToPvuv(
   userId: string,
   headers: Headers | undefined,
   signup: { readonly path: string | undefined; readonly inviteCode: string | null } | undefined,
 ) {
   const draft = signUpDraft({
-    userId,
     entry: signUpEntry(signup?.path),
     hasReferral: Boolean(signup?.inviteCode),
   })

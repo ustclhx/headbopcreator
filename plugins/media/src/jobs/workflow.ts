@@ -12,7 +12,7 @@ import {
   MEDIA_MAX_FILE_BYTES,
   MEDIA_OUTPUT_MIME_TYPES,
 } from '@headbopcreator/config'
-import { type AiTask, createDb, type Database, dbSettingStore } from '@headbopcreator/db'
+import { createDb, dbSettingStore } from '@headbopcreator/db'
 import { getEntitlements } from '@headbopcreator/entitlements'
 import { createCloudflareWorkflowStep } from '@headbopcreator/platform/cloudflare'
 import { type JobObserver, newRequestId, withLogContext } from '@headbopcreator/shared/log'
@@ -36,8 +36,6 @@ interface MediaWorkflowEnv extends MediaRuntimeEnv, StorageEnv {
 
 interface WorkflowRuntime {
   requireEnv(env: unknown): void
-  /** 项目注入：生成成功并结算后的附加统计（jobs 的 notifications/pvuv.ts），带上提交时的参数 */
-  mediaSucceeded?(env: unknown, task: AiTask, params: AiMediaParams): Promise<void>
   tagJobContext(): void
   sentryEnabled(env: MediaWorkflowEnv): boolean
   sentryOptions(env: MediaWorkflowEnv): CloudflareOptions
@@ -62,7 +60,6 @@ class AiMediaWorkflowBase extends WorkflowEntrypoint<MediaWorkflowEnv, AiMediaPa
         try {
           runtime.requireEnv(this.env)
           const db = createDb(this.env.HYPERDRIVE)
-          const mediaSucceeded = runtime.mediaSucceeded
           const workflowStep = createCloudflareWorkflowStep(workflowSentry.step)
           return await runMediaTask(event.payload.taskId, workflowStep, {
             db,
@@ -88,9 +85,6 @@ class AiMediaWorkflowBase extends WorkflowEntrypoint<MediaWorkflowEnv, AiMediaPa
               return params
             },
             observer: workflowSentry.observer,
-            ...(mediaSucceeded
-              ? { onSucceeded: (task: AiTask) => mediaSucceeded(this.env, task, event.payload) }
-              : {}),
             persist: async (task, result) => {
               const entitlements = await getEntitlements(db, task.workspaceId, {
                 pastDueGraceDays: templateConfig.billing.pastDueGraceDays,

@@ -26,17 +26,3 @@ export const analyticsDelivery = pgTable('analytics_delivery', {
   eventKey: text('event_key').primaryKey(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
-
-/**
- * 用户最近一次结账请求带来的 pvuv site 与访客 id（f.js 的 `_pv_id` Cookie），只在 pvuv 已配置时写入。
- * 付款回调没有浏览器请求，purchase 靠它接到下单访客的漏斗上；有浏览器请求的事件只用该请求的 Cookie，不读这里。
- * 不发给 pvuv 任何用户标识。注销事务里删除（packages/auth/src/deletion.ts），已注销、封禁的账号不再写入。
- */
-export const pvuvVisitor = pgTable('pvuv_visitor', {
-  userId: uuid('user_id')
-    .primaryKey()
-    .references(() => user.id, { onDelete: 'cascade' }),
-  site: text('site').notNull(),
-  visitorId: text('visitor_id').notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-})

@@ -8,7 +8,6 @@ import {
 import type { Database, PaymentProviderId } from '@headbopcreator/db'
 import type { QueueProducer } from '@headbopcreator/platform'
 import { log, withRequestId } from '@headbopcreator/shared/log'
-import { enqueuePvuvPurchase } from '../analytics/pvuv-server.ts'
 import { enqueueServerAnalytics } from '../analytics/server.ts'
 import { enqueueOperations } from '../notifications/operations.ts'
 
@@ -62,15 +61,6 @@ export async function handleBillingWebhook(
               ]
             : [],
         )
-        // pvuv 的 purchase 在付款入账提交后先入队，与计费后处理、运营通知互不影响：
-        // 这里从不抛错，后面的入队抛错也不会跳过它（apps/web/src/features/analytics/pvuv-server.ts）
-        for (const event of events ?? [])
-          if (event.type === 'payment.succeeded' && event.payment.status === 'succeeded')
-            await enqueuePvuvPurchase(
-              options.queue,
-              event.provider,
-              event.payment.providerPaymentId,
-            )
         // 计费后处理消息保持原样，投递失败沿用原有管线的失败状态与恢复机制。
         await options.queue.send(withRequestId({ v: 1, deliveryId: delivery.id }))
         // 运营通知单独成消息：投递或推送失败只记日志 / 按自身重试，不影响计费后处理与回调结果。

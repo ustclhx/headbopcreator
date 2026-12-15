@@ -35,14 +35,20 @@ describe('pvuvVisitorFromHeaders', () => {
 })
 
 describe('pvuvEventId', () => {
-  it('同一密钥与内部标识得到同一个 64 位十六进制，不含原文；换事件名、标识或密钥都不同', async () => {
-    const id = await pvuvEventId('secret-a', 'purchase', 'pay_123')
+  it('不传键时每次随机，不依赖任何密钥', async () => {
+    const id = await pvuvEventId('sign_up')
     expect(id).toMatch(/^[0-9a-f]{64}$/)
-    expect(id).not.toContain('pay_123')
-    expect(await pvuvEventId('secret-a', 'purchase', 'pay_123')).toBe(id)
-    expect(await pvuvEventId('secret-a', 'checkout_start', 'pay_123')).not.toBe(id)
-    expect(await pvuvEventId('secret-a', 'purchase', 'pay_124')).not.toBe(id)
-    expect(await pvuvEventId('secret-b', 'purchase', 'pay_123')).not.toBe(id)
+    expect(await pvuvEventId('sign_up')).not.toBe(id)
+  })
+
+  it('同一操作的随机键得到同一 id，不含原文；换事件名或键都不同', async () => {
+    const key = '5f0c6c1e-4a52-4f1e-9d47-3d2b8a6e7c10'
+    const id = await pvuvEventId('checkout_start', key)
+    expect(id).toMatch(/^[0-9a-f]{64}$/)
+    expect(id).not.toContain(key.slice(0, 8))
+    expect(await pvuvEventId('checkout_start', key)).toBe(id)
+    expect(await pvuvEventId('sign_up', key)).not.toBe(id)
+    expect(await pvuvEventId('checkout_start', `${key.slice(0, -1)}1`)).not.toBe(id)
   })
 })
 
@@ -50,11 +56,9 @@ const delivery: PvuvDelivery = {
   site: 'wtm9aiLj',
   visitorId: VISITOR,
   event: {
-    name: 'purchase',
+    name: 'checkout_start',
     id: 'a'.repeat(64),
     props: { plan: 'pack', amount: 900, currency: 'USD' },
-    revenue: 9,
-    currency: 'USD',
     ts: 1_797_000_000_000,
   },
 }
@@ -71,7 +75,8 @@ describe('parsePvuvQueueMessage', () => {
     ['访客 id 不合格', { ...delivery, visitorId: '203.0.113.7' }],
     ['site 不合格', { ...delivery, site: 'a/b' }],
     ['事件名不在约定内', { ...delivery, event: { ...delivery.event, name: 'pageview' } }],
-    ['事件 id 是原始单号', { ...delivery, event: { ...delivery.event, id: 'purchase:pi_1' } }],
+    ['事件 id 是原始单号', { ...delivery, event: { ...delivery.event, id: 'checkout:cs_1' } }],
+    ['已移除的事件', { ...delivery, event: { ...delivery.event, name: 'purchase' } }],
     ['属性不是平铺值', { ...delivery, event: { ...delivery.event, props: { a: { b: 1 } } } }],
     ['缺发生时间', { ...delivery, event: { ...delivery.event, ts: undefined } }],
   ])('%s时返回 null', (_label, pvuv) => {
@@ -101,13 +106,11 @@ describe('sendPvuvServerEvent', () => {
     expect(JSON.parse(String(init?.body))).toEqual({
       events: [
         {
-          name: 'purchase',
+          name: 'checkout_start',
           visitor_id: VISITOR,
           id: 'a'.repeat(64),
           props: { plan: 'pack', amount: 900, currency: 'USD' },
           ts: 1_797_000_000_000,
-          revenue: 9,
-          currency: 'USD',
         },
       ],
     })

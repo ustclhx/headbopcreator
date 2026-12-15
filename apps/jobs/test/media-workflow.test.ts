@@ -1482,37 +1482,3 @@ describe('运行时启用列表 ai.mediaProviders', () => {
     ])
   })
 })
-
-it('结算成功后在独立步骤里调用 onSucceeded（pvuv 的 ai_generate_done 入队）；钩子抛错按步骤重试，用尽不影响结算', async () => {
-  const f = await fixture()
-  const fake = provider()
-  fake.submit.mockResolvedValue({ jobId: 'job-fixture', sync: result })
-  const h = harness(fake)
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const onSucceeded = vi.fn(async () => {
-    throw new Error('queue down')
-  })
-  expect(await runMediaTask(f.taskId, h.step, { ...h.deps, onSucceeded })).toEqual({
-    taskId: f.taskId,
-    status: 'succeeded',
-  })
-  // 结算步骤之后的单独步骤：首次 + 3 次重试
-  expect(h.names.slice(-2)).toEqual(['settle-and-notify', 'report-succeeded'])
-  expect(onSucceeded).toHaveBeenCalledTimes(4)
-  expect(onSucceeded).toHaveBeenCalledWith(
-    expect.objectContaining({ id: f.taskId, status: 'succeeded', creditsCharged: 15 }),
-  )
-  await succeeded(f)
-
-  const failed = await fixture()
-  const rejected = provider()
-  rejected.submit.mockResolvedValue({
-    jobId: 'job-fixture',
-    sync: { outputs: [{ url: 'https://evil.example.test/image.png', mime: 'image/png' }] },
-  })
-  const notCalled = vi.fn(async () => {})
-  const other = harness(rejected)
-  await runMediaTask(failed.taskId, other.step, { ...other.deps, onSucceeded: notCalled })
-  expect(notCalled).not.toHaveBeenCalled()
-  await refunded(failed)
-})
