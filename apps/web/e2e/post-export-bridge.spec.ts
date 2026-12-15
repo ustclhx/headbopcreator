@@ -29,19 +29,15 @@ function isIdentityUrl(url: URL) {
 }
 const isIdentityRequest = (request: Request) => isIdentityUrl(new URL(request.url()))
 
-/** 控制台错误只豁免核对过的外部响应：本地 Google 登录用假凭据，登录请求返回 403 */
-const GOOGLE_SIGN_IN = /\/api\/auth\/sign-in\/social$/
-
 /** 记录 AI 身份查询次数、页面错误与控制台错误 */
-function watch(page: Page, allowConsole: (url: string) => boolean = () => false) {
+function watch(page: Page) {
   const state = { identity: 0, pageErrors: [] as string[], consoleErrors: [] as string[] }
   page.on('request', (r) => {
     if (isIdentityRequest(r)) state.identity += 1
   })
   page.on('pageerror', (e) => state.pageErrors.push(e.message))
   page.on('console', (m) => {
-    if (m.type() === 'error' && !allowConsole(new URL(m.location().url || 'http://x').pathname))
-      state.consoleErrors.push(m.text())
+    if (m.type() === 'error') state.consoleErrors.push(m.text())
   })
   return state
 }
@@ -122,13 +118,16 @@ for (const scheme of ['light', 'dark'] as const) {
     test(`访客导出 GIF 后出现登录提示（${name} ${scheme}）`, async ({ page }) => {
       await useStudioPage(page, size)
       await page.emulateMedia({ colorScheme: scheme })
-      const state = watch(page, (path) => GOOGLE_SIGN_IN.test(path))
+      const state = watch(page)
       await openStudio(page)
       await expectCardAfterExport(page, state, 'post-export-sign-in', `guest-${name}-${scheme}.png`)
       // 访客点登录动作发起 Google 登录请求（本地假凭据，不真登录）
-      const signInRequest = page.waitForRequest('**/api/auth/sign-in/social')
+      const signInResponse = page.waitForResponse('**/api/auth/sign-in/social')
       await page.getByTestId('post-export-sign-in').click()
-      await signInRequest
+      const response = await signInResponse
+      // 本地实测登录接口回 200（带跳转地址），不需要豁免任何控制台错误
+      expect(response.status()).toBe(200)
+      await page.waitForTimeout(1500)
       expect(state.pageErrors).toEqual([])
       expect(state.consoleErrors).toEqual([])
     })
@@ -166,8 +165,7 @@ test('会话过期（会话记录已删）按访客处理', async ({ page }) => 
 
 test('封禁账号（会话仍在）导出成功但不显示卡片', async ({ page }) => {
   await useStudioPage(page, SIZES[0][1])
-  // 身份查询对封禁账号报错，浏览器会记一条该请求的失败日志，只豁免它
-  const state = watch(page, (path) => path.startsWith('/_serverFn/'))
+  const state = watch(page)
   const email = await memberSession(page)
   const sql = fixtureDb()
   try {
@@ -180,6 +178,8 @@ test('封禁账号（会话仍在）导出成功但不显示卡片', async ({ pa
     await page.waitForTimeout(1500)
     await expect(page.getByTestId('post-export-card')).toHaveCount(0)
     expect(state.pageErrors).toEqual([])
+    // 身份查询对封禁账号以 200 加错误负载回应，没有预期的控制台日志
+    expect(state.consoleErrors).toEqual([])
   } finally {
     await updateUser(sql, email, false)
     await sql.end()
