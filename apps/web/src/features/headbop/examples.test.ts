@@ -2,10 +2,11 @@ import { existsSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { BEATS } from './audio/beats.ts'
-import { CATEGORIES, getCharacter } from './characters/index.ts'
-import { EXAMPLE_DEFS, isoDuration } from './examples.ts'
+import { CATEGORIES, type CharacterId, getCharacter } from './characters/index.ts'
+import { EXAMPLE_DEFS, EXAMPLE_VIDEO_BEATS, isoDuration } from './examples.ts'
 import { EXAMPLES } from './examples-list.ts'
 import { PRESETS } from './presets.ts'
+import { parseSettings, toQuery } from './settings.ts'
 
 const publicFile = (path: string) =>
   fileURLToPath(new URL(`../../../public${path}`, import.meta.url))
@@ -26,8 +27,8 @@ describe('/examples 素材与生成的规格一致', () => {
 
   it('覆盖全部品类，至少两条透明 PNG 贴纸与两条带声音的视频', () => {
     const categories = new Set(
-      EXAMPLE_DEFS.map(
-        (def) => getCharacter(PRESETS.find((p) => p.id === def.preset)!.character).category,
+      EXAMPLES.map(
+        (example) => getCharacter(example.spec.settings.character as CharacterId).category,
       ),
     )
     expect([...categories].sort()).toEqual(CATEGORIES.map((c) => c.id).sort())
@@ -47,10 +48,25 @@ describe('/examples 素材与生成的规格一致', () => {
     }
   })
 
-  it('id 不重复，Open in Maker 链到带参数的工作台', () => {
+  it('卡片参数与 Open in Maker 链接都来自生成记录，且链接就是工作台对这份设置的写法', () => {
     expect(new Set(EXAMPLES.map((e) => e.id)).size).toBe(EXAMPLES.length)
-    for (const example of EXAMPLES)
-      expect(example.href).toMatch(/^\/\?c=[\w-]+&s=\w+&bpm=\d+&bg=\w+/)
+    for (const example of EXAMPLES) {
+      const { settings } = example.spec
+      expect(example.href, example.id).toBe(`/?${settings.query}`)
+      const parsed = parseSettings(settings.query)
+      expect(toQuery(parsed), example.id).toBe(settings.query)
+      expect([parsed.c, parsed.s, parsed.bpm, parsed.bg, parsed.fx], example.id).toEqual([
+        settings.character,
+        settings.style,
+        settings.bpm,
+        settings.background,
+        settings.fx,
+      ])
+      expect(example.bpm).toBe(settings.bpm)
+      const video = example.spec.mime.startsWith('video/')
+      expect(settings.beat !== null, example.id).toBe(video)
+      expect(settings.beats, example.id).toBe(video ? EXAMPLE_VIDEO_BEATS : null)
+    }
   })
 
   it('ISO 8601 时长', () => {

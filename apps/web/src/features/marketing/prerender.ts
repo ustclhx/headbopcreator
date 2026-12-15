@@ -14,7 +14,6 @@ export const PRERENDERED_PREFIXES = [
   '/guides',
   // headbop 站内页（features/headbop/content.ts）
   '/presets',
-  '/examples',
   '/how-to-make-headbop-animation',
   '/vector-headbop-guide',
   '/gif-export-tips',
@@ -24,18 +23,23 @@ export const PRERENDERED_PREFIXES = [
   '/contact',
 ] as const
 
+/**
+ * 只预渲染这一个地址、不含其下路径的页面：/examples 与 public/examples/ 素材目录同名，
+ * 页面上的下载链接（/examples/x.gif）会被爬到，不能当页面渲染。
+ */
+export const PRERENDERED_EXACT_PATHS = ['/examples'] as const
+
 /** 去掉语言前缀后判断是否预渲染；`locales` 为模板配置中的全部语言 */
 export function isPrerenderedPath(path: string, locales: readonly string[]): boolean {
   // 带查询串的地址（首页预设链接 /?c=…）与无查询版本写到同一个 HTML，不单独预渲染，免得覆盖默认首页
   if (path.includes('?')) return false
-  // 带扩展名的地址是 public 下的静态文件（如 /examples 页面上的下载链接 /examples/x.gif），不当页面渲染
-  if (/\.[a-z0-9]+$/i.test(path.split('#')[0] ?? '')) return false
   const pathname = (path.split(/[?#]/)[0] ?? '').replace(/\/+$/, '') || '/'
   const [, first = '', ...rest] = pathname.split('/')
   const delocalized = prefixLocale(first, locales)
     ? `/${rest.join('/')}`.replace(/\/$/, '') || '/'
     : pathname
   if (delocalized === '/') return true
+  if ((PRERENDERED_EXACT_PATHS as readonly string[]).includes(delocalized)) return true
   return PRERENDERED_PREFIXES.some(
     (prefix) => delocalized === prefix || delocalized.startsWith(`${prefix}/`),
   )

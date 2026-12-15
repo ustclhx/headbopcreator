@@ -213,16 +213,25 @@ export function FaqList({ faq }: { faq: readonly Faq[] }) {
   )
 }
 
+/** 只经页脚与 /presets 正文进入、不进其他页 Keep reading 的页面 */
+const KEEP_READING_EXCLUDED = new Set(['/examples'])
+
 /** 指南页之间的互链 */
 function GuideLinks({ current }: { current: string }) {
-  const guides = PAGES.filter((page) => page.group !== 'site' && page.path !== current)
+  const guides = PAGES.filter(
+    (page) =>
+      page.group !== 'site' && page.path !== current && !KEEP_READING_EXCLUDED.has(page.path),
+  )
   return (
     <nav aria-label="Keep reading" className="grid gap-2 border-t pt-6">
       <p className="font-medium">Keep reading</p>
       <ul className="flex flex-wrap gap-x-6 gap-y-2">
         {guides.map((page) => (
           <li key={page.path}>
-            <a href={page.path} className="text-primary hover:underline">
+            <a
+              href={page.path}
+              className="text-primary underline underline-offset-4 dark:text-foreground"
+            >
               {page.label}
             </a>
           </li>

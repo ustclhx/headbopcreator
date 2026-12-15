@@ -273,29 +273,29 @@ export const PAGES: readonly SitePage[] = [
   {
     path: '/examples',
     title: 'Headbop Examples',
-    headTitle: 'Headbop Examples: GIF, MP4 & PNG Downloads',
+    headTitle: 'Headbop Examples and Downloads',
     label: 'Examples',
     group: 'tool',
     description:
-      'Download real headbop exports from the free maker: looping GIFs, transparent PNG stickers, and MP4s with a built-in beat. Open any one in the maker.',
+      'Download looping headbop GIFs, transparent PNG stickers, or MP4s with sound. Open an example in the free maker and edit it.',
     intro:
-      'Every file here was exported from the free headbop maker and left unedited. Check its real size and length, download it, or open the same setup in the maker.',
+      'Download a GIF, transparent PNG sticker, or MP4 with sound. Use Open in Maker to edit the setup.',
     sections: [
       {
-        heading: 'How these examples were made',
+        heading: 'How we made these examples',
         paragraphs: [
-          'Each example starts from a preset. We opened the preset in the maker and clicked Download GIF, PNG sticker, or Download MP4, the same buttons you use. Nothing was edited or compressed afterwards, so the size and length on each card are what a fresh export gives you.',
-          'The characters and beats are original to Headbop Creator, and the beats are generated in the browser, so you can use these files in posts, streams, and commercial projects.',
-          'Open in Maker loads the character, motion, tempo, and background. Share links don’t include sound, so for a video example, pick the beat named on its card under Sound before you download.',
+          'We exported every sample from a preset in the free maker. Each card shows the dimensions, file size, and, for animations, the length of that download.',
+          'These examples use our original characters and built-in beats. You can use them in posts, streams, and commercial projects.',
+          'Open in Maker loads the character, motion, tempo, and background.',
         ],
       },
       {
-        heading: 'Which format to choose',
+        heading: 'Choose a file format',
         list: [
-          'GIF: for chat apps, emotes, and reaction posts. Plays almost everywhere and keeps transparent backgrounds, but it’s always silent and grows quickly with detail.',
-          'PNG sticker: one transparent frame for stickers, thumbnails, and overlays. The smallest file on this page.',
-          'MP4: for TikTok, Reels, Shorts, and video editors. Sharper than GIF and carries the beat; transparent backgrounds turn white because most players can’t show video transparency.',
-          'WebM: the same video in a format Chrome, Edge, and Firefox play natively. Use it on websites, or when your browser has no MP4 button.',
+          'GIF loops without sound. Use it for reactions or emotes. Choose a transparent background in the maker if you need one.',
+          'PNG is a still image with a transparent background. Use it for stickers, thumbnails, or overlays.',
+          'MP4 works well for video posts and editors. The MP4 examples include sound. If you choose a transparent background in the maker, MP4 exports use white.',
+          'In the maker, use Download WebM if Download MP4 is unavailable. Sound depends on browser support.',
         ],
       },
     ],

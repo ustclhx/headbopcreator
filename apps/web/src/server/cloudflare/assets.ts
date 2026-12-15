@@ -53,32 +53,95 @@ export async function staticAsset(
   return byteRange(request, asset)
 }
 
+/** 支持分段的静态文件：只有 /examples 画廊的视频（Safari 播放 <video> 要求服务器支持分段） */
+const RANGE_PATH = /^\/examples\/[\w-]+\.(?:mp4|webm)$/
+/** 分段要先把整个文件读进内存，超过上限的照常回整份；画廊视频每个约 2 MB */
+export const RANGE_MAX_BYTES = 8 * 1024 * 1024
+
 /**
- * 按 Range 请求头切出静态文件的一段（206）。Workers 静态资源绑定忽略 Range、总是返回整个文件（2026-12-15 线上实测），
- * Safari 播放 <video> 要求服务器支持分段，/examples 的 MP4 示例才能在页面上播放。
- * 只处理单段；HTML 与非 200 响应原样返回；格式不对的 Range 按规范忽略，超出文件的返回 416。
+ * 按 Range 请求头切出画廊视频的一段（206）。Workers 静态资源对 Range 一律回 200 整份，需要分段时让该路径先走
+ * Worker 再自行返回 206（https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/#range-requests ，
+ * 2026-12-15 核对；同日线上实测静态文件带 Range 仍回 200 整份）。
+ * 只处理 RANGE_PATH 下未编码、不超过上限（声明长度或实际读到的长度）的 GET 单段请求；If-Range 与强 ETag 不一致时回整份；
+ * 格式不对或多段的 Range 按规范忽略；超出文件的回 416。其余响应（含 HEAD、304）原样返回，不重建。
  */
 export async function byteRange(request: Request, asset: Response): Promise<Response> {
   const range = request.headers.get('range')
-  if (asset.status !== 200 || !asset.body) return asset
-  if (asset.headers.get('content-type')?.includes('text/html')) return asset
+  if (request.method !== 'GET' || !range || asset.status !== 200 || !asset.body) return asset
+  if (!RANGE_PATH.test(new URL(request.url).pathname)) return asset
+  if (asset.headers.has('content-encoding')) return asset
+  // 静态资源绑定的响应不一定带 Content-Length（本地实测为流式无长度）；带了就先按它拦超上限的
+  const declared = asset.headers.get('content-length')
+  if (declared !== null && !(Number(declared) <= RANGE_MAX_BYTES)) return asset
+  const ifRange = request.headers.get('if-range')
+  if (ifRange !== null) {
+    // 强比较：只认相同的强 ETag；日期形式与弱 ETag 都回整份
+    const etag = asset.headers.get('etag')
+    if (!etag || etag.startsWith('W/') || ifRange.trim() !== etag) return asset
+  }
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim())
+  if (!match || (match[1] === '' && match[2] === '')) return asset
+  const read = await readCapped(asset.body, RANGE_MAX_BYTES)
+  if (!read.bytes) return new Response(read.stream, { status: 200, headers: asset.headers })
+  const { bytes } = read
+  const size = bytes.byteLength
   const headers = new Headers(asset.headers)
   headers.set('accept-ranges', 'bytes')
-  const match = range?.match(/^bytes=(\d*)-(\d*)$/)
-  if (!match || (match[1] === '' && match[2] === ''))
-    return new Response(asset.body, { status: 200, headers })
-  const bytes = new Uint8Array(await asset.arrayBuffer())
-  const size = bytes.byteLength
-  const [start, end] =
-    match[1] === ''
-      ? [Math.max(0, size - Number(match[2])), size - 1]
-      : [Number(match[1]), Math.min(size - 1, match[2] === '' ? size - 1 : Number(match[2]))]
-  if (start >= size || start > end || (match[1] === '' && Number(match[2]) === 0)) {
+  const suffix = match[1] === ''
+  const [start, end] = suffix
+    ? [Math.max(0, size - Number(match[2])), size - 1]
+    : [Number(match[1]), Math.min(size - 1, match[2] === '' ? size - 1 : Number(match[2]))]
+  if (size === 0 || start >= size || start > end || (suffix && Number(match[2]) === 0)) {
     headers.set('content-range', `bytes */${size}`)
     headers.delete('content-length')
     return new Response(null, { status: 416, headers })
   }
   headers.set('content-range', `bytes ${start}-${end}/${size}`)
   headers.set('content-length', String(end - start + 1))
-  return new Response(bytes.slice(start, end + 1), { status: 206, headers })
+  return new Response(bytes.subarray(start, end + 1), { status: 206, headers })
+}
+
+/**
+ * 最多读 cap 字节：没超就返回全部字节；超了不再往下读，返回「已读部分 + 剩余流」拼回的完整流，照常回整份。
+ */
+async function readCapped(
+  body: ReadableStream<Uint8Array>,
+  cap: number,
+): Promise<
+  | { bytes: Uint8Array<ArrayBuffer>; stream?: never }
+  | { bytes?: never; stream: ReadableStream<Uint8Array> }
+> {
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    total += value.byteLength
+    if (total > cap) {
+      return {
+        stream: new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk)
+          },
+          async pull(controller) {
+            const next = await reader.read()
+            if (next.done) controller.close()
+            else controller.enqueue(next.value)
+          },
+          cancel(reason) {
+            return reader.cancel(reason)
+          },
+        }),
+      }
+    }
+  }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { bytes }
 }

@@ -79,8 +79,8 @@ describe('站内页结构化数据（经路由 head 输出）', () => {
         contentUrl: `${appUrl}${example.file}`,
         thumbnailUrl: `${appUrl}${example.preview}`,
         encodingFormat: example.spec.mime,
-        width: example.spec.width,
-        height: example.spec.height,
+        width: { '@type': 'QuantitativeValue', value: example.spec.width, unitText: 'px' },
+        height: { '@type': 'QuantitativeValue', value: example.spec.height, unitText: 'px' },
       })
       if (media['@type'] === 'VideoObject') {
         expect(media.uploadDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)

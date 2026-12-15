@@ -8,7 +8,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { chromium } from '@playwright/test'
+import { chromium, expect } from '@playwright/test'
 import { loadEnv } from 'vite'
 import { BEATS } from '../src/features/headbop/audio/beats.ts'
 import {
@@ -17,9 +17,9 @@ import {
   type ExampleDef,
   type ExampleFile,
   type ExampleFormat,
-  resolveExample,
+  type ExampleSettings,
 } from '../src/features/headbop/examples.ts'
-import { PRESETS } from '../src/features/headbop/presets.ts'
+import { makerHref, PRESETS } from '../src/features/headbop/presets.ts'
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/examples/', import.meta.url))
 const DATA_FILE = fileURLToPath(
@@ -91,7 +91,7 @@ function writePreview(source: string, target: string) {
   ])
 }
 
-function readSpec(def: ExampleDef, ext: ExampleFormat): ExampleFile {
+function readSpec(def: ExampleDef, ext: ExampleFormat, settings: ExampleSettings): ExampleFile {
   const file = `${PUBLIC_DIR}${def.id}.${ext}`
   const info = probe(file)
   const video = info.streams.find((stream) => stream.codec_type === 'video')
@@ -109,8 +109,12 @@ function readSpec(def: ExampleDef, ext: ExampleFormat): ExampleFile {
     audio: info.streams.some((stream) => stream.codec_type === 'audio'),
     previewWidth: preview?.width ?? PREVIEW_SIZE,
     previewHeight: preview?.height ?? PREVIEW_SIZE,
+    settings,
   }
 }
+
+/** 生成地址带上这个参数：工作台应用查询串后会按自己的格式写回地址栏、去掉它，以此确认设置已生效 */
+const APPLIED_MARKER = 'gen'
 
 /** 已有规格（只重跑部分示例时保留其余条目） */
 async function existingSpecs(): Promise<Record<string, ExampleFile>> {
@@ -134,31 +138,36 @@ async function main() {
   try {
     for (const def of EXAMPLE_DEFS) {
       if (only && !only.includes(def.id)) continue
-      const example = resolveExample(def)
+      const preset = PRESETS.find((entry) => entry.id === def.preset)!
+      const expected = {
+        character: preset.character,
+        style: preset.style,
+        bpm: preset.bpm,
+        background: def.background ?? preset.background,
+        fx: preset.fx,
+      }
       const page = await context.newPage()
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(error.message))
-      await page.goto(`${base}${example.href}`, { waitUntil: 'networkidle' })
-      // 按钮挂上 React 事件说明已水合；查询串在挂载后的副作用里应用，再等一会儿
+      await page.goto(`${base}${makerHref(expected)}&${APPLIED_MARKER}=1`)
       await page.waitForFunction(
-        () => {
-          const button = document.querySelector('[data-testid="studio-export-gif"]')
-          return Boolean(
-            button && Object.keys(button).some((key) => key.startsWith('__reactProps')),
-          )
-        },
-        undefined,
+        (marker) => !new URLSearchParams(window.location.search).has(marker),
+        APPLIED_MARKER,
         { timeout: 30_000 },
       )
-      await page.waitForTimeout(1000)
       let ext: ExampleFormat = def.format
       let click: () => Promise<void>
       if (def.format === 'gif') click = () => page.getByTestId('studio-export-gif').click()
       else if (def.format === 'png') click = () => page.getByTestId('studio-export-png').click()
       else {
         const beat = BEATS.find((entry) => entry.id === def.beat)!
-        await page.getByRole('button', { name: `${beat.name}, ${beat.bpm} BPM` }).click()
-        await page.getByRole('button', { name: `${EXAMPLE_VIDEO_BEATS} beats` }).click()
+        for (const chip of [
+          page.getByRole('button', { name: `${beat.name}, ${beat.bpm} BPM` }),
+          page.getByRole('button', { name: `${EXAMPLE_VIDEO_BEATS} beats` }),
+        ]) {
+          await chip.click()
+          await expect(chip).toHaveAttribute('aria-pressed', 'true')
+        }
         const mp4 = page.getByRole('button', { name: 'Download MP4' })
         if (def.format === 'mp4' && !(await mp4.isVisible())) {
           console.warn(`${def.id}: this browser can’t export MP4, saving WebM instead`)
@@ -178,7 +187,31 @@ async function main() {
       renameSync(`${target}.part`, target)
       writePreview(target, `${PUBLIC_DIR}${def.id}.webp`)
       if (errors.length) throw new Error(`${def.id}: page errors: ${errors.join('; ')}`)
-      specs[def.id] = readSpec(def, ext)
+      // 导出用的设置：工作台写回地址栏的查询串（写回有 250ms 防抖，等到它不再变化）
+      let query = ''
+      for (;;) {
+        const current = new URL(page.url()).search.slice(1)
+        if (current === query) break
+        query = current
+        await page.waitForTimeout(400)
+      }
+      const params = new URLSearchParams(query)
+      const settings: ExampleSettings = {
+        query,
+        character: params.get('c') ?? '',
+        style: params.get('s') as ExampleSettings['style'],
+        bpm: Number(params.get('bpm')),
+        background: params.get('bg') as ExampleSettings['background'],
+        fx: params.get('fx') === '1',
+        beat: def.beat ?? null,
+        beats: def.beat ? EXAMPLE_VIDEO_BEATS : null,
+      }
+      for (const [key, value] of Object.entries(expected))
+        if (settings[key as keyof typeof expected] !== value)
+          throw new Error(
+            `${def.id}: maker applied ${key}=${settings[key as keyof typeof expected]}, expected ${value}`,
+          )
+      specs[def.id] = readSpec(def, ext, settings)
       if (ext === 'mp4' || ext === 'webm') {
         if (!specs[def.id]!.audio) throw new Error(`${def.id}: video has no sound track`)
       }

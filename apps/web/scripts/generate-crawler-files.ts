@@ -16,7 +16,7 @@ import {
   type SitePage,
 } from '../src/features/headbop/content.ts'
 import { BACKGROUNDS, STYLES } from '../src/features/headbop/engine.ts'
-import { EXAMPLE_VIDEO_BEATS, exampleTags } from '../src/features/headbop/examples.ts'
+import { exampleSound, exampleTags } from '../src/features/headbop/examples.ts'
 import { EXAMPLES } from '../src/features/headbop/examples-list.ts'
 import { PRESETS } from '../src/features/headbop/presets.ts'
 import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
@@ -128,9 +128,7 @@ export function llmsFullTxt(): string {
         '| --- | --- | --- | --- | --- |',
       )
       for (const example of EXAMPLES) {
-        const sound = example.beatName
-          ? `${example.beatName} beat, ${EXAMPLE_VIDEO_BEATS} beats`
-          : 'None'
+        const sound = exampleSound(example) ?? 'None'
         lines.push(
           `| ${example.name} | ${exampleTags(example).join(' · ')} | ${sound} | ${url(example.file)} | ${url(example.href)} |`,
         )

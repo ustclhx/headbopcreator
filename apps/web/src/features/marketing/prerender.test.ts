@@ -19,15 +19,18 @@ describe('预渲染范围（tasks.md 3.1、3.3）', () => {
     }
   })
 
-  it('/examples 页面预渲染，同名目录下的下载文件不当页面渲染', () => {
-    for (const path of ['/examples', '/zh/examples'])
+  it('/examples 只预渲染这一页，同名目录下的下载文件不当页面；其他前缀下带点号的地址照旧', () => {
+    for (const path of ['/examples', '/examples/', '/zh/examples', '/zh/examples/'])
       expect(isPrerenderedPath(path, locales), path).toBe(true)
     for (const path of [
       '/examples/shiba-side-tilt.gif',
       '/examples/alien-phonk.mp4',
-      '/blog/cover.webp',
+      '/examples/foo.gif/',
+      '/zh/examples/x.png',
     ])
       expect(isPrerenderedPath(path, locales), path).toBe(false)
+    for (const path of ['/guides/version-1.2', '/docs/node.js', '/zh/blog/v1.0'])
+      expect(isPrerenderedPath(path, locales), path).toBe(true)
   })
 
   it('入口为各语言首页：默认语言无前缀', () => {
