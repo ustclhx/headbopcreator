@@ -59,6 +59,8 @@ export interface BillingEnv {
   eventsQueue?: QueueProducer<unknown>
   /** 服务端埋点目标；未配置时事件被确认丢弃，付款真相仍在数据库 */
   analytics?: ServerAnalyticsTarget | null
+  /** pvuv 只写令牌（Workers secret）：事件队列里的 pvuv 消息由它发送；未设置时确认丢弃 */
+  pvuvToken?: string | undefined
 }
 
 /** Cloudflare 与 Node 入口共用：模板关闭、未配置或缺站点地址时不投递。 */

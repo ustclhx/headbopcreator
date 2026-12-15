@@ -175,6 +175,26 @@ describe('ShareEarn 的 pvuv 漏斗事件', () => {
     open.mockRestore()
   })
 
+  it('剪贴板被拒（只显示手动复制的链接）时不算复制邀请链接，不发 referral_copy', async () => {
+    getShareEarn.mockResolvedValueOnce({
+      code: 'abcd2345',
+      shareClaimed: true,
+      invited: 0,
+      eligible: true,
+      gmail: false,
+    })
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('NotAllowedError')) },
+    })
+    render(<ShareEarn text="t" link={() => 'https://example.test/'} />)
+    await waitFor(() => expect(shareButtons()[2]?.disabled).toBe(false))
+    shareButtons()[2]?.click()
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledOnce())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(trackPvuvEvent.mock.calls).toEqual([['share_click', { channel: 'copy' }]])
+  })
+
   it('访客复制的链接不带邀请码，只发 share_click', async () => {
     getShareEarn.mockRejectedValueOnce(redirect({ href: '/login' }))
     stubClipboard()

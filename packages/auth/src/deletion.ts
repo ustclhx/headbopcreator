@@ -385,6 +385,9 @@ export async function deleteAccount(options: Options) {
     await sql`delete from referral_code where user_id=${current.id}`
     await sql`delete from analytics_delivery where event_key=${`sign_up:${current.id}`}`
     await sql`update "user" set email=${`deleted+${current.id}@invalid`},name='',image=null,locale=null,timezone=null,email_verified=false,two_factor_enabled=false,banned=true,ban_reason='Account deleted',ban_expires=null,updated_at=now() where id=${current.id}`
+    // pvuv 访客关联在改完用户行之后删：结账请求写关联时对用户行加共享锁（packages/db/src/pvuv-visitor.ts），
+    // 已在写的等它提交后由这里删掉，之后的写入看到封禁不再写
+    await sql`delete from pvuv_visitor where user_id=${current.id}`
     await sql`insert into audit_log (id,actor_user_id,action,target_type,target_id,ip,meta) values (${newId()},${current.id},'account.deleted','user',${current.id},${options.clientIp ?? null},${JSON.stringify({ anonymized: true, deletedPersonalWorkspaceIds: personal.map((workspace) => workspace.id) })}::jsonb)`
     return saveCleanup(sql, cacheKeys, options.kv)
   })

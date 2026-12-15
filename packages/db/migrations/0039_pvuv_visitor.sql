@@ -3,6 +3,7 @@ SET lock_timeout = '5s';--> statement-breakpoint
 SET statement_timeout = '10s';--> statement-breakpoint
 CREATE TABLE "pvuv_visitor" (
 	"user_id" uuid PRIMARY KEY NOT NULL,
+	"site" text NOT NULL,
 	"visitor_id" text NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );

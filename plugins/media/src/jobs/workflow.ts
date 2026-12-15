@@ -36,8 +36,8 @@ interface MediaWorkflowEnv extends MediaRuntimeEnv, StorageEnv {
 
 interface WorkflowRuntime {
   requireEnv(env: unknown): void
-  /** 项目注入：生成成功并结算后的附加统计（jobs 的 notifications/pvuv.ts） */
-  mediaSucceeded?(env: unknown, db: Database, task: AiTask): Promise<void>
+  /** 项目注入：生成成功并结算后的附加统计（jobs 的 notifications/pvuv.ts），带上提交时的参数 */
+  mediaSucceeded?(env: unknown, task: AiTask, params: AiMediaParams): Promise<void>
   tagJobContext(): void
   sentryEnabled(env: MediaWorkflowEnv): boolean
   sentryOptions(env: MediaWorkflowEnv): CloudflareOptions
@@ -89,7 +89,7 @@ class AiMediaWorkflowBase extends WorkflowEntrypoint<MediaWorkflowEnv, AiMediaPa
             },
             observer: workflowSentry.observer,
             ...(mediaSucceeded
-              ? { onSucceeded: (task: AiTask) => mediaSucceeded(this.env, db, task) }
+              ? { onSucceeded: (task: AiTask) => mediaSucceeded(this.env, task, event.payload) }
               : {}),
             persist: async (task, result) => {
               const entitlements = await getEntitlements(db, task.workspaceId, {

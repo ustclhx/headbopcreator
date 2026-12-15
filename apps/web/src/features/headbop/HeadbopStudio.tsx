@@ -392,7 +392,12 @@ export default function HeadbopStudio() {
     trackPvuvEvent('studio_export', {
       format,
       source: mode === 'photo' && photo ? 'photo' : 'character',
-      audio: !withAudio || sound.choice === 'mute' ? 'none' : sound.choice === 'file' ? 'upload' : 'builtin',
+      audio:
+        !withAudio || sound.choice === 'mute'
+          ? 'none'
+          : sound.choice === 'file'
+            ? 'upload'
+            : 'builtin',
     })
   }
 
@@ -942,6 +947,7 @@ export default function HeadbopStudio() {
             <Button
               type="button"
               variant="outline"
+              data-testid="studio-export-gif"
               disabled={busy !== null}
               aria-busy={busy === 'gif'}
               onClick={exportGif}
@@ -951,6 +957,7 @@ export default function HeadbopStudio() {
             <Button
               type="button"
               variant="secondary"
+              data-testid="studio-export-png"
               disabled={busy !== null}
               aria-busy={busy === 'png'}
               onClick={exportPng}

@@ -138,12 +138,12 @@ export function ShareEarn({
   async function copy() {
     reset()
     trackPvuvEvent('share_click', { channel: 'copy' })
-    // 有资格的账号复制的链接带自己的邀请码：这就是复制邀请链接
-    if (status?.eligible) trackPvuvEvent('referral_copy')
     const target = url()
     let copied = true
     try {
       await navigator.clipboard.writeText(target)
+      // 有资格的账号复制的链接带自己的邀请码：真正复制成功才算复制邀请链接
+      if (status?.eligible) trackPvuvEvent('referral_copy')
       setMessage(copiedMessage())
     } catch {
       copied = false
@@ -166,6 +166,7 @@ export function ShareEarn({
       type="button"
       variant="outline"
       className="col-span-2"
+      data-testid="share-copy"
       disabled={loading}
       aria-busy={state === 'loading'}
       onClick={() => void copy()}
@@ -191,6 +192,7 @@ export function ShareEarn({
         <Button
           type="button"
           variant="outline"
+          data-testid="share-x"
           disabled={loading}
           aria-busy={state === 'loading'}
           onClick={shareX}

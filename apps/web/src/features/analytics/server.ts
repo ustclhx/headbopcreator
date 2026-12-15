@@ -10,7 +10,7 @@ import {
 } from '@headbopcreator/shared/analytics'
 import { log, withRequestId } from '@headbopcreator/shared/log'
 import { templateConfig } from '../../server/template-config.ts'
-import { reportPvuvEvent } from './pvuv-server.ts'
+import { reportPvuvEvent, signUpDraft } from './pvuv-server.ts'
 
 type EventsQueue = Pick<QueueProducer<unknown>, 'send'>
 
@@ -100,24 +100,16 @@ export function signUpEntry(
   return provider === 'google' || provider === 'github' ? provider : undefined
 }
 
-/** pvuv 的 sign_up：注册已提交（create.after），在本请求的后台任务里发；访客从本次请求的 _pv_id 取 */
+/** pvuv 的 sign_up：注册已提交（create.after），访客只取本次注册请求的 _pv_id；事件 id 由用户 id 派生 */
 function reportSignUpToPvuv(
   userId: string,
   headers: Headers | undefined,
   signup: { readonly path: string | undefined; readonly inviteCode: string | null } | undefined,
 ) {
-  if (!headers) return
-  const entry = signUpEntry(signup?.path)
-  reportPvuvEvent({
-    headers,
-    resolve: async () => ({
-      userId,
-      event: {
-        name: 'sign_up',
-        // pvuv 按 id 去重；不用用户 id（不向第三方发送用户标识），注册只触发一次
-        id: `sign_up:${crypto.randomUUID()}`,
-        props: { ...(entry ? { entry } : {}), has_referral: Boolean(signup?.inviteCode) },
-      },
-    }),
+  const draft = signUpDraft({
+    userId,
+    entry: signUpEntry(signup?.path),
+    hasReferral: Boolean(signup?.inviteCode),
   })
+  reportPvuvEvent({ headers, userId, draft: async () => draft })
 }

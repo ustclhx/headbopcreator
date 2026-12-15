@@ -17,7 +17,7 @@ import { withBilling, withCredits } from '../../server/feature-gates.ts'
 import { withRealSession, withWorkspace } from '../../server/middleware.ts'
 import { getWebRuntime } from '../../server/runtime.ts'
 import { templateConfig } from '../../server/template-config.ts'
-import { checkoutStartEvent, reportPvuvEvent } from '../analytics/pvuv-server.ts'
+import { checkoutStartDraft, reportPvuvEvent } from '../analytics/pvuv-server.ts'
 import {
   checkoutReceived,
   creditPageSchema,
@@ -148,11 +148,13 @@ export const checkoutCustomer = createServerFn({ method: 'POST' })
         successUrl: returnUrl(context.workspace.slug, data.provider),
         cancelUrl: returnUrl(context.workspace.slug, data.provider, true),
       })
+      // 结账会话已建好才发；同时记下本次的 site 与访客，付款回调没有浏览器请求，purchase 靠它关联
       reportPvuvEvent({
         headers: () => getRequest().headers,
-        resolve: (db) =>
-          checkoutStartEvent(db, {
-            userId: context.user.id,
+        userId: context.user.id,
+        remember: true,
+        draft: (db) =>
+          checkoutStartDraft(db, {
             planPriceId: data.planPriceId,
             idempotencyKey: data.idempotencyKey,
           }),

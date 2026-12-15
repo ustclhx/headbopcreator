@@ -40,6 +40,8 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 export type AiMediaParams = {
   taskId: string
   requestId?: string
+  /** 站内 AI 生成提交时带上的 pvuv 关联（plugins/media/src/web/media-tasks.ts 的 MediaWorkflowPvuv） */
+  pvuv?: { site: string; visitorId: string; eventId: string }
 }
 
 export interface MediaRunnerDeps {
@@ -71,16 +73,32 @@ export interface MediaRunnerDeps {
   observer?: JobObserver
   now?: () => number
   /**
-   * 生成成功并结算后调用（同一任务可能因步骤重试调用多次，实现方按任务 id 去重）。
-   * 只做附加统计：抛错被吞掉并记日志，不影响任务状态。
+   * 生成成功并结算后、在结算之外的独立步骤里调用（项目的附加统计：jobs 的 notifications/pvuv.ts 入队 ai_generate_done）。
+   * 只做入队、不等外部网络；抛错按步骤重试，重试用尽只记日志，不影响任务状态。实现方按任务 id 固定事件 id。
    */
   onSucceeded?(task: AiTask): Promise<void>
 }
 
-async function reportSucceeded(deps: MediaRunnerDeps, task: AiTask) {
-  if (task.status !== 'succeeded' || !deps.onSucceeded) return
+/** 结算步骤返回 succeeded 之后（含重放时结算已在上一轮完成）：独立步骤里重读任务再通知 */
+async function reportSucceeded(
+  step: WorkflowStep,
+  name: string,
+  deps: MediaRunnerDeps,
+  task: Pick<AiTask, 'id' | 'workspaceId'>,
+  status: string,
+) {
+  const hook = deps.onSucceeded
+  if (status !== 'succeeded' || !hook) return
   try {
-    await deps.onSucceeded(task)
+    await step.do(
+      name,
+      { retries: { limit: 3, delayMs: 5_000, backoff: 'exponential' }, timeoutMs: 30_000 },
+      async () => {
+        const fresh = await scoped(deps.db, task.workspaceId).findById(aiTask, task.id)
+        if (fresh.status === 'succeeded') await hook(fresh)
+        return true
+      },
+    )
   } catch (error) {
     log.warn('ai.media.succeeded_hook_failed', { taskId: task.id, error })
   }
@@ -678,16 +696,17 @@ export async function runMediaTask(taskId: string, step: WorkflowStep, deps: Med
           const stored = fresh.output as { result?: MediaResult; files?: MediaTaskFile[] } | null
           if (!stored?.result || !stored.files || !fileIds.length)
             throw new AppError('INVALID_MEDIA_RESULT', 'Synchronous task has no persisted result')
-          const settled = await settleMediaTask(deps.db, {
-            workspaceId: task.workspaceId,
-            taskId,
-            outcome: 'succeeded',
-            result: stored.result,
-            files: stored.files,
-          })
-          await reportSucceeded(deps, settled)
-          return settled.status
+          return (
+            await settleMediaTask(deps.db, {
+              workspaceId: task.workspaceId,
+              taskId,
+              outcome: 'succeeded',
+              result: stored.result,
+              files: stored.files,
+            })
+          ).status
         })
+        await reportSucceeded(step, named('report-succeeded'), deps, task, status)
         return { taskId, status }
       }
       const target = current
@@ -862,16 +881,17 @@ export async function runMediaTask(taskId: string, step: WorkflowStep, deps: Med
       // 切换不改变结算：按任务创建时主模型的定价快照与 unitsLimit（D4）。
       const status = await step.do(named('settle-and-notify'), async () => {
         if (!(await active())) return currentStatus
-        const settled = await settleMediaTask(deps.db, {
-          workspaceId: task.workspaceId,
-          taskId,
-          outcome: 'succeeded',
-          result,
-          files,
-        })
-        await reportSucceeded(deps, settled)
-        return settled.status
+        return (
+          await settleMediaTask(deps.db, {
+            workspaceId: task.workspaceId,
+            taskId,
+            outcome: 'succeeded',
+            result,
+            files,
+          })
+        ).status
       })
+      await reportSucceeded(step, named('report-succeeded'), deps, task, status)
       return { taskId, status }
     }
   } catch (error) {

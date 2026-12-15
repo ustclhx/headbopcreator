@@ -309,25 +309,26 @@ test('首页漏斗事件：导出、切到 AI、分享与复制链接只带约�
 
   // 导出 GIF：文件下载后才发 studio_export
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Download GIF' }).first().click()
+  await page.getByTestId('studio-export-gif').click()
   await download
   await waitForReport('studio_export')
   // 导出 PNG
   const png = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'PNG sticker' }).click()
+  await page.getByTestId('studio-export-png').click()
   await png
   await waitForReport('studio_export')
 
-  await page.getByRole('tab', { name: 'AI' }).click()
+  // 「头像来源」页签的第 3 个是 AI（HeadbopStudio 的 idPrefix hb-mode）
+  await page.locator('#hb-mode-tab-2').click()
   await waitForReport('ai_tab_click')
 
   // 访客的分享按钮（读到未登录状态后才可点）
-  const shareX = page.getByRole('button', { name: 'Share on X' })
+  const shareX = page.getByTestId('share-x').first()
   await expect(shareX).toBeEnabled({ timeout: 60_000 })
   const popup = page.waitForEvent('popup')
   await shareX.click()
   await (await popup).close()
-  await page.getByRole('button', { name: 'Copy share link' }).click()
+  await page.getByTestId('share-copy').first().click()
   await waitForReport('share_click')
   await page.goto('about:blank')
 

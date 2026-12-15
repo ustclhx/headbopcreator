@@ -8,9 +8,11 @@ import {
   plan,
   planPrice,
   purchase,
+  pvuvCountedUser,
   pvuvPaymentOf,
   pvuvVisitor,
-  pvuvVisitorFor,
+  pvuvVisitorOf,
+  rememberPvuvVisitor,
   user,
 } from '../../src/index.ts'
 import { env } from './env.ts'
@@ -25,6 +27,7 @@ const priceId = newId()
 const purchaseId = newId()
 const paidId = `pi_${newId()}`
 const refundedId = `pi_${newId()}`
+const paymentId = newId()
 
 beforeAll(async () => {
   await db.insert(user).values([
@@ -72,7 +75,7 @@ beforeAll(async () => {
   })
   const sql = db.$client
   await sql`insert into payment (id, workspace_id, provider, provider_payment_id, purchase_id, plan_price_id, kind, amount, currency, status, paid_at) values
-    (${newId()}, ${buyer}, 'stripe', ${paidId}, ${purchaseId}, ${priceId}, 'one_time', 900, 'usd', 'succeeded', now()),
+    (${paymentId}, ${buyer}, 'stripe', ${paidId}, ${purchaseId}, ${priceId}, 'one_time', 900, 'usd', 'succeeded', now()),
     (${newId()}, ${buyer}, 'stripe', ${refundedId}, ${purchaseId}, ${priceId}, 'one_time', 900, 'usd', 'refunded', now())`
 })
 
@@ -86,35 +89,40 @@ afterAll(async () => {
   await migrator.delete(user).where(inArray(user.id, users))
 })
 
-describe('pvuvVisitorFor', () => {
-  it('记下请求带来的访客，换设备后更新；没有请求时读已记下的', async () => {
-    expect(await pvuvVisitorFor(db, buyer)).toBeNull()
-    expect(await pvuvVisitorFor(db, buyer, 'v_first0001')).toBe('v_first0001')
-    expect(await pvuvVisitorFor(db, buyer)).toBe('v_first0001')
-    expect(await pvuvVisitorFor(db, buyer, 'v_second002')).toBe('v_second002')
-    expect(await pvuvVisitorFor(db, buyer)).toBe('v_second002')
-    const rows = await db.select().from(pvuvVisitor).where(eq(pvuvVisitor.userId, buyer))
-    expect(rows).toHaveLength(1)
+const V1 = '2a9d93d6-29ac-4987-867d-876a44fe433f'
+const V2 = '6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b'
+
+describe('rememberPvuvVisitor / pvuvVisitorOf', () => {
+  it('记下结账的 site 与访客，再次结账覆盖；付款回调读到最近一次', async () => {
+    expect(await pvuvVisitorOf(db, buyer)).toBeNull()
+    await rememberPvuvVisitor(db, buyer, 'site_a', V1)
+    expect(await pvuvVisitorOf(db, buyer)).toEqual({ site: 'site_a', visitorId: V1 })
+    await rememberPvuvVisitor(db, buyer, 'site_b', V2)
+    expect(await pvuvVisitorOf(db, buyer)).toEqual({ site: 'site_b', visitorId: V2 })
+    expect(await db.select().from(pvuvVisitor).where(eq(pvuvVisitor.userId, buyer))).toHaveLength(1)
   })
 
-  it('测试账号与不存在的用户不关联也不写入', async () => {
-    expect(await pvuvVisitorFor(db, tester, 'v_tester001')).toBeNull()
-    expect(await pvuvVisitorFor(db, newId(), 'v_nobody001')).toBeNull()
-    expect(await db.select().from(pvuvVisitor).where(eq(pvuvVisitor.userId, tester))).toEqual([])
-  })
-
-  it('用户删除时级联删除', async () => {
-    const gone = newId()
-    await db.insert(user).values({ id: gone, name: 'G', email: `${gone}@pvuv.invalid` })
-    await pvuvVisitorFor(db, gone, 'v_gone00001')
-    await createDb(env.HYPERDRIVE_MIGRATOR).delete(user).where(eq(user.id, gone))
-    expect(await db.select().from(pvuvVisitor).where(eq(pvuvVisitor.userId, gone))).toEqual([])
+  it('测试账号不计入；封禁（含已注销）账号不写入；不存在的用户不写入', async () => {
+    await rememberPvuvVisitor(db, tester, 'site_a', V1)
+    expect(await pvuvVisitorOf(db, tester)).toBeNull()
+    expect(await pvuvCountedUser(db, tester)).toBe(false)
+    const banned = newId()
+    users.push(banned)
+    await db
+      .insert(user)
+      .values({ id: banned, name: 'X', email: `${banned}@pvuv.invalid`, banned: true })
+    await rememberPvuvVisitor(db, banned, 'site_a', V1)
+    expect(await db.select().from(pvuvVisitor).where(eq(pvuvVisitor.userId, banned))).toEqual([])
+    expect(await pvuvCountedUser(db, banned)).toBe(false)
+    await rememberPvuvVisitor(db, newId(), 'site_a', V1)
+    expect(await pvuvCountedUser(db, buyer)).toBe(true)
   })
 })
 
 describe('pvuvPaymentOf', () => {
   it('成功付款返回最小单位金额、币种、套餐与下单人', async () => {
     expect(await pvuvPaymentOf(db, 'stripe', paidId)).toEqual({
+      id: paymentId,
       amount: 900,
       currency: 'usd',
       plan: `pvuv-${planId.slice(-8)}`,

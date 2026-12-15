@@ -1,20 +1,25 @@
-// pvuv 服务端事件的 web 端入口（发送规则见 packages/shared/src/pvuv-events.ts）。
-// 业务提交之后调用：解析与发送都放进本请求的后台任务（waitUntil），不阻塞响应，失败只记日志。
+// pvuv 服务端事件的 web 端入口（规则见 packages/shared/src/pvuv-events.ts）。
+// 业务提交之后调用：确认访客与账号、派生事件 id，放进 jobs 的事件队列；发送、重试与死信由 jobs 的消费者负责。
+// 这里从不抛错，入队失败只记日志，不影响业务结果。
 import { pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
 import {
-  analyticsDelivery,
   type Database,
   plan,
   planPrice,
+  pvuvCountedUser,
   pvuvPaymentOf,
-  pvuvVisitorFor,
+  pvuvVisitorOf,
+  rememberPvuvVisitor,
 } from '@headbopcreator/db'
-import { log } from '@headbopcreator/shared/log'
+import type { QueueProducer } from '@headbopcreator/platform'
+import { log, withRequestId } from '@headbopcreator/shared/log'
 import {
-  type PvuvEventTarget,
-  type PvuvServerEvent,
+  type PvuvDelivery,
+  type PvuvProps,
+  type PvuvQueueMessage,
+  type PvuvServerEventName,
+  pvuvEventId,
   pvuvVisitorFromHeaders,
-  sendPvuvServerEvent,
 } from '@headbopcreator/shared/pvuv-events'
 import { eq } from 'drizzle-orm'
 import { getWebRuntime, type WebRuntime } from '../../server/runtime.ts'
@@ -24,107 +29,134 @@ export interface PvuvServerEnv {
   readonly PVUV_SITE?: string | undefined
   readonly PVUV_SITES?: string | undefined
   readonly PVUV_INGEST_TOKEN?: string | undefined
+  readonly BETTER_AUTH_SECRET?: string | undefined
+}
+
+type PvuvQueue = Pick<QueueProducer<unknown>, 'send'>
+
+/** pvuv 已配置：有 site、只写令牌与派生事件 id 的密钥（本地、测试与 staging 都不配，什么都不发） */
+function pvuvConfigured(env: PvuvServerEnv) {
+  const configured = pvuvSite(templateConfig.features.analytics, env)
+  return configured && env.PVUV_INGEST_TOKEN?.trim() && env.BETTER_AUTH_SECRET ? configured : null
 }
 
 /**
- * 与页面统计、爬虫上报同一个 site：PVUV_SITES 按访问域名选，未登记的域名用 PVUV_SITE；没有请求（付款回调）时用 PVUV_SITE。
- * 未配置 site 或只写令牌（本地、测试与 staging 都没有）时返回 null，什么都不发。
+ * 本请求能关联到的 site 与访客。site 与页面统计、爬虫上报同一规则：PVUV_SITES 按访问域名选，
+ * 未登记的域名用 PVUV_SITE（docs/analytics.md §8），都没有就不发。访客只用这次请求的有效 `_pv_id`，
+ * 没有就不关联（不回落到历史关联）。
  */
-export function pvuvEventTarget(
+export function pvuvRequestContext(
   env: PvuvServerEnv,
-  host: string | null | undefined,
-): PvuvEventTarget | null {
-  const token = env.PVUV_INGEST_TOKEN?.trim()
-  const configured = pvuvSite(templateConfig.features.analytics, env)
-  if (!token || !configured) return null
-  const site = host
-    ? resolvePlausibleSite(configured.sites, configured.fallback, host)
-    : configured.fallback
-  return site ? { site, token } : null
+  headers: Headers | undefined,
+): { site: string; visitorId: string } | null {
+  const configured = pvuvConfigured(env)
+  const host = headers?.get('host')
+  if (!configured || !headers || !host) return null
+  const site = resolvePlausibleSite(configured.sites, configured.fallback, host)
+  const visitorId = pvuvVisitorFromHeaders(headers)
+  return site && visitorId ? { site, visitorId } : null
+}
+
+export interface PvuvDraft {
+  readonly name: PvuvServerEventName
+  /** 本库内部标识（订单、任务、奖励流水、用户 id），只用来派生事件 id，不外发 */
+  readonly internalId: string
+  readonly props: PvuvProps
+  readonly revenue?: number
+  readonly currency?: string
+}
+
+async function pvuvDelivery(
+  secret: string,
+  target: { site: string; visitorId: string },
+  draft: PvuvDraft,
+): Promise<PvuvDelivery> {
+  return {
+    site: target.site,
+    visitorId: target.visitorId,
+    event: {
+      name: draft.name,
+      id: await pvuvEventId(secret, draft.name, draft.internalId),
+      props: draft.props,
+      ...(draft.revenue === undefined ? {} : { revenue: draft.revenue, currency: draft.currency }),
+      ts: Date.now(),
+    },
+  }
+}
+
+async function enqueue(queue: PvuvQueue, delivery: PvuvDelivery) {
+  await queue.send(withRequestId({ v: 1, pvuv: delivery } satisfies PvuvQueueMessage))
+}
+
+function runtimeOrNull(): WebRuntime | null {
+  try {
+    return getWebRuntime()
+  } catch {
+    // 没有请求运行时（预渲染、单元测试）：不统计
+    return null
+  }
 }
 
 export interface PvuvReport {
-  /**
-   * 触发事件的请求头：带来访客 Cookie 与访问域名；付款回调等没有浏览器的请求不传。
-   * 可传函数（如 `() => getRequest().headers`），读取出错时同样不影响业务。
-   */
-  readonly headers?: Headers | (() => Headers) | undefined
-  /**
-   * 在后台解析出事件的主人与事件本身（查库在这里做，不占响应时间）；返回 null 不发。
-   * event 省略时只记下访客 id（如 AI 提交时，供稍后的生成结算事件关联）。
-   */
-  readonly resolve: (db: Database) => Promise<PvuvResolved | null>
-  readonly send?: typeof fetch
-}
-
-export interface PvuvResolved {
+  /** 触发事件的浏览器请求头（可传函数，读取出错时同样不影响业务） */
+  readonly headers: Headers | (() => Headers) | undefined
+  /** 事件的主人：测试账号、管理员、已注销账号不发 */
   readonly userId: string
-  readonly event?: PvuvServerEvent
-  /**
-   * 同一事件 id 只发一次：发送前在 analytics_delivery 占位（与 Plausible 付款事件同一张表、不同前缀），
-   * 发送失败时释放。同一笔付款可能经多个回调事件到达（apps/jobs/src/notifications/analytics.ts）。
-   */
-  readonly once?: boolean
+  /** 在后台查库得出事件；返回 null 不发 */
+  readonly draft: (db: Database) => Promise<PvuvDraft | null>
+  /** 同时记下本请求的 site 与访客，供之后没有浏览器的付款回调关联（只有结账用） */
+  readonly remember?: boolean
 }
 
-/** 业务已提交后调用；从不抛错（运行时缺失、读请求头出错都静默跳过），也不等待发送完成。 */
+/**
+ * 有浏览器请求的服务端事件（sign_up、share_credit_granted、checkout_start）：业务已提交后调用。
+ * 查库与入队放进本请求的后台任务，不占响应时间；从不抛错。
+ */
 export function reportPvuvEvent(report: PvuvReport): void {
-  let runtime: WebRuntime
+  const runtime = runtimeOrNull()
+  if (!runtime) return
   try {
-    runtime = getWebRuntime()
-  } catch {
-    // 没有请求运行时（预渲染、单元测试）：不统计
-    return
-  }
-  try {
-    startPvuvReport(runtime, report)
-  } catch (error) {
-    log.warn('analytics.pvuv_event_failed', { error })
-  }
-}
-
-function startPvuvReport(runtime: WebRuntime, report: PvuvReport) {
-  const headers = typeof report.headers === 'function' ? report.headers() : report.headers
-  const target = pvuvEventTarget(runtime.config, headers?.get('host'))
-  if (!target) return
-  // 开了 DNT / GPC 的访客不进分析系统；回调类请求没有请求头，按已记下的访客关联
-  if (headers && hasPrivacySignal(headers)) return
-  const fromRequest = pvuvVisitorFromHeaders(headers)
-  const task = (async () => {
-    try {
-      const resolved = await report.resolve(runtime.db)
-      if (!resolved) return
-      const visitorId = await pvuvVisitorFor(runtime.db, resolved.userId, fromRequest)
-      const event = resolved.event
-      if (!visitorId || !event) return
-      const claim = resolved.once ? `pvuv:${event.id}` : null
-      if (claim) {
-        const claimed = await runtime.db
-          .insert(analyticsDelivery)
-          .values({ eventKey: claim })
-          .onConflictDoNothing()
-          .returning({ eventKey: analyticsDelivery.eventKey })
-        if (!claimed.length) return
+    const headers = typeof report.headers === 'function' ? report.headers() : report.headers
+    const target = pvuvRequestContext(runtime.config, headers)
+    const secret = runtime.config.BETTER_AUTH_SECRET
+    const queue = runtime.eventsQueue
+    if (!target || !secret || !queue.available) return
+    const task = (async () => {
+      try {
+        if (!(await pvuvCountedUser(runtime.db, report.userId))) return
+        if (report.remember)
+          await rememberPvuvVisitor(runtime.db, report.userId, target.site, target.visitorId)
+        const draft = await report.draft(runtime.db)
+        if (!draft) return
+        await enqueue(queue.value, await pvuvDelivery(secret, target, draft))
+      } catch (error) {
+        log.warn('analytics.pvuv_enqueue_failed', { error })
       }
-      const sent = await sendPvuvServerEvent(target, visitorId, event, report.send)
-      if (!sent && claim)
-        await runtime.db.delete(analyticsDelivery).where(eq(analyticsDelivery.eventKey, claim))
-    } catch (error) {
-      log.warn('analytics.pvuv_event_failed', { error })
-    }
-  })()
-  if (runtime.background) runtime.background.waitUntil(task)
+    })()
+    if (runtime.background) runtime.background.waitUntil(task)
+  } catch (error) {
+    log.warn('analytics.pvuv_enqueue_failed', { error })
+  }
 }
 
-function hasPrivacySignal(headers: Headers) {
-  return headers.get('sec-gpc') === '1' || headers.get('dnt') === '1'
+/** sign_up：用户 id 只用来派生事件 id，同一账号无论重试几次都只记一次 */
+export function signUpDraft(props: {
+  userId: string
+  entry?: string | undefined
+  hasReferral: boolean
+}): PvuvDraft {
+  return {
+    name: 'sign_up',
+    internalId: props.userId,
+    props: { ...(props.entry ? { entry: props.entry } : {}), has_referral: props.hasReferral },
+  }
 }
 
 /** checkout_start：结账会话已建好；套餐键与金额（最小单位整数）从价格行读，不信任页面传值 */
-export async function checkoutStartEvent(
+export async function checkoutStartDraft(
   db: Database,
-  input: { userId: string; planPriceId: string; idempotencyKey: string },
-) {
+  input: { planPriceId: string; idempotencyKey: string },
+): Promise<PvuvDraft | null> {
   const [price] = await db
     .select({ plan: plan.key, amount: planPrice.amount, currency: planPrice.currency })
     .from(planPrice)
@@ -133,39 +165,79 @@ export async function checkoutStartEvent(
     .limit(1)
   if (!price) return null
   return {
-    userId: input.userId,
-    event: {
-      name: 'checkout_start',
-      // 同一次购买操作的重试沿用同一个幂等键，pvuv 只记一次
-      id: `checkout_start:${input.idempotencyKey}`,
-      props: { plan: price.plan, amount: price.amount, currency: price.currency.toUpperCase() },
-    },
-  } satisfies PvuvResolved
+    name: 'checkout_start',
+    // 同一次购买操作的重试沿用同一个幂等键，pvuv 只记一次
+    internalId: input.idempotencyKey,
+    props: { plan: price.plan, amount: price.amount, currency: price.currency.toUpperCase() },
+  }
 }
 
 /**
- * purchase：付款回调验签、去重并入账提交之后。按支付单读金额与套餐，退款或查不到不发；
- * 一次性购买归下单人，订阅续费归空间的代表所有者。id 用支付单号，重复回调与后台重放在 pvuv 也只记一次。
+ * purchase：付款入账事务提交之后调用（回调与后台重放共用），直接入队、不等后台任务。
+ * 付款回调没有浏览器请求：site 与访客取结账时记下的（pvuv_visitor），没有就不发。
+ * 事件 id 由本库付款行 id 派生：重复回调、后台重放与队列重试都是同一个 id，由 pvuv 去重。
+ * 从不抛错，调用方不需要再包一层。
  */
-export async function purchaseEvent(db: Database, provider: string, providerPaymentId: string) {
-  const row = await pvuvPaymentOf(db, provider, providerPaymentId)
-  if (!row) return null
-  const currency = row.currency.toUpperCase()
-  return {
-    userId: row.userId,
-    event: {
-      name: 'purchase',
-      id: `purchase:${provider}:${providerPaymentId}`,
-      props: { ...(row.plan ? { plan: row.plan } : {}), amount: row.amount, currency },
-      // 与 Plausible 付款事件同一换算（apps/jobs/src/notifications/analytics.ts）
-      revenue: row.amount / 100,
-      currency,
-    },
-    once: true,
-  } satisfies PvuvResolved
+export async function enqueuePvuvPurchase(
+  queue: PvuvQueue,
+  provider: string,
+  providerPaymentId: string,
+): Promise<void> {
+  const runtime = runtimeOrNull()
+  if (!runtime) return
+  try {
+    const secret = runtime.config.BETTER_AUTH_SECRET
+    if (!secret || !pvuvConfigured(runtime.config)) return
+    const payment = await pvuvPaymentOf(runtime.db, provider, providerPaymentId)
+    if (!payment) return
+    const target = await pvuvVisitorOf(runtime.db, payment.userId)
+    if (!target) return
+    const currency = payment.currency.toUpperCase()
+    await enqueue(
+      queue,
+      await pvuvDelivery(secret, target, {
+        name: 'purchase',
+        internalId: payment.id,
+        props: {
+          ...(payment.plan ? { plan: payment.plan } : {}),
+          amount: payment.amount,
+          currency,
+        },
+        // 与 Plausible 付款事件同一换算（apps/jobs/src/notifications/analytics.ts）
+        revenue: payment.amount / 100,
+        currency,
+      }),
+    )
+  } catch (error) {
+    log.warn('analytics.pvuv_enqueue_failed', { event: 'purchase', error })
+  }
 }
 
-/** 付款成功入账后（回调与后台重放共用）：同一支付单只算一次，见 purchaseEvent */
-export function reportPvuvPurchase(provider: string, providerPaymentId: string) {
-  reportPvuvEvent({ resolve: (db) => purchaseEvent(db, provider, providerPaymentId) })
+/** AI 生成随任务带进 Workflow 的关联：提交请求的 site、访客与派生好的事件 id */
+export interface PvuvTaskContext {
+  readonly site: string
+  readonly visitorId: string
+  readonly eventId: string
+}
+
+/**
+ * AI 提交时调用：生成在 jobs 里结算、没有浏览器请求，ai_generate_done 用提交这次请求的访客，
+ * 随 Workflow 参数保存（不读用户最近的访客）。不计入统计或没有有效访客时返回 undefined。从不抛错。
+ */
+export async function pvuvTaskContext(
+  headers: Headers,
+  userId: string,
+  taskId: string,
+): Promise<PvuvTaskContext | undefined> {
+  const runtime = runtimeOrNull()
+  if (!runtime) return undefined
+  try {
+    const target = pvuvRequestContext(runtime.config, headers)
+    const secret = runtime.config.BETTER_AUTH_SECRET
+    if (!target || !secret || !(await pvuvCountedUser(runtime.db, userId))) return undefined
+    return { ...target, eventId: await pvuvEventId(secret, 'ai_generate_done', taskId) }
+  } catch (error) {
+    log.warn('analytics.pvuv_enqueue_failed', { event: 'ai_generate_done', error })
+    return undefined
+  }
 }

@@ -35,22 +35,19 @@ export const claimShareCredits = createServerFn({ method: 'POST' })
       userId: context.user.id,
       rules: REFERRAL_RULES,
     })
-    if (result.status === 'granted') {
-      const userId = context.user.id
-      reportPvuvEvent({
-        headers: () => getRequest().headers,
-        resolve: async () => ({
-          userId,
-          event: {
-            name: 'share_credit_granted',
-            // 每个账号只入账一次；不用用户 id 作事件 id（不向第三方发送用户标识）
-            id: `share_credit_granted:${crypto.randomUUID()}`,
-            props: { credits: result.credits },
-          },
-        }),
-      })
-    }
-    return result
+    if (result.status !== 'granted') return result
+    const { bonusId, ...granted } = result
+    reportPvuvEvent({
+      headers: () => getRequest().headers,
+      userId: context.user.id,
+      // 事件 id 由本次奖励流水 id 派生；流水 id 不返回给页面
+      draft: async () => ({
+        name: 'share_credit_granted',
+        internalId: bonusId,
+        props: { credits: granted.credits },
+      }),
+    })
+    return granted
   })
 
 /**

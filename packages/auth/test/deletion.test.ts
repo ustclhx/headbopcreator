@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { createDb } from '@headbopcreator/db'
+import { createDb, rememberPvuvVisitor } from '@headbopcreator/db'
 import { createCloudflareKv } from '@headbopcreator/platform/cloudflare'
 import { newId } from '@headbopcreator/shared'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -195,6 +195,25 @@ describe('atomic deletion in workerd', () => {
         where: (v, { eq }) => eq(v.id, otherVerification?.id ?? ''),
       }),
     ).toBeTruthy()
+  })
+  it('注销在同一事务删掉 pvuv 访客关联，之后结账请求的写入也不会重建', async () => {
+    const a = app()
+    const owner = await actor(a, 'pvuv')
+    const visitor = '2a9d93d6-29ac-4987-867d-876a44fe433f'
+    await rememberPvuvVisitor(a.db, owner.id, 'site_test', visitor)
+    expect((await a.db.$client`select 1 from pvuv_visitor where user_id=${owner.id}`).length).toBe(
+      1,
+    )
+    deleted.push(owner)
+    expect((await a.post('/deletion/account', {}, { cookie: owner.cookie })).status).toBe(200)
+    expect((await a.db.$client`select 1 from pvuv_visitor where user_id=${owner.id}`).length).toBe(
+      0,
+    )
+    // 注销前已开始的结账请求晚到：用户行已封禁，不再写入
+    await rememberPvuvVisitor(a.db, owner.id, 'site_test', visitor)
+    expect((await a.db.$client`select 1 from pvuv_visitor where user_id=${owner.id}`).length).toBe(
+      0,
+    )
   })
   it('lets one of multiple owners leave without deleting the team', async () => {
     const a = app()
