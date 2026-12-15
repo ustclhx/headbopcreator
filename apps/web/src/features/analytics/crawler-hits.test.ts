@@ -48,6 +48,33 @@ describe('crawlerHit', () => {
   })
 })
 
+describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
+  const token = 'FAKE-TOKEN-0001'
+  const pathOf = (path: string) => crawlerHit(request(path, GPTBOT), 200)?.path
+
+  it('分享页令牌折叠，带语言前缀同样折叠', () => {
+    expect(pathOf(`/s/sample/${token}`)).toBe('/s/sample/:token')
+    expect(pathOf(`/zh/s/sample/${token}`)).toBe('/zh/s/sample/:token')
+  })
+
+  it('应用区不上报（含语言前缀、大小写变体）', () => {
+    for (const path of ['/app/personal', '/account', '/admin/users/abc', '/zh/app/x', '/App'])
+      expect(crawlerHit(request(path, GPTBOT), 200)).toBeNull()
+  })
+
+  it('登录页等路径里没有敏感信息的页面照常上报', () => {
+    expect(pathOf('/zh/login')).toBe('/zh/login')
+  })
+
+  it('含 @ 的路径段被剔除，普通公开页原样', () => {
+    expect(pathOf('/u/jane@example.com/profile')).toBe('/u/:token/profile')
+    expect(pathOf('/blog/what-does-life-path-number-7-mean')).toBe(
+      '/blog/what-does-life-path-number-7-mean',
+    )
+    expect(pathOf('/pricing')).toBe('/pricing')
+  })
+})
+
 describe('reportCrawlerHit', () => {
   it('配置令牌时异步 POST 到 pvuv，带 Bearer 令牌与 hits 数组', async () => {
     const { send, pending, waitUntil } = harness()
