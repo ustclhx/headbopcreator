@@ -143,9 +143,10 @@ export function llmsFullTxt(): string {
 const SITEMAP_EXTRA_PATHS = ['/pricing']
 
 export function sitemapXml(): string {
-  const urls = [...PAGES.map((page) => page.path), ...SITEMAP_EXTRA_PATHS].map(
-    (path) => `  <url><loc>${url(path)}</loc><lastmod>${CONTENT_UPDATED}</lastmod></url>`,
-  )
+  const urls = [
+    ...PAGES.map((page) => [page.path, page.updated ?? CONTENT_UPDATED] as const),
+    ...SITEMAP_EXTRA_PATHS.map((path) => [path, CONTENT_UPDATED] as const),
+  ].map(([path, lastmod]) => `  <url><loc>${url(path)}</loc><lastmod>${lastmod}</lastmod></url>`)
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
 }
 

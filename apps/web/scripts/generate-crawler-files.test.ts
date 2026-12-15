@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PAGES } from '../src/features/headbop/content.ts'
+import { AI_PAGE_PUBLISHED, CONTENT_UPDATED, PAGES } from '../src/features/headbop/content.ts'
 import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
 import { robotsTxt, sitemapXml } from './generate-crawler-files.ts'
 
@@ -15,13 +15,23 @@ describe('robots.txt（public/ 静态文件）', () => {
 })
 
 describe('sitemap.xml（public/ 静态文件）', () => {
-  it('包含全部站内页与 /pricing，共 10 条且写法一致', () => {
+  it('包含全部站内页与 /pricing，写法一致', () => {
     const urls = [
       ...sitemapXml().matchAll(/<url><loc>([^<]+)<\/loc><lastmod>[\d-]+<\/lastmod><\/url>/g),
     ]
     expect(urls.map((match) => match[1])).toContain('https://headbopcreator.com/pricing')
     expect(urls).toHaveLength(PAGES.length + 1)
     expect(sitemapXml().match(/<url>/g)).toHaveLength(urls.length)
+  })
+
+  it('页面写了 updated 时 lastmod 用它，其余用全站更新日期', () => {
+    const xml = sitemapXml()
+    expect(xml).toContain(
+      `<loc>https://headbopcreator.com/ai-headbop-video</loc><lastmod>${AI_PAGE_PUBLISHED}</lastmod>`,
+    )
+    expect(xml).toContain(
+      `<loc>https://headbopcreator.com/presets</loc><lastmod>${CONTENT_UPDATED}</lastmod>`,
+    )
   })
 })
 

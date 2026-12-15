@@ -1,10 +1,17 @@
+import { existsSync } from 'node:fs'
+import { CREDIT_PACKS } from '@headbopcreator/billing'
 import { describe, expect, it } from 'vitest'
+import { Route as AiVideoRoute } from '../../routes/ai-headbop-video.tsx'
 import { Route as ExamplesRoute } from '../../routes/examples.tsx'
 import { Route as GifRoute } from '../../routes/gif-export-tips.tsx'
 import { Route as HomeRoute } from '../../routes/index.tsx'
 import { Route as PresetsRoute } from '../../routes/presets.tsx'
 import { Route as VectorRoute } from '../../routes/vector-headbop-guide.tsx'
+import { templateConfig } from '../../server/template-config.ts'
 import { isNoindexPath } from '../seo/private-paths.ts'
+import { AI_MODES } from './ai/models.ts'
+import { prepareHeadbopParams } from './ai/submit.server.ts'
+import { AI_VIDEO_SECONDS, PACK_CREDIT_DAYS, SIGNUP_BONUS_CREDITS, sitePage } from './content.ts'
 import { EXAMPLES } from './examples-list.ts'
 import { PRESETS } from './presets.ts'
 
@@ -111,5 +118,42 @@ describe('站内页结构化数据（经路由 head 输出）', () => {
     const crumbs = data.find((item) => item['@type'] === 'BreadcrumbList')
     expect(crumbs.itemListElement[0]).toMatchObject({ position: 1, item: `${appUrl}/` })
     expect(crumbs.itemListElement).toHaveLength(2)
+  })
+})
+
+describe('/ai-headbop-video', () => {
+  const page = sitePage('/ai-headbop-video')
+
+  it('标题含主词且不超长；WebApplication 指向本页，FAQPage 与页面问答一一对应，带面包屑', () => {
+    const { title, description, canonical, data } = headOf(AiVideoRoute)
+    expect(title?.length).toBeLessThanOrEqual(60)
+    expect(title).toContain(AI_MODES.video.name)
+    expect(description?.length).toBeLessThanOrEqual(160)
+    expect(canonical).toBe(`${appUrl}/ai-headbop-video`)
+    const app = data.find((item) => item['@type'] === 'WebApplication')
+    expect(app.url).toBe(`${appUrl}/ai-headbop-video`)
+    expect(app.featureList).toEqual([AI_MODES.video.line, AI_MODES.avatar.line])
+    const faq = data.find((item) => item['@type'] === 'FAQPage')
+    expect(faq.mainEntity.map((item: { name: string }) => item.name)).toEqual(
+      page.faq?.map((item) => item.q),
+    )
+    const crumbs = data.find((item) => item['@type'] === 'BreadcrumbList')
+    expect(crumbs.itemListElement).toHaveLength(2)
+  })
+
+  it('正文图片都是 public 下真实存在的文件', () => {
+    const images = page.sections.flatMap((section) => section.images ?? [])
+    expect(images.length).toBeGreaterThan(0)
+    for (const image of images)
+      expect(existsSync(new URL(`../../../public${image.src}`, import.meta.url)), image.src).toBe(
+        true,
+      )
+  })
+
+  it('页面上的数字与代码一致：视频时长、注册赠送积分、积分包有效期', () => {
+    expect(prepareHeadbopParams('video', 'file').duration).toBe(String(AI_VIDEO_SECONDS))
+    expect(AI_MODES.video.line).toContain(`${AI_VIDEO_SECONDS}-second`)
+    expect(SIGNUP_BONUS_CREDITS).toBe(templateConfig.billing.signupBonusCredits)
+    for (const pack of CREDIT_PACKS) expect(pack.creditExpiryDays).toBe(PACK_CREDIT_DAYS)
   })
 })

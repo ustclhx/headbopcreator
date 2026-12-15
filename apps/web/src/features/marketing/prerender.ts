@@ -17,6 +17,7 @@ export const PRERENDERED_PREFIXES = [
   '/how-to-make-headbop-animation',
   '/vector-headbop-guide',
   '/gif-export-tips',
+  '/ai-headbop-video',
   '/about',
   '/privacy',
   '/terms',

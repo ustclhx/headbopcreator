@@ -88,7 +88,10 @@ export function collectionPageData(
   }
 }
 
-export function webApplicationData(page: SitePage) {
+/**
+ * 首页工作台的 WebApplication；AI 页传 overrides 换成本页地址、功能清单与报价说明，其余字段与首页一致。
+ */
+export function webApplicationData(page: SitePage, overrides: Record<string, unknown> = {}) {
   return {
     '@context': 'https://schema.org',
     '@type': 'WebApplication',
@@ -99,6 +102,7 @@ export function webApplicationData(page: SitePage) {
     operatingSystem: 'Any',
     browserRequirements: 'Requires a modern web browser',
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    ...overrides,
   }
 }
 
@@ -213,8 +217,8 @@ export function FaqList({ faq }: { faq: readonly Faq[] }) {
   )
 }
 
-/** 只经页脚与 /presets 正文进入、不进其他页 Keep reading 的页面 */
-const KEEP_READING_EXCLUDED = new Set(['/examples'])
+/** 只经页脚（/examples 另有 /presets 正文）进入、不进其他页 Keep reading 的页面 */
+const KEEP_READING_EXCLUDED = new Set(['/examples', '/ai-headbop-video'])
 
 /** 指南页之间的互链 */
 function GuideLinks({ current }: { current: string }) {
