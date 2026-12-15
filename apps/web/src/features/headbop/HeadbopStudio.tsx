@@ -42,6 +42,7 @@ import {
 } from './engine.ts'
 import { encodeGif } from './gif.ts'
 import { startGoogleSignIn } from './google-sign-in.ts'
+import { PostExportCard } from './PostExportCard.tsx'
 import { CharacterFace } from './PresetThumb.tsx'
 import {
   BPM_MAX,
@@ -112,6 +113,10 @@ export default function HeadbopStudio() {
   const [canAudio, setCanAudio] = useState(true)
   const [busy, setBusy] = useState<null | 'gif' | Container | 'png'>(null)
   const [status, setStatus] = useState('')
+  // 本次页面免费导出成功过（文件已下载）；关闭提示卡后不再出现
+  const [exported, setExported] = useState(false)
+  const [bridgeDismissed, setBridgeDismissed] = useState(false)
+  const shareRef = useRef<HTMLDivElement>(null)
   const [beatFlash, setBeatFlash] = useState(false)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -389,6 +394,7 @@ export default function HeadbopStudio() {
    * GIF、PNG 与没录进声音的视频都是 none，上传的音乐是 upload，内置节拍是 builtin。
    */
   function reportExport(format: 'gif' | Container | 'png', withAudio: boolean) {
+    setExported(true)
     trackPvuvEvent('studio_export', {
       format,
       source: mode === 'photo' && photo ? 'photo' : 'character',
@@ -1012,11 +1018,27 @@ export default function HeadbopStudio() {
           <p aria-live="polite" className="min-h-5 break-all text-caption text-muted-foreground">
             {status}
           </p>
-          <ShareEarn
-            text="I made a headbop animation with Headbop Creator"
-            link={shareLink}
-            copiedMessage={copiedMessage}
-          />
+          {exported && !bridgeDismissed && (
+            <PostExportCard
+              aiOpen={AI_OPEN}
+              onDismiss={() => setBridgeDismissed(true)}
+              onShare={() => {
+                // 不另做分享按钮：滚到下方已有的分享区并聚焦第一个可用按钮
+                const box = shareRef.current
+                box?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                box?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({
+                  preventScroll: true,
+                })
+              }}
+            />
+          )}
+          <div ref={shareRef} className="scroll-mt-36">
+            <ShareEarn
+              text="I made a headbop animation with Headbop Creator"
+              link={shareLink}
+              copiedMessage={copiedMessage}
+            />
+          </div>
         </Group>
       </div>
     </div>
