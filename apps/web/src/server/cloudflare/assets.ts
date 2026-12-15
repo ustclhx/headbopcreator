@@ -46,7 +46,39 @@ export async function staticAsset(
   if (!assets || (request.method !== 'GET' && request.method !== 'HEAD')) return null
   if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return null
   const asset = await assets.fetch(request)
-  if (asset.status !== 404) return asset
-  await asset.body?.cancel()
-  return null
+  if (asset.status === 404) {
+    await asset.body?.cancel()
+    return null
+  }
+  return byteRange(request, asset)
+}
+
+/**
+ * 按 Range 请求头切出静态文件的一段（206）。Workers 静态资源绑定忽略 Range、总是返回整个文件（2026-12-15 线上实测），
+ * Safari 播放 <video> 要求服务器支持分段，/examples 的 MP4 示例才能在页面上播放。
+ * 只处理单段；HTML 与非 200 响应原样返回；格式不对的 Range 按规范忽略，超出文件的返回 416。
+ */
+export async function byteRange(request: Request, asset: Response): Promise<Response> {
+  const range = request.headers.get('range')
+  if (asset.status !== 200 || !asset.body) return asset
+  if (asset.headers.get('content-type')?.includes('text/html')) return asset
+  const headers = new Headers(asset.headers)
+  headers.set('accept-ranges', 'bytes')
+  const match = range?.match(/^bytes=(\d*)-(\d*)$/)
+  if (!match || (match[1] === '' && match[2] === ''))
+    return new Response(asset.body, { status: 200, headers })
+  const bytes = new Uint8Array(await asset.arrayBuffer())
+  const size = bytes.byteLength
+  const [start, end] =
+    match[1] === ''
+      ? [Math.max(0, size - Number(match[2])), size - 1]
+      : [Number(match[1]), Math.min(size - 1, match[2] === '' ? size - 1 : Number(match[2]))]
+  if (start >= size || start > end || (match[1] === '' && Number(match[2]) === 0)) {
+    headers.set('content-range', `bytes */${size}`)
+    headers.delete('content-length')
+    return new Response(null, { status: 416, headers })
+  }
+  headers.set('content-range', `bytes ${start}-${end}/${size}`)
+  headers.set('content-length', String(end - start + 1))
+  return new Response(bytes.slice(start, end + 1), { status: 206, headers })
 }

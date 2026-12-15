@@ -59,10 +59,13 @@ export function pageBreadcrumbData(page: SitePage, { appUrl }: SiteHeadContext) 
   return breadcrumbListData([{ href: '/', label: SITE_NAME }], page.label, appUrl, 'en')
 }
 
-/** 预设列表页：CollectionPage 加 ItemList，列表项与页面上展示的预设卡片一一对应 */
+/**
+ * 列表页（预设、示例）：CollectionPage 加 ItemList，列表项与页面上展示的卡片一一对应。
+ * 列表项可带 item（如示例文件的 ImageObject / VideoObject）。
+ */
 export function collectionPageData(
   page: SitePage,
-  items: readonly { name: string; href: string }[],
+  items: readonly { name: string; href: string; item?: Record<string, unknown> }[],
   { appUrl }: SiteHeadContext,
 ) {
   return {
@@ -79,6 +82,7 @@ export function collectionPageData(
         position: index + 1,
         name: item.name,
         url: absoluteUrl(appUrl, item.href),
+        ...(item.item && { item: item.item }),
       })),
     },
   }

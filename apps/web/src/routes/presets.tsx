@@ -81,6 +81,13 @@ function PresetsPage() {
             </li>
           ))}
         </ul>
+        <p className="text-muted-foreground">
+          Want to see finished files first? Browse{' '}
+          <a href="/examples" className="text-primary-text hover:underline">
+            headbop examples
+          </a>{' '}
+          exported as GIF, MP4, and PNG, ready to download.
+        </p>
       </div>
     </SitePageView>
   )

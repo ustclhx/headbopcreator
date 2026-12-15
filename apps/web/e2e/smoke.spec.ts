@@ -141,6 +141,24 @@ test('private pages are noindex and guide pages ship JSON-LD in the served HTML'
   const collection = presets.find((item) => item['@type'] === 'CollectionPage')
   expect(collection.mainEntity['@type']).toBe('ItemList')
   expect(collection.mainEntity.itemListElement.length).toBeGreaterThan(0)
+  // /examples：每个示例带 ImageObject / VideoObject，下载文件是同名目录下的真实静态文件，不被当页面渲染
+  const examples = await jsonLd('/examples')
+  const gallery = examples.find((item) => item['@type'] === 'CollectionPage')
+  const media = gallery.mainEntity.itemListElement.map(
+    (entry: { item: { contentUrl: string; encodingFormat: string; '@type': string } }) =>
+      entry.item,
+  )
+  expect(media.some((item: { '@type': string }) => item['@type'] === 'VideoObject')).toBe(true)
+  for (const item of media) {
+    const file = await request.get(new URL(item.contentUrl).pathname)
+    expect(file.status(), item.contentUrl).toBe(200)
+    expect(file.headers()['content-type'], item.contentUrl).toContain(item.encodingFormat)
+  }
+  // 首页带预设参数时 canonical 仍是不带参数的首页
+  const preset = await request.get('/?c=shiba&s=classic&bpm=120&bg=radial')
+  const canonical = (await preset.text()).match(/<link rel="canonical" href="([^"]+)"/)?.[1]
+  expect(canonical && new URL(canonical).pathname).toBe('/')
+  expect(canonical && new URL(canonical).search).toBe('')
   for (const path of ['/vector-headbop-guide', '/gif-export-tips']) {
     const data = await jsonLd(path)
     const article = data.find((item) => item['@type'] === 'Article')

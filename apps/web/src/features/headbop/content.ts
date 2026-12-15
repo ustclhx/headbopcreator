@@ -271,6 +271,36 @@ export const PAGES: readonly SitePage[] = [
     sections: [],
   },
   {
+    path: '/examples',
+    title: 'Headbop Examples',
+    headTitle: 'Headbop Examples: GIF, MP4 & PNG Downloads',
+    label: 'Examples',
+    group: 'tool',
+    description:
+      'Download real headbop exports from the free maker: looping GIFs, transparent PNG stickers, and MP4s with a built-in beat. Open any one in the maker.',
+    intro:
+      'Every file here was exported from the free headbop maker and left unedited. Check its real size and length, download it, or open the same setup in the maker.',
+    sections: [
+      {
+        heading: 'How these examples were made',
+        paragraphs: [
+          'Each example starts from a preset. We opened the preset in the maker and clicked Download GIF, PNG sticker, or Download MP4, the same buttons you use. Nothing was edited or compressed afterwards, so the size and length on each card are what a fresh export gives you.',
+          'The characters and beats are original to Headbop Creator, and the beats are generated in the browser, so you can use these files in posts, streams, and commercial projects.',
+          'Open in Maker loads the character, motion, tempo, and background. Share links don’t include sound, so for a video example, pick the beat named on its card under Sound before you download.',
+        ],
+      },
+      {
+        heading: 'Which format to choose',
+        list: [
+          'GIF: for chat apps, emotes, and reaction posts. Plays almost everywhere and keeps transparent backgrounds, but it’s always silent and grows quickly with detail.',
+          'PNG sticker: one transparent frame for stickers, thumbnails, and overlays. The smallest file on this page.',
+          'MP4: for TikTok, Reels, Shorts, and video editors. Sharper than GIF and carries the beat; transparent backgrounds turn white because most players can’t show video transparency.',
+          'WebM: the same video in a format Chrome, Edge, and Firefox play natively. Use it on websites, or when your browser has no MP4 button.',
+        ],
+      },
+    ],
+  },
+  {
     path: '/how-to-make-headbop-animation',
     title: 'How to Make a Headbop Animation',
     label: 'How to make a headbop',

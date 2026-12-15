@@ -19,6 +19,17 @@ describe('预渲染范围（tasks.md 3.1、3.3）', () => {
     }
   })
 
+  it('/examples 页面预渲染，同名目录下的下载文件不当页面渲染', () => {
+    for (const path of ['/examples', '/zh/examples'])
+      expect(isPrerenderedPath(path, locales), path).toBe(true)
+    for (const path of [
+      '/examples/shiba-side-tilt.gif',
+      '/examples/alien-phonk.mp4',
+      '/blog/cover.webp',
+    ])
+      expect(isPrerenderedPath(path, locales), path).toBe(false)
+  })
+
   it('入口为各语言首页：默认语言无前缀', () => {
     expect(prerenderEntryPages(locales, 'en')).toEqual([{ path: '/' }, { path: '/zh' }])
   })

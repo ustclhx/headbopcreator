@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { type ProjectGate, responseBeforeRuntime } from './assets.ts'
+import { byteRange, type ProjectGate, responseBeforeRuntime } from './assets.ts'
 
 const html = (body: string) => new Response(body, { headers: { 'content-type': 'text/html' } })
 
@@ -78,5 +78,48 @@ describe('静态资源前的项目闸门', () => {
     expect(fetch).not.toHaveBeenCalled()
     expect((await run('https://a.example/gone', false))?.status).toBe(404)
     expect(await (await run('https://a.example/about', true))?.text()).toBe('site-a')
+  })
+})
+
+describe('静态文件分段（Safari 播放 <video> 需要）', () => {
+  const file = () =>
+    new Response(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), {
+      headers: { 'content-type': 'video/mp4', 'content-length': '10' },
+    })
+  const get = (range?: string) =>
+    new Request('https://a.example/examples/a.mp4', range ? { headers: { range } } : {})
+
+  it('单段 Range 返回 206 与对应字节，Content-Range 写明总长', async () => {
+    const response = await byteRange(get('bytes=2-4'), file())
+    expect(response.status).toBe(206)
+    expect(response.headers.get('content-range')).toBe('bytes 2-4/10')
+    expect(response.headers.get('content-length')).toBe('3')
+    expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([2, 3, 4])
+    expect([
+      ...new Uint8Array(await (await byteRange(get('bytes=8-'), file())).arrayBuffer()),
+    ]).toEqual([8, 9])
+    expect([
+      ...new Uint8Array(await (await byteRange(get('bytes=-3'), file())).arrayBuffer()),
+    ]).toEqual([7, 8, 9])
+    expect((await byteRange(get('bytes=0-99'), file())).headers.get('content-range')).toBe(
+      'bytes 0-9/10',
+    )
+  })
+
+  it('没有或无法识别的 Range 返回整个文件，并声明支持分段', async () => {
+    for (const range of [undefined, 'bytes=0-1,4-5', 'items=0-1']) {
+      const response = await byteRange(get(range), file())
+      expect(response.status, range).toBe(200)
+      expect(response.headers.get('accept-ranges'), range).toBe('bytes')
+    }
+  })
+
+  it('超出文件的 Range 返回 416；HTML 页面不分段', async () => {
+    const response = await byteRange(get('bytes=20-30'), file())
+    expect(response.status).toBe(416)
+    expect(response.headers.get('content-range')).toBe('bytes */10')
+    const page = await byteRange(get('bytes=0-1'), html('<p>x</p>'))
+    expect(page.status).toBe(200)
+    expect(await page.text()).toBe('<p>x</p>')
   })
 })

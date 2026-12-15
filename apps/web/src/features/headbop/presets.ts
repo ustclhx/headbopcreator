@@ -3,6 +3,8 @@ import type { BackgroundId, StyleId } from './engine.ts'
 
 export interface Preset {
   id: string
+  /** 预设带节拍闪光（fx=1） */
+  fx: boolean
   name: string
   bpm: number
   style: StyleId
@@ -12,6 +14,18 @@ export interface Preset {
   /** 精选搭配：每个品类 2–3 张，首页按品类各取第一张 */
   featured: boolean
   href: string
+}
+
+/** 工作台带参数的地址：预设与示例画廊的「Open in Maker」共用同一种写法 */
+export function makerHref(opts: {
+  character: CharacterId
+  style: StyleId
+  bpm: number
+  background: BackgroundId
+  fx?: boolean
+}): string {
+  const { character, style, bpm, background, fx } = opts
+  return `/?c=${character}&s=${style}&bpm=${bpm}&bg=${background}${fx ? '&fx=1' : ''}`
 }
 
 function preset(
@@ -32,7 +46,8 @@ function preset(
     category: getCharacter(character).category,
     background,
     featured: opts.featured ?? false,
-    href: `/?c=${character}&s=${style}&bpm=${bpm}&bg=${background}${opts.fx ? '&fx=1' : ''}`,
+    fx: opts.fx ?? false,
+    href: makerHref({ character, style, bpm, background, fx: opts.fx ?? false }),
   }
 }
 

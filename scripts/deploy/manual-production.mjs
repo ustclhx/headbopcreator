@@ -13,6 +13,7 @@ export const PRODUCTION_URL = 'https://headbopcreator.com'
 export const SMOKE_PATHS = [
   '/',
   '/presets',
+  '/examples',
   '/how-to-make-headbop-animation',
   '/vector-headbop-guide',
   '/gif-export-tips',
