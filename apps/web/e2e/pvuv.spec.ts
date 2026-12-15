@@ -247,7 +247,7 @@ test('自定义事件、外链点击与 not_found：属性与来源里的地址�
   for (const name of ['paywall_view', 'e2e_custom', 'outbound_click', 'not_found'])
     expect(names, `缺少 ${name} 事件`).toContain(name)
   const custom = events.find((event) => event.e === 'e2e_custom')
-  expect(custom?.p).toMatchObject({ plan: 'pro', landing_path: '/s/sample/:token' })
+  expect(custom?.p).toMatchObject({ plan: 'pro', landing_path: '/s/:token' })
   const outbound = events.find((event) => event.e === 'outbound_click')
   expect(field(outbound ?? {}, 'p.href')).toBe('https://external.example')
   const notFound = events.find((event) => event.e === 'not_found')

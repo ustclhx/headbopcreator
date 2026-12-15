@@ -48,6 +48,85 @@ describe('crawlerHit', () => {
   })
 })
 
+describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
+  const token = 'FakeShare-Token_00000001'
+  const pathOf = (path: string) => crawlerHit(request(path, GPTBOT), 200)?.path
+
+  it('分享页令牌折叠，带语言前缀同样折叠', () => {
+    expect(pathOf(`/s/sample/${token}`)).toBe('/s/:token')
+    expect(pathOf(`/zh/s/sample/${token}`)).toBe('/zh/s/:token')
+  })
+
+  it('应用区不上报（含语言前缀、大小写变体）', () => {
+    for (const path of ['/app/personal', '/account', '/admin/users/abc', '/zh/app/x', '/App'])
+      expect(crawlerHit(request(path, GPTBOT), 200)).toBeNull()
+  })
+
+  it('登录页等路径里没有敏感信息的页面照常上报', () => {
+    expect(pathOf('/zh/login')).toBe('/zh/login')
+  })
+
+  it('编码、带语言前缀与大小写变体的路由段按解码后的路由判断', () => {
+    expect(pathOf(`/%73/sample/${token}`)).toBe('/%73/:token')
+    expect(pathOf(`/zh/%73/sample/${token}`)).toBe('/zh/%73/:token')
+    expect(pathOf(`/ZH/S/Sample/${token}/`)).toBe('/ZH/S/:token')
+    for (const path of [
+      '/%61pp/fake-space',
+      '/%61dmin/users/fake-user',
+      `/%61pi/files/shared/${token}`,
+      '/ZH/APP/fake-space/',
+      '/zh/%41ccount',
+      '/%ZZ/x',
+    ])
+      expect(crawlerHit(request(path, GPTBOT), 200), path).toBeNull()
+  })
+
+  it('前导重复斜杠与带语言的空段按路由实际认到的路径处理', () => {
+    expect(pathOf(`//s/sample/${token}`)).toBe('/s/:token')
+    expect(pathOf(`///s/sample/${token}`)).toBe('/s/:token')
+    expect(pathOf(`//zh/s/sample/${token}`)).toBe('/zh/s/:token')
+    expect(pathOf(`///%73/sample/${token}`)).toBe('/%73/:token')
+    for (const path of ['//app/x', '/zh//app/fake-space/', `//share-card/sample/${token}.png/`])
+      expect(crawlerHit(request(path, GPTBOT), 200), path).toBeNull()
+  })
+
+  it('分享路由前缀之后一律折叠：缺类型、多余段、令牌错位都不外发', () => {
+    expect(pathOf(`/s//${token}`)).toBe('/s/:token')
+    expect(pathOf(`/s/sample/${token}/extra`)).toBe('/s/:token')
+    expect(pathOf(`/zh/s//${token}`)).toBe('/zh/s/:token')
+    expect(pathOf(`//s/${token}`)).toBe('/s/:token')
+    expect(pathOf('/s')).toBe('/s')
+    // /s 前缀之外的公开页不受影响
+    expect(pathOf('/blog/s/sample/article')).toBe('/blog/s/sample/article')
+    expect(pathOf('/slides/intro')).toBe('/slides/intro')
+    expect(pathOf('/blog/tags/s%2Fsample')).toBe('/blog/tags/s%2Fsample')
+  })
+
+  it('标签含编码斜杠的合法博客页照常统计', () => {
+    expect(pathOf('/blog/tags/AI%2FML')).toBe('/blog/tags/AI%2FML')
+    expect(pathOf('/blog/tags/AI%5CML')).toBe('/blog/tags/AI%5CML')
+  })
+
+  it('分享卡片图片入口（含尾斜杠、编码点号）不上报', () => {
+    for (const path of [
+      `/share-card/sample/${token}.png`,
+      `/share-card/sample/${token}.png/`,
+      `/share-card/sample/${token}%2Epng`,
+      `/zh/share-card/sample/${token}.png/`,
+      `/%73hare-card/sample/${token}%2Epng`,
+    ])
+      expect(crawlerHit(request(path, GPTBOT), 200), path).toBeNull()
+  })
+
+  it('含 @ 的路径段被剔除，普通公开页原样', () => {
+    expect(pathOf('/u/jane@example.com/profile')).toBe('/u/:token/profile')
+    expect(pathOf('/blog/what-does-life-path-number-7-mean')).toBe(
+      '/blog/what-does-life-path-number-7-mean',
+    )
+    expect(pathOf('/pricing')).toBe('/pricing')
+  })
+})
+
 describe('reportCrawlerHit', () => {
   it('配置令牌时异步 POST 到 pvuv，带 Bearer 令牌与 hits 数组', async () => {
     const { send, pending, waitUntil } = harness()

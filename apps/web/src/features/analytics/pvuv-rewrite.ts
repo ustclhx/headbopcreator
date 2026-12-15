@@ -1,5 +1,5 @@
 /**
- * pvuv 上报正文改写（纯函数，无任何导入；模板 headbopcreator 原样采纳，与 xuanxue-saas 共用）。
+ * pvuv 上报正文改写（纯函数，只导入无依赖的 pvuv-route.ts；模板 headbopcreator 原样采纳，与 xuanxue-saas 共用）。
  *
  * f.js 的每个事件都带完整的 `location.href`（`u`）、上一个完整地址（`r`）与首次来源（`ft.r`），没有脱敏钩子。
  * 传输闸（pvuv-transport.ts）在请求离开浏览器前调用 {@link rewritePvuvReport}。按字段分四类处理：
@@ -18,6 +18,10 @@
  * 统一由 looksLikePersonalId 判断：保留的查询参数整个删掉，路径段折叠为 `:token`，
  * 首触字段 `ft.*` 只删该字段（首触存在 Cookie 里，丢整条事件会让这个访客之后的事件全部丢失），其他字段按地址规则处理。
  */
+
+import { PVUV_APP_AREA_PREFIXES, pvuvRoute, routeSegment, routeStartsWith } from './pvuv-route.ts'
+
+export { PVUV_APP_AREA_PREFIXES }
 
 export type PvuvDropKind = 'field' | 'event'
 
@@ -104,8 +108,10 @@ export const PVUV_KNOWN_FIELDS = [
   'wv',
 ] as const
 
-export const PVUV_TOKEN_PATHS = ['/s/:type/:token'] as const
-export const PVUV_APP_AREA_PREFIXES = ['/app', '/account', '/admin', '/api'] as const
+/** 额外的令牌折叠模式（见 {@link PvuvRewriteOptions.tokenPaths}）；分享页的折叠由 {@link PVUV_COLLAPSE_ROUTES} 内置处理，所以默认为空 */
+export const PVUV_TOKEN_PATHS: readonly string[] = []
+/** 路由名之后的全部路径都可能是令牌（分享页 /s/…、分享卡片图片 /share-card/…）：只留路由名，其后折叠为单个 :token，不依赖类型与令牌的位置 */
+const PVUV_COLLAPSE_ROUTES = ['s', 'share-card']
 
 const MAX_URL_LENGTH = 2048
 const MAX_PARAM_LENGTH = 100
@@ -113,7 +119,6 @@ const MAX_EVENTS = 100
 const MAX_DEPTH = 6
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const JWT = /^[\w-]{4,}\.[\w-]{4,}\.[\w-]+$/
-const LOCALE_LIKE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i
 const ADDRESS_SCHEME = /^(?:https?|wss?|data|blob|javascript|file|mailto|about):/i
 /** 不带协议的「主机/路径」：`example.com/x`、`a.b.co/…` */
 /** 只是一个主机名（可带端口），没有路径、查询串、hash 与协议 */
@@ -247,41 +252,51 @@ function maskSegment(segment: string): string {
   return segment
 }
 
-function localePrefixLength(segments: readonly string[], locales?: readonly string[]): number {
-  const first = segments[1] ?? ''
-  if (!first) return 0
-  if (locales) return locales.some((locale) => locale.toLowerCase() === first.toLowerCase()) ? 1 : 0
-  return LOCALE_LIKE.test(first) ? 1 : 0
-}
-
-/** 路径脱敏（只处理 pathname，不含查询串与 hash；匹配不区分大小写） */
+/** 路径脱敏（只处理 pathname，不含查询串与 hash；路由段按解码后小写、去空段的视图匹配，普通路径保留原始形式） */
 export function rewritePvuvPath(
   pathname: string,
   options: Pick<PvuvRewriteOptions, 'tokenPaths' | 'locales' | 'appAreaPrefixes'> = {},
 ): string {
   const path = pathname.startsWith('/') ? pathname : `/${pathname}`
-  const lower = path.toLowerCase()
-  for (const prefix of options.appAreaPrefixes ?? PVUV_APP_AREA_PREFIXES)
-    if (lower === prefix || lower.startsWith(`${prefix}/`)) return prefix
-  const segments = path.split('/')
-  // 先按原路径匹配令牌模式，再允许跳过一段语言前缀
-  for (const skip of new Set([0, localePrefixLength(segments, options.locales)])) {
-    for (const pattern of options.tokenPaths ?? PVUV_TOKEN_PATHS) {
-      const parts = pattern.split('/').slice(1)
-      const rest = segments.slice(1 + skip)
-      if (rest.length < parts.length) continue
-      const matched = parts.every(
-        (part, index) => part.startsWith(':') || part.toLowerCase() === rest[index]?.toLowerCase(),
-      )
-      if (!matched) continue
-      const head = segments.slice(0, 1 + skip)
-      const body = parts.map((part, index) =>
-        part === ':token' || part === ':id' ? ':token' : maskSegment(rest[index] ?? ''),
-      )
-      return [...head, ...body].join('/')
+  const route = pvuvRoute(path, options.locales)
+  // 无法解码的段不可能是路由名，也无法判断内容：路由匹配时不匹配，输出时折叠该段
+  const mask = (segment: string) =>
+    routeSegment(segment) === null ? ':token' : maskSegment(segment)
+  for (const prefix of options.appAreaPrefixes ?? PVUV_APP_AREA_PREFIXES) {
+    const parts = prefix
+      .split('/')
+      .slice(1)
+      .map((part) => part.toLowerCase())
+    for (const skip of new Set([0, route.localeLength]))
+      if (routeStartsWith(route, skip, parts)) return prefix
+  }
+  // 分享类路由：前缀之后（含缺类型、多余段）一律折叠为单个 :token
+  for (const skip of new Set([0, route.localeLength])) {
+    const key = route.keys[skip]
+    if (key && PVUV_COLLAPSE_ROUTES.includes(key)) {
+      const head = route.raw.slice(0, skip + 1).join('/')
+      return route.raw.length > skip + 1 ? `/${head}/:token` : `/${head}`
     }
   }
-  return segments.map((segment, index) => (index === 0 ? segment : maskSegment(segment))).join('/')
+  // 先按原路径匹配令牌模式，再允许跳过一段语言前缀
+  for (const skip of new Set([0, route.localeLength])) {
+    for (const pattern of options.tokenPaths ?? PVUV_TOKEN_PATHS) {
+      const parts = pattern.split('/').slice(1)
+      if (route.raw.length - skip < parts.length) continue
+      const matched = parts.every(
+        (part, index) => part.startsWith(':') || part.toLowerCase() === route.keys[skip + index],
+      )
+      if (!matched) continue
+      const body = parts.map((part, index) =>
+        part === ':token' || part === ':id' ? ':token' : mask(route.raw[skip + index] ?? ''),
+      )
+      return `/${[...route.raw.slice(0, skip), ...body].join('/')}`
+    }
+  }
+  return path
+    .split('/')
+    .map((segment, index) => (index === 0 ? segment : mask(segment)))
+    .join('/')
 }
 
 function keptQuery(params: URLSearchParams, options: PvuvRewriteOptions): string {

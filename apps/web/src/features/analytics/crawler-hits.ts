@@ -2,6 +2,10 @@
 // 浏览器脚本看不到不执行 JS 的 AI 助手与搜索引擎爬虫；Worker 在响应之后把命中的抓取异步报给 pvuv，
 // 由 pvuv 按爬虫官方 IP 段核验。上报失败、超时或未配置令牌都不影响页面响应，也不写日志。
 import { pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
+import { templateConfig } from '../../server/template-config.ts'
+import { APP_AREA_PREFIXES } from '../i18n/app-area.ts'
+import { PVUV_TOKEN_PATHS, rewritePvuvPath } from './pvuv-rewrite.ts'
+import { isPvuvAppAreaPath, isPvuvShareCardPath } from './pvuv-route.ts'
 
 export const PVUV_CRAWLER_HITS_ORIGIN = 'https://api.pvuv.ai'
 
@@ -39,8 +43,21 @@ export function crawlerHit(
   if (request.method !== 'GET' && request.method !== 'HEAD') return null
   const ua = request.headers.get('user-agent') ?? ''
   if (!CRAWLERS.test(ua)) return null
-  const path = new URL(request.url).pathname
-  if (path.startsWith('/api/') || path.startsWith('/_') || ASSET.test(path)) return null
+  const pathname = new URL(request.url).pathname
+  if (pathname.startsWith('/api/') || pathname.startsWith('/_') || ASSET.test(pathname)) return null
+  // 与浏览器端上报同一套判定与改写：应用区、分享卡片图片与畸形编码路径不报（路由段按解码后小写判断）；
+  // 分享页等敏感页浏览器端不加载脚本，爬虫能抓到它们，所以只折叠令牌、仍上报
+  const locales = templateConfig.i18n.locales
+  if (
+    isPvuvAppAreaPath(pathname, locales, APP_AREA_PREFIXES) ||
+    isPvuvShareCardPath(pathname, locales)
+  )
+    return null
+  const path = rewritePvuvPath(pathname, {
+    tokenPaths: PVUV_TOKEN_PATHS,
+    locales,
+    appAreaPrefixes: APP_AREA_PREFIXES,
+  })
   const hit: CrawlerHit = { ua, path, status, ts: now, id }
   const ip = request.headers.get('cf-connecting-ip')
   if (ip) hit.ip = ip

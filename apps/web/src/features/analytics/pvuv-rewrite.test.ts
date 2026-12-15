@@ -62,7 +62,7 @@ describe('rewritePvuvUrl', () => {
   })
 
   it('站内路径保持路径形式；协议相对地址按外站处理', () => {
-    expect(rewritePvuvUrl(`/s/reading/${FAKE}?x=1`, options)).toBe('/s/reading/:token')
+    expect(rewritePvuvUrl(`/s/reading/${FAKE}?x=1`, options)).toBe('/s/:token')
     expect(rewritePvuvUrl(`//evil.example/${FAKE}`, options)).toBe('https://evil.example')
   })
 })
@@ -72,16 +72,39 @@ describe('rewritePvuvPath', () => {
     expect(rewritePvuvPath('/admin/users/abc')).toBe('/admin')
     expect(rewritePvuvPath('/app/personal/billing-return')).toBe('/app')
     expect(rewritePvuvPath('/account')).toBe('/account')
-    expect(rewritePvuvPath(`/s/sample/${FAKE}`)).toBe('/s/sample/:token')
-    expect(rewritePvuvPath(`/zh-hant/s/sample/${FAKE}`)).toBe('/zh-hant/s/sample/:token')
-    expect(rewritePvuvPath(`/ko/s/sample/${FAKE}/x`)).toBe('/ko/s/sample/:token')
+    expect(rewritePvuvPath(`/s/sample/${FAKE}`)).toBe('/s/:token')
+    expect(rewritePvuvPath(`/zh-hant/s/sample/${FAKE}`)).toBe('/zh-hant/s/:token')
+    expect(rewritePvuvPath(`/ko/s/sample/${FAKE}/x`)).toBe('/ko/s/:token')
     expect(rewritePvuvPath(`/x/${FAKE_ID}`)).toBe('/x/:token')
     expect(rewritePvuvPath('/x/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl')).toBe(
       '/x/:token',
     )
-    expect(rewritePvuvPath(`/S/Sample/${FAKE}`)).toBe(
-      '/S/:token'.replace(':token', 'Sample/:token'),
+    expect(rewritePvuvPath(`/S/Sample/${FAKE}`)).toBe('/S/:token')
+    expect(rewritePvuvPath('/share-card/sample/FakeShare-Token_00000001.png')).toBe(
+      '/share-card/:token',
     )
+    expect(rewritePvuvPath('/%73/sample/FakeShare-Token_00000001')).toBe('/%73/:token')
+    expect(rewritePvuvPath('/zh/%73/sample/FakeShare-Token_00000001')).toBe('/zh/%73/:token')
+    expect(rewritePvuvPath('//s/sample/FakeShare-Token_00000001')).toBe('/s/:token')
+    expect(rewritePvuvPath('//zh/s/sample/FakeShare-Token_00000001', { locales: ['zh'] })).toBe(
+      '/zh/s/:token',
+    )
+    expect(rewritePvuvPath('//share-card/sample/FakeShare-Token_00000001.png/')).toBe(
+      '/share-card/:token',
+    )
+    expect(rewritePvuvPath('/zh//app/fake-space/', { locales: ['zh'] })).toBe('/app')
+    expect(rewritePvuvPath('/blog/tags/AI%2FML')).toBe('/blog/tags/AI%2FML')
+    expect(rewritePvuvPath('/s//FakeShare-Token_00000001')).toBe('/s/:token')
+    expect(rewritePvuvPath('/s/sample/FakeShare-Token_00000001/extra')).toBe('/s/:token')
+    expect(rewritePvuvPath('/zh/s//FakeShare-Token_00000001', { locales: ['zh'] })).toBe(
+      '/zh/s/:token',
+    )
+    expect(rewritePvuvPath('//s/FakeShare-Token_00000001')).toBe('/s/:token')
+    expect(rewritePvuvPath('/share-card//FakeShare-Token_00000001.png/')).toBe('/share-card/:token')
+    expect(rewritePvuvPath('/blog/s/sample/article')).toBe('/blog/s/sample/article')
+    expect(rewritePvuvPath('/%61pp/fake-space')).toBe('/app')
+    expect(rewritePvuvPath('/ZH/APP/fake-space/', { locales: ['en', 'zh'] })).toBe('/app')
+    expect(rewritePvuvPath('/%ZZ/x')).toBe('/:token/x')
     expect(rewritePvuvPath('/x/AbCdEf0123456789xyzQ')).toBe('/x/:token')
     // 普通内容路径不变
     expect(rewritePvuvPath('/blog/what-does-life-path-number-7-mean')).toBe(
@@ -513,8 +536,8 @@ describe('rewritePvuvReport', () => {
           options,
         ) as string,
       ).p.form
-    expect(rewrite(`form@/s/sample/${FAKE}`)).toBe('form@/s/sample/:token')
-    expect(rewrite('form@/s/sample/SECRETshort')).toBe('form@/s/sample/:token')
+    expect(rewrite(`form@/s/sample/${FAKE}`)).toBe('form@/s/:token')
+    expect(rewrite('form@/s/sample/SECRETshort')).toBe('form@/s/:token')
     expect(rewrite(`form@/admin/users/${FAKE_ID}`)).toBe('form@/admin')
     expect(rewrite('form@/pricing')).toBe('form@/pricing')
     expect(rewrite('form[newsletter]')).toBe('form[newsletter]')
@@ -593,7 +616,7 @@ describe('rewritePvuvReport', () => {
     )
     expect(out).toMatchObject({
       u: `${origin}/files/:token`,
-      r: 'https://ganjiday.com/zh-hant/s/sample/:token',
+      r: 'https://ganjiday.com/zh-hant/s/:token',
     })
     expect(
       rewritePvuvUrl(`${origin}/pricing?ref=x&utm_source=a`, { origin, keptQueryParams: ['ref'] }),
