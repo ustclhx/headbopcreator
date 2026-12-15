@@ -17,7 +17,7 @@ import { templateConfig } from '../../server/template-config.ts'
 import { isAppAreaPath } from '../i18n/app-area.ts'
 import { mayCapture } from './client.ts'
 import { type MultiSiteConfig, PLAUSIBLE_CONFIG_ID } from './head.ts'
-import { loadPvuv, sendPvuvEvent } from './pvuv.ts'
+import { loadPvuv, pvuvEventsActive, sendPvuvEvent } from './pvuv.ts'
 
 interface PlausibleQueue {
   (event: string, options: { u: string; props: Record<string, string> }): void
@@ -128,6 +128,49 @@ export function startPvuv(pathname: string): Promise<boolean> {
   if (templateConfig.features.analytics === false || !trackingAllowed())
     return Promise.resolve(false)
   return loadPvuv(pathname)
+}
+
+/** 只进 pvuv 的漏斗事件（docs/analytics.md §8）：首页创作工具与分享入口 */
+export type PvuvFunnelEvent = 'studio_export' | 'ai_tab_click' | 'share_click' | 'referral_copy'
+
+let excluded: Promise<boolean> | undefined
+
+/**
+ * 登录的管理员与测试账号（含管理员模拟登录）在公开页也不发漏斗事件：可信会话只回一个排除标记，判定复用服务端的
+ * 账号规则（features/analytics/exclusion.functions.ts）。每个页面只问一次；查询失败（出错、断网）时结果未知，
+ * 这次的事件不发，也不记住失败，下一次事件再查。
+ */
+function excludedAccount(): Promise<boolean> {
+  excluded ??= import('./exclusion.functions.ts')
+    .then(({ getPvuvExclusion }) => getPvuvExclusion())
+    .then((result) => result.excluded)
+  const pending = excluded
+  return pending.catch(() => {
+    if (excluded === pending) excluded = undefined
+    return true
+  })
+}
+
+/**
+ * 漏斗事件只发给 pvuv，属性只带事件约定的字段（不附加首触来源等通用属性）。门禁与 startPvuv 相同：
+ * features.analytics 关闭、DNT / GPC、未配置 pvuv（本地与测试环境）、应用区与敏感页都不发（规则见 pvuv.ts 的 sendPvuvEvent），
+ * 登录的管理员与测试账号、以及查不清账号的这一次也不发。统计出错不影响页面功能。
+ */
+export function trackPvuvEvent(
+  event: PvuvFunnelEvent,
+  props: Readonly<Record<string, string>> = {},
+) {
+  try {
+    if (templateConfig.features.analytics === false || !trackingAllowed() || !pvuvEventsActive())
+      return
+    void excludedAccount()
+      .then((skip) => {
+        if (!skip) sendPvuvEvent(event, props)
+      })
+      .catch(() => {})
+  } catch {
+    // 附加统计，静默
+  }
 }
 
 /**

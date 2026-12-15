@@ -5,8 +5,10 @@ import {
   settlePendingReferral,
 } from '@headbopcreator/billing'
 import { createServerFn } from '@tanstack/react-start'
+import { getRequest } from '@tanstack/react-start/server'
 import { withCredits } from '../../server/feature-gates.ts'
 import { withSession } from '../../server/middleware.ts'
+import { reportPvuvEvent } from '../analytics/pvuv-server.ts'
 import { isGmailAddress } from './gmail.ts'
 import { REFERRAL_RULES } from './rules.ts'
 
@@ -24,12 +26,24 @@ export const getShareEarn = createServerFn({ method: 'GET' })
     gmail: isGmailAddress(context.user.email),
   }))
 
-/** 点击分享按钮后发分享奖励；身份与资格只认数据库 */
+/** 点击分享按钮后发分享奖励；身份与资格只认数据库。积分实际入账（granted）后发 pvuv 的 share_credit_granted */
 export const claimShareCredits = createServerFn({ method: 'POST' })
   .middleware([withCredits, withSession])
-  .handler(({ context }) =>
-    grantShareBonus({ db: context.db, userId: context.user.id, rules: REFERRAL_RULES }),
-  )
+  .handler(async ({ context }) => {
+    const result = await grantShareBonus({
+      db: context.db,
+      userId: context.user.id,
+      rules: REFERRAL_RULES,
+    })
+    if (result.status !== 'granted') return result
+    // 每个账号只入账一次（再领返回 already_claimed），事件 id 随机即可
+    reportPvuvEvent({
+      headers: () => getRequest().headers,
+      userId: context.user.id,
+      draft: async () => ({ name: 'share_credit_granted', props: { credits: result.credits } }),
+    })
+    return result
+  })
 
 /**
  * 带邀请码注册回跳后读一次结果，给页面提示用。归因本身在服务端首次创建用户时完成（server/auth.ts），

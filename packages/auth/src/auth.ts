@@ -70,8 +70,15 @@ export interface CreateAuthDeps {
     user: { readonly id: string },
     signup: { readonly inviteCode: string | null },
   ) => Promise<void>
-  /** 注册提交后调用；headers 缺失表示非浏览器请求。实现方自行兜底，抛错只记日志不影响注册。 */
-  readonly onUserSignedUp?: (user: { readonly id: string }, headers?: Headers) => Promise<void>
+  /**
+   * 注册提交后调用；headers 缺失表示非浏览器请求。signup.path 是创建用户的 Better Auth 接口路径
+   * （如 `/callback/google`、`/sign-in/email-otp`），inviteCode 同 onUserCreated。实现方自行兜底，抛错只记日志不影响注册。
+   */
+  readonly onUserSignedUp?: (
+    user: { readonly id: string },
+    headers?: Headers,
+    signup?: { readonly path: string | undefined; readonly inviteCode: string | null },
+  ) => Promise<void>
   readonly deletionSteps?: readonly DeletionStep[]
   readonly cleanupShareCards?: CleanupWorkspaceShareCards
   /** 模板配置（`template.config.ts`），决定启用哪些登录方式与插件 */
@@ -186,12 +193,14 @@ export function createAuth(env: AuthEnv, db: Database, deps: CreateAuthDeps) {
           after: async (user, context) => {
             await workspaceHooks.user.create.after(user, context)
             await bootstrapAdmin(user.id, 'user.create')
+            const inviteCode = await oauthInviteCode()
             // 后台代建账号带的是管理员的 Cookie，不能当作被创建用户的首触来源。
             if (deps.onUserSignedUp && !context?.path?.startsWith('/admin/')) {
               try {
                 await deps.onUserSignedUp(
                   { id: user.id },
                   context?.request?.headers ?? context?.headers,
+                  { path: context?.path, inviteCode },
                 )
               } catch (error) {
                 log.warn('analytics.sign_up_failed', { error })
@@ -200,7 +209,7 @@ export function createAuth(env: AuthEnv, db: Database, deps: CreateAuthDeps) {
             // 后台代建账号不是本人注册，不登记注册身份、不归因邀请
             if (deps.onUserCreated && !context?.path?.startsWith('/admin/')) {
               try {
-                await deps.onUserCreated({ id: user.id }, { inviteCode: await oauthInviteCode() })
+                await deps.onUserCreated({ id: user.id }, { inviteCode })
               } catch (error) {
                 log.warn('referral.signup_failed', { error })
               }

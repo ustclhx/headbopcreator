@@ -165,6 +165,14 @@ const RESERVED = new Set(['pageview', 'page_view', 'page_leave', 'outbound_click
  * 脚本加载前进入 window.pvuv.q，f.js 加载后按序回放；队列限长 100；分包加载失败、没有插入 f.js 时队列整个丢掉。
  * 从不调用 identify，不向第三方发送用户标识。
  */
+/** 当前页面会把自定义事件转给 pvuv（与 sendPvuvEvent 同一门禁），漏斗事件据此决定要不要先查账号 */
+export function pvuvEventsActive(): boolean {
+  return (
+    Boolean(pending || document.getElementById(PVUV_SCRIPT_ID)) &&
+    pvuvPathAllowed(window.location.pathname, locales())
+  )
+}
+
 export function sendPvuvEvent(name: string, props: Readonly<Record<string, string>>) {
   if (RESERVED.has(name) || !(pending || document.getElementById(PVUV_SCRIPT_ID))) return
   if (!pvuvPathAllowed(window.location.pathname, locales())) return

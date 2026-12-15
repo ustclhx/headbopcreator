@@ -11,12 +11,13 @@ import type { Database } from '@headbopcreator/db'
 import { AppError } from '@headbopcreator/shared'
 import { log } from '@headbopcreator/shared/log'
 import { createServerFn } from '@tanstack/react-start'
-import { setResponseStatus } from '@tanstack/react-start/server'
+import { getRequest, setResponseStatus } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { withBilling, withCredits } from '../../server/feature-gates.ts'
 import { withRealSession, withWorkspace } from '../../server/middleware.ts'
 import { getWebRuntime } from '../../server/runtime.ts'
 import { templateConfig } from '../../server/template-config.ts'
+import { checkoutStartDraft, reportPvuvEvent } from '../analytics/pvuv-server.ts'
 import {
   checkoutReceived,
   creditPageSchema,
@@ -146,6 +147,16 @@ export const checkoutCustomer = createServerFn({ method: 'POST' })
         userId: context.user.id,
         successUrl: returnUrl(context.workspace.slug, data.provider),
         cancelUrl: returnUrl(context.workspace.slug, data.provider, true),
+      })
+      // 结账会话已建好才发
+      reportPvuvEvent({
+        headers: () => getRequest().headers,
+        userId: context.user.id,
+        draft: (db) =>
+          checkoutStartDraft(db, {
+            planPriceId: data.planPriceId,
+            idempotencyKey: data.idempotencyKey,
+          }),
       })
       return { url: result.url }
     }),

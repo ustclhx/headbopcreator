@@ -16,6 +16,7 @@ import {
   withJobObserver,
   withLogContext,
 } from '@headbopcreator/shared/log'
+import { parsePvuvQueueMessage } from '@headbopcreator/shared/pvuv-events'
 import { type BillingEnv, createBillingContext, postprocessBillingDelivery } from '../billing.ts'
 import { deliverServerAnalytics } from '../notifications/analytics.ts'
 import {
@@ -25,6 +26,7 @@ import {
   type OperationsChannel,
   parseOperationsMessage,
 } from '../notifications/operations.ts'
+import { deliverPvuv } from '../notifications/pvuv.ts'
 
 const EVENTS_MAX_ATTEMPTS = 6
 
@@ -55,6 +57,13 @@ export async function handleBillingBatch(
     const body = parseBillingQueueMessage(message.body)
     const operations = parseOperationsMessage(message.body)
     const analytics = parseServerAnalyticsMessage(message.body)
+    const pvuv = parsePvuvQueueMessage(message.body)
+    if (pvuv) {
+      await withLogContext({ requestId: pvuv.requestId ?? newRequestId() }, () =>
+        deliverPvuv(message, pvuv.pvuv, env.pvuvToken, options.deadLetters),
+      ).catch((error: unknown) => failures.push(error))
+      continue
+    }
     if (!body && !operations && !analytics) {
       log.warn('billing.invalid', { id: message.id })
       message.ack()

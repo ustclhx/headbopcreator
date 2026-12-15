@@ -1,5 +1,6 @@
 import { Button, cn } from '@headbopcreator/ui'
 import { useEffect, useState } from 'react'
+import { trackPvuvEvent } from '../analytics/track.ts'
 import { isLoginRedirect, sessionEndMessage } from '../auth/session-end.ts'
 import { SHARE_EARN } from '../headbop/content.ts'
 import { startGoogleSignIn } from '../headbop/google-sign-in.ts'
@@ -118,6 +119,7 @@ export function ShareEarn({
 
   function shareX() {
     reset()
+    trackPvuvEvent('share_click', { channel: 'x' })
     openShare(
       `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url())}`,
     )
@@ -126,6 +128,7 @@ export function ShareEarn({
 
   function shareReddit() {
     reset()
+    trackPvuvEvent('share_click', { channel: 'reddit' })
     openShare(
       `https://www.reddit.com/submit?url=${encodeURIComponent(url())}&title=${encodeURIComponent(text)}`,
     )
@@ -134,10 +137,13 @@ export function ShareEarn({
 
   async function copy() {
     reset()
+    trackPvuvEvent('share_click', { channel: 'copy' })
     const target = url()
     let copied = true
     try {
       await navigator.clipboard.writeText(target)
+      // 有资格的账号复制的链接带自己的邀请码：真正复制成功才算复制邀请链接
+      if (status?.eligible) trackPvuvEvent('referral_copy')
       setMessage(copiedMessage())
     } catch {
       copied = false
@@ -160,6 +166,7 @@ export function ShareEarn({
       type="button"
       variant="outline"
       className="col-span-2"
+      data-testid="share-copy"
       disabled={loading}
       aria-busy={state === 'loading'}
       onClick={() => void copy()}
@@ -185,6 +192,7 @@ export function ShareEarn({
         <Button
           type="button"
           variant="outline"
+          data-testid="share-x"
           disabled={loading}
           aria-busy={state === 'loading'}
           onClick={shareX}

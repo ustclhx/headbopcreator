@@ -11,6 +11,8 @@ declare global {
       PLAUSIBLE_DOMAIN?: string
       PLAUSIBLE_HOST?: string
       PLAUSIBLE_SITES?: string
+      /** pvuv 只写令牌（Workers secret）：发送事件队列里的 pvuv 消息（notifications/pvuv.ts）；未设置即不发 */
+      PVUV_INGEST_TOKEN?: string
       CRON_PROFILE?: string
       FILES: R2Bucket
       /** Cloudflare Email Sending 绑定：EMAIL_TRANSPORT=cloudflare 时发事务邮件 */
@@ -19,6 +21,7 @@ declare global {
         | import('@headbopcreator/billing').BillingQueueMessage
         | import('./notifications/operations.ts').OperationsQueueMessage
         | import('@headbopcreator/shared/analytics').ServerAnalyticsMessage
+        | import('@headbopcreator/shared/pvuv-events').PvuvQueueMessage
       >
       EVENTS_DLQ: Queue<import('./queues/events-dead-letter.ts').EventsDeadLetter>
       EMAIL_QUEUE: Queue<import('@headbopcreator/email/queue').EmailQueueMessage>

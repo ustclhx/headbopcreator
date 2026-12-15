@@ -33,6 +33,7 @@ export {
   populationCtes,
   populationDigests,
   populationDigestsBySite,
+  pvuvCountedUser,
   type SiteMetricScope,
   SQL_TRIM_CHARS,
   siteBucket,

@@ -104,6 +104,7 @@ function createJobsContext(
     observer: cloudflareJobObserver,
     billingEnabled: features.billing,
     analytics: serverAnalyticsTarget(env),
+    ...(env.PVUV_INGEST_TOKEN?.trim() && { pvuvToken: env.PVUV_INGEST_TOKEN.trim() }),
     plugins: pluginModules,
   }
 }

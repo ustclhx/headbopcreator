@@ -10,6 +10,7 @@ import {
 } from '@headbopcreator/shared/analytics'
 import { log, withRequestId } from '@headbopcreator/shared/log'
 import { templateConfig } from '../../server/template-config.ts'
+import { reportPvuvEvent, signUpDraft } from './pvuv-server.ts'
 
 type EventsQueue = Pick<QueueProducer<unknown>, 'send'>
 
@@ -43,8 +44,13 @@ export function createSignUpRecorder(options: {
   queue: EventsQueue | undefined
   clientIp?: string | null | undefined
 }) {
-  return async (user: { readonly id: string }, headers?: Headers) => {
+  return async (
+    user: { readonly id: string },
+    headers?: Headers,
+    signup?: { readonly path: string | undefined; readonly inviteCode: string | null },
+  ) => {
     if (templateConfig.features.analytics === false) return
+    reportSignUpToPvuv(user.id, headers, signup)
     // 与浏览器端同一隐私边界：设置 GPC / DNT 的访客不进入分析系统。
     if (headers?.get('sec-gpc') === '1' || headers?.get('dnt') === '1') return
     const touch = parseFirstTouch(readCookie(headers?.get('cookie'), FIRST_TOUCH_COOKIE))
@@ -82,4 +88,27 @@ export function createSignUpRecorder(options: {
       ...(host ? { host } : {}),
     })
   }
+}
+
+/** 注册入口：Better Auth 创建用户的接口路径 → sign_up 的 entry；认不出的不带 entry */
+export function signUpEntry(
+  path: string | undefined,
+): 'google' | 'github' | 'email_otp' | undefined {
+  if (!path) return undefined
+  if (/(?:^|\/)email-otp(?:\/|$)/.test(path)) return 'email_otp'
+  const provider = /^\/(?:oauth2\/)?callback\/([a-z0-9-]+)$/.exec(path)?.[1]
+  return provider === 'google' || provider === 'github' ? provider : undefined
+}
+
+/** pvuv 的 sign_up：注册已提交（create.after），访客只取本次注册请求的 _pv_id；用户 id 只用来查统计资格 */
+function reportSignUpToPvuv(
+  userId: string,
+  headers: Headers | undefined,
+  signup: { readonly path: string | undefined; readonly inviteCode: string | null } | undefined,
+) {
+  const draft = signUpDraft({
+    entry: signUpEntry(signup?.path),
+    hasReferral: Boolean(signup?.inviteCode),
+  })
+  reportPvuvEvent({ headers, userId, draft: async () => draft })
 }
