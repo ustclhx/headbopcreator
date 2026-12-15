@@ -1,0 +1,10 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "headbop_export_bridge_title": "Download complete",
+  "headbop_export_bridge_close": "Close",
+  "headbop_export_bridge_close_label": "Close download tips",
+  "headbop_export_bridge_sign_in": "Sign in with Google to try AI",
+  "headbop_export_bridge_sign_in_note": "Eligible new accounts get {credits} free AI credits.",
+  "headbop_export_bridge_open_ai": "Open AI Studio",
+  "headbop_export_png_failed": "Couldn’t export PNG. Try again."
+}

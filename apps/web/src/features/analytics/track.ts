@@ -131,7 +131,12 @@ export function startPvuv(pathname: string): Promise<boolean> {
 }
 
 /** 只进 pvuv 的漏斗事件（docs/analytics.md §8）：首页创作工具与分享入口 */
-export type PvuvFunnelEvent = 'studio_export' | 'ai_tab_click' | 'share_click' | 'referral_copy'
+export type PvuvFunnelEvent =
+  | 'studio_export'
+  | 'ai_tab_click'
+  | 'share_click'
+  | 'referral_copy'
+  | 'post_export_cta_click'
 
 let excluded: Promise<boolean> | undefined
 

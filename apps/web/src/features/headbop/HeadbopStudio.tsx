@@ -3,7 +3,10 @@
 import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
 import { useLocation } from '@tanstack/react-router'
 import { type ChangeEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { m } from '../../paraglide/messages.js'
+import { templateConfig } from '../../server/template-config.ts'
 import { trackPvuvEvent } from '../analytics/track.ts'
+import { usePageLocale } from '../i18n/page-locale.ts'
 import { ShareEarn } from '../referral/share-earn.tsx'
 import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
@@ -42,6 +45,7 @@ import {
 } from './engine.ts'
 import { encodeGif } from './gif.ts'
 import { startGoogleSignIn } from './google-sign-in.ts'
+import { PostExportCard } from './PostExportCard.tsx'
 import { CharacterFace } from './PresetThumb.tsx'
 import {
   BPM_MAX,
@@ -96,6 +100,7 @@ function pickVideoMime() {
 }
 
 export default function HeadbopStudio() {
+  const locale = usePageLocale()
   const searchStr = useLocation({ select: (l) => l.searchStr })
   // 首轮渲染用默认值，与预渲染的 HTML 一致；挂载后再读查询串（避免水合不一致）
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
@@ -112,6 +117,9 @@ export default function HeadbopStudio() {
   const [canAudio, setCanAudio] = useState(true)
   const [busy, setBusy] = useState<null | 'gif' | Container | 'png'>(null)
   const [status, setStatus] = useState('')
+  // 本次页面免费导出成功过（文件已下载）；关闭提示卡后不再出现
+  const [exported, setExported] = useState(false)
+  const [bridgeDismissed, setBridgeDismissed] = useState(false)
   const [beatFlash, setBeatFlash] = useState(false)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -389,6 +397,7 @@ export default function HeadbopStudio() {
    * GIF、PNG 与没录进声音的视频都是 none，上传的音乐是 upload，内置节拍是 builtin。
    */
   function reportExport(format: 'gif' | Container | 'png', withAudio: boolean) {
+    setExported(true)
     trackPvuvEvent('studio_export', {
       format,
       source: mode === 'photo' && photo ? 'photo' : 'character',
@@ -621,7 +630,7 @@ export default function HeadbopStudio() {
       reportExport('png', false)
       setStatus('PNG sticker saved')
     } catch {
-      setStatus('Couldn’t export PNG. Try again.')
+      setStatus(m.headbop_export_png_failed({}, { locale }))
     } finally {
       setBusy(null)
     }
@@ -1012,6 +1021,9 @@ export default function HeadbopStudio() {
           <p aria-live="polite" className="min-h-5 break-all text-caption text-muted-foreground">
             {status}
           </p>
+          {exported && !bridgeDismissed && (
+            <PostExportCard aiOpen={AI_OPEN} onDismiss={() => setBridgeDismissed(true)} />
+          )}
           <ShareEarn
             text="I made a headbop animation with Headbop Creator"
             link={shareLink}
@@ -1104,7 +1116,7 @@ function AiPanelOpen() {
             Continue with Google
           </Button>
           <span className="text-caption text-muted-foreground">
-            New accounts get 10 free credits. {pricing}
+            New accounts get {templateConfig.billing.signupBonusCredits} free credits. {pricing}
           </span>
         </div>
       ) : account ? (

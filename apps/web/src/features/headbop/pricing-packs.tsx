@@ -1,4 +1,5 @@
 import { buttonVariants, cn } from '@headbopcreator/ui'
+import { templateConfig } from '../../server/template-config.ts'
 import type { PricingPlan } from '../marketing/pricing-data.ts'
 import { formatPrice } from '../marketing/sections/pricing.tsx'
 import { buyPath } from './buy.ts'
@@ -11,9 +12,9 @@ export function PacksHero() {
       <div className="mx-auto grid max-w-6xl gap-2">
         <h1 className="font-semibold text-heading-lg">Credit packs</h1>
         <p className="text-muted-foreground">
-          New accounts get 10 free credits. AI 2D Avatar costs {AI_CREDITS.avatar} credits; AI
-          Headbop Video costs {AI_CREDITS.video}. Pack credits last 365 days. The 2D maker is always
-          free.
+          New accounts get {templateConfig.billing.signupBonusCredits} free credits. AI 2D Avatar
+          costs {AI_CREDITS.avatar} credits; AI Headbop Video costs {AI_CREDITS.video}. Pack credits
+          last 365 days. The 2D maker is always free.
         </p>
       </div>
     </section>
