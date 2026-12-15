@@ -104,7 +104,7 @@ export const PVUV_KNOWN_FIELDS = [
   'wv',
 ] as const
 
-export const PVUV_TOKEN_PATHS = ['/s/:type/:token'] as const
+export const PVUV_TOKEN_PATHS = ['/s/:type/:token', '/share-card/:type/:token'] as const
 export const PVUV_APP_AREA_PREFIXES = ['/app', '/account', '/admin', '/api'] as const
 
 const MAX_URL_LENGTH = 2048
@@ -247,41 +247,103 @@ function maskSegment(segment: string): string {
   return segment
 }
 
-function localePrefixLength(segments: readonly string[], locales?: readonly string[]): number {
-  const first = segments[1] ?? ''
-  if (!first) return 0
-  if (locales) return locales.some((locale) => locale.toLowerCase() === first.toLowerCase()) ? 1 : 0
-  return LOCALE_LIKE.test(first) ? 1 : 0
+/** 路由判断用的单段：解码后转小写；畸形编码、解码后含路径分隔符的返回 null（调用方按敏感处理） */
+function routeSegment(raw: string): string | null {
+  try {
+    const decoded = decodeURIComponent(raw).toLowerCase()
+    return decoded.includes('/') || decoded.includes('\\') ? null : decoded
+  } catch {
+    return null
+  }
 }
 
-/** 路径脱敏（只处理 pathname，不含查询串与 hash；匹配不区分大小写） */
+function hasLocale(first: string, locales?: readonly string[]): boolean {
+  if (!first) return false
+  if (locales) return locales.some((locale) => locale.toLowerCase() === first)
+  return LOCALE_LIKE.test(first)
+}
+
+/**
+ * 路由语义下的路径（浏览器门禁、浏览器改写与爬虫入口共用）：按段拆开，固定路由段与语言段先解码再小写，
+ * 所以 `/%61pp`、`/%73/`、`/ZH/APP/`、尾斜杠与 `%2E` 都和路由实际认到的一样。畸形编码或解码后含 `/` 的路径
+ * `malformed` 为 true，调用方按敏感处理（不上报）。`bare` 是去掉语言前缀后的段；`locales` 不给时不剥离。
+ */
+export function pvuvRoute(
+  pathname: string,
+  locales?: readonly string[],
+): { malformed: boolean; segments: string[]; bare: string[] } {
+  const raw = pathname.split('/').slice(1)
+  const decoded = raw.map(routeSegment)
+  if (decoded.some((segment) => segment === null))
+    return { malformed: true, segments: [], bare: [] }
+  const segments = decoded.filter((segment): segment is string => !!segment)
+  const bare = locales && hasLocale(segments[0] ?? '', locales) ? segments.slice(1) : segments
+  return { malformed: false, segments, bare }
+}
+
+/** 应用区（含语言前缀、编码、大小写变体）与无法判断的畸形路径：浏览器与爬虫都不上报 */
+export function isPvuvAppAreaPath(
+  pathname: string,
+  locales?: readonly string[],
+  prefixes: readonly string[] = PVUV_APP_AREA_PREFIXES,
+): boolean {
+  const route = pvuvRoute(pathname, locales)
+  if (route.malformed) return true
+  // 应用区本不带语言前缀；带了也同样排除，所以原段与去前缀后的段都判断
+  return [route.segments, route.bare].some((segments) =>
+    prefixes.some((prefix) => {
+      const parts = prefix.split('/').slice(1)
+      return parts.every((part, index) => segments[index] === part.toLowerCase())
+    }),
+  )
+}
+
+/** 分享卡片图片路由 /share-card/…（令牌在路径里，图片请求不上报） */
+export function isPvuvShareCardPath(pathname: string, locales?: readonly string[]): boolean {
+  const route = pvuvRoute(pathname, locales)
+  return route.malformed || route.segments[0] === 'share-card' || route.bare[0] === 'share-card'
+}
+
+/** 路径脱敏（只处理 pathname，不含查询串与 hash；路由段按解码后小写匹配，普通路径保留原始形式） */
 export function rewritePvuvPath(
   pathname: string,
   options: Pick<PvuvRewriteOptions, 'tokenPaths' | 'locales' | 'appAreaPrefixes'> = {},
 ): string {
   const path = pathname.startsWith('/') ? pathname : `/${pathname}`
-  const lower = path.toLowerCase()
-  for (const prefix of options.appAreaPrefixes ?? PVUV_APP_AREA_PREFIXES)
-    if (lower === prefix || lower.startsWith(`${prefix}/`)) return prefix
+  const prefixes = options.appAreaPrefixes ?? PVUV_APP_AREA_PREFIXES
   const segments = path.split('/')
+  const decoded = segments.map((segment, index) => (index === 0 ? '' : routeSegment(segment)))
+  // 畸形编码的段不可能是路由名，也无法判断内容：路由匹配时当作不匹配，输出时折叠该段
+  const lowered = decoded.map((segment) => segment ?? '\0')
+  const mask = (segment: string, index: number) =>
+    decoded[index] === null ? ':token' : maskSegment(segment)
+  const localeLength = hasLocale(lowered[1] ?? '', options.locales) ? 1 : 0
+  for (const prefix of prefixes) {
+    const parts = prefix
+      .split('/')
+      .slice(1)
+      .map((part) => part.toLowerCase())
+    for (const skip of new Set([0, localeLength]))
+      if (parts.every((part, index) => lowered[1 + skip + index] === part)) return prefix
+  }
   // 先按原路径匹配令牌模式，再允许跳过一段语言前缀
-  for (const skip of new Set([0, localePrefixLength(segments, options.locales)])) {
+  for (const skip of new Set([0, localeLength])) {
     for (const pattern of options.tokenPaths ?? PVUV_TOKEN_PATHS) {
       const parts = pattern.split('/').slice(1)
       const rest = segments.slice(1 + skip)
       if (rest.length < parts.length) continue
       const matched = parts.every(
-        (part, index) => part.startsWith(':') || part.toLowerCase() === rest[index]?.toLowerCase(),
+        (part, index) => part.startsWith(':') || part.toLowerCase() === lowered[1 + skip + index],
       )
       if (!matched) continue
       const head = segments.slice(0, 1 + skip)
       const body = parts.map((part, index) =>
-        part === ':token' || part === ':id' ? ':token' : maskSegment(rest[index] ?? ''),
+        part === ':token' || part === ':id' ? ':token' : mask(rest[index] ?? '', 1 + skip + index),
       )
       return [...head, ...body].join('/')
     }
   }
-  return segments.map((segment, index) => (index === 0 ? segment : maskSegment(segment))).join('/')
+  return segments.map((segment, index) => (index === 0 ? segment : mask(segment, index))).join('/')
 }
 
 function keptQuery(params: URLSearchParams, options: PvuvRewriteOptions): string {

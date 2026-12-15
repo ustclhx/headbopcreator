@@ -82,6 +82,14 @@ describe('rewritePvuvPath', () => {
     expect(rewritePvuvPath(`/S/Sample/${FAKE}`)).toBe(
       '/S/:token'.replace(':token', 'Sample/:token'),
     )
+    expect(rewritePvuvPath('/share-card/sample/FakeShare-Token_00000001.png')).toBe(
+      '/share-card/sample/:token',
+    )
+    expect(rewritePvuvPath('/%73/sample/FakeShare-Token_00000001')).toBe('/%73/sample/:token')
+    expect(rewritePvuvPath('/zh/%73/sample/FakeShare-Token_00000001')).toBe('/zh/%73/sample/:token')
+    expect(rewritePvuvPath('/%61pp/fake-space')).toBe('/app')
+    expect(rewritePvuvPath('/ZH/APP/fake-space/', { locales: ['en', 'zh'] })).toBe('/app')
+    expect(rewritePvuvPath('/%ZZ/x')).toBe('/:token/x')
     expect(rewritePvuvPath('/x/AbCdEf0123456789xyzQ')).toBe('/x/:token')
     // 普通内容路径不变
     expect(rewritePvuvPath('/blog/what-does-life-path-number-7-mean')).toBe(

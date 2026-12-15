@@ -3,8 +3,13 @@
 // 由 pvuv 按爬虫官方 IP 段核验。上报失败、超时或未配置令牌都不影响页面响应，也不写日志。
 import { pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
 import { templateConfig } from '../../server/template-config.ts'
-import { APP_AREA_PREFIXES, isAppAreaPath } from '../i18n/app-area.ts'
-import { PVUV_TOKEN_PATHS, rewritePvuvPath } from './pvuv-rewrite.ts'
+import { APP_AREA_PREFIXES } from '../i18n/app-area.ts'
+import {
+  isPvuvAppAreaPath,
+  isPvuvShareCardPath,
+  PVUV_TOKEN_PATHS,
+  rewritePvuvPath,
+} from './pvuv-rewrite.ts'
 
 export const PVUV_CRAWLER_HITS_ORIGIN = 'https://api.pvuv.ai'
 
@@ -44,14 +49,14 @@ export function crawlerHit(
   if (!CRAWLERS.test(ua)) return null
   const pathname = new URL(request.url).pathname
   if (pathname.startsWith('/api/') || pathname.startsWith('/_') || ASSET.test(pathname)) return null
-  // 与浏览器端上报同一套改写；应用区（含误带语言前缀的写法）不报。
+  // 与浏览器端上报同一套判定与改写：应用区、分享卡片图片与畸形编码路径不报（路由段按解码后小写判断）；
   // 分享页等敏感页浏览器端不加载脚本，爬虫能抓到它们，所以只折叠令牌、仍上报
   const locales = templateConfig.i18n.locales
-  const first = pathname.split('/')[1]?.toLowerCase() ?? ''
-  const bare = locales.some((locale) => locale.toLowerCase() === first)
-    ? pathname.slice(first.length + 1) || '/'
-    : pathname
-  if (isAppAreaPath(pathname.toLowerCase()) || isAppAreaPath(bare.toLowerCase())) return null
+  if (
+    isPvuvAppAreaPath(pathname, locales, APP_AREA_PREFIXES) ||
+    isPvuvShareCardPath(pathname, locales)
+  )
+    return null
   const path = rewritePvuvPath(pathname, {
     tokenPaths: PVUV_TOKEN_PATHS,
     locales,

@@ -1,4 +1,5 @@
-import { APP_AREA_PREFIXES, isAppAreaPath } from '../i18n/app-area.ts'
+import { APP_AREA_PREFIXES } from '../i18n/app-area.ts'
+import { isPvuvAppAreaPath, pvuvRoute } from './pvuv-rewrite.ts'
 
 /**
  * pvuv 的敏感页（与模板 headbopcreator 的 pvuv-url.ts 导出一致，可互相替换）。
@@ -28,25 +29,12 @@ export const PVUV_SENSITIVE_PATHS = [
   '/s',
 ] as const
 
-function underPrefix(pathname: string, prefix: string): boolean {
-  return pathname === prefix || pathname.startsWith(`${prefix}/`)
-}
-
-/** 去掉开头的语言前缀（只认配置中的语言，避免把 /api、/app 这类三字母段误当语言）。 */
-function withoutLocale(pathname: string, locales: readonly string[]): string {
-  const segment = pathname.split('/')[1]?.toLowerCase()
-  return segment && locales.some((locale) => locale.toLowerCase() === segment)
-    ? pathname.slice(segment.length + 1) || '/'
-    : pathname
-}
-
-/** 这个路径是否可以插入 f.js、转发自定义事件：应用区与敏感页（含语言前缀形式、任意大小写）都不行。 */
+/** 这个路径是否可以插入 f.js、转发自定义事件：应用区与敏感页（含语言前缀、编码与大小写变体）都不行。 */
 export function pvuvPathAllowed(pathname: string, locales: readonly string[] = []): boolean {
-  // 路由不区分大小写（生产上 /Reset-Password 同样返回 200），先转小写再判断
-  const lower = pathname.toLowerCase()
-  if (isAppAreaPath(lower)) return false
-  const bare = withoutLocale(lower, locales)
-  return !PVUV_SENSITIVE_PATHS.some((prefix) => underPrefix(bare, prefix))
+  if (isPvuvAppAreaPath(pathname, locales, APP_AREA_PREFIXES)) return false
+  // 路由不区分大小写、认百分号编码（生产上 /Reset-Password 同样返回 200），按解码后的小写段判断
+  const { bare } = pvuvRoute(pathname, locales)
+  return !PVUV_SENSITIVE_PATHS.some((prefix) => bare[0] === prefix.slice(1))
 }
 
 /**

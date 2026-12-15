@@ -38,6 +38,12 @@ describe('pvuv 敏感页', () => {
       '/verify-email',
       '/s/sample/PVUV-TOKEN',
       '/zh/s/sample/PVUV-TOKEN',
+      '/%73/sample/PVUV-TOKEN',
+      '/zh/%73/sample/PVUV-TOKEN',
+      '/ZH/APP/fake-space/',
+      '/%61dmin/users',
+      '/zh/%61pi/x',
+      '/%ZZ/x',
     ])
       expect(pvuvPathAllowed(path, locales), path).toBe(false)
     for (const path of ['/', '/pricing', '/zh/pricing', '/slides', '/blog/login-tips', '/apple'])
