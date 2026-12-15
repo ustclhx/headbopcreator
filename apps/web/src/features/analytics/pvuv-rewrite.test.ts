@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   looksLikeAddress,
-  looksLikeEmail,
+  looksLikePersonalId,
   rewritePvuvPath,
   rewritePvuvReport,
   rewritePvuvUrl,
@@ -134,16 +134,57 @@ describe('邮箱不外发', () => {
     'jane%40example%2Ecom',
     'jane@bücher.de',
     '@jane@mastodon.social',
+    // 第 5 轮：6 层与 7 层编码（5 轮解不完）、中文句号域名、本地部分以 ! 或撇号结尾、有效编码紧邻畸形字节
+    `jane%${'25'.repeat(5)}40example.com`,
+    `jane%${'25'.repeat(6)}40example.com`,
+    'jane@example。com',
+    'jane!@example.com',
+    "jane'@example.com",
+    'jane%40%E0example.com',
+    'jane%E0%40example.com',
+    'jane%EF%BC%A0%FFexample.com',
   ]
-  const leaked = (text: string) => /jane|example|bücher|b%C3%BCcher|mastodon/i.test(text)
+  const leaked = (text: string) =>
+    /jane|example|bücher|b%C3%BCcher|mastodon/i.test(text) || /%25(?:25)*40|%40/i.test(text)
 
-  it('含邮箱（明文、%40、多重编码、全角）的值算地址；普通值不算', () => {
-    for (const value of EMAILS) {
-      expect(looksLikeEmail(value)).toBe(true)
+  it('含 @（任意编码、全角）、编码未收敛或超长的值算可疑；普通值与单独的 @handle 不算', () => {
+    for (const value of [...EMAILS, 'a@b', '@foo.bar', '@foo。bar', `%${'25'.repeat(8)}41`]) {
+      expect(looksLikePersonalId(value)).toBe(true)
       expect(looksLikeAddress(value)).toBe(true)
     }
-    for (const value of ['spring_sale', 'launch-2026', '@handle', 'a@b', 'news letter', '100%'])
-      expect(looksLikeEmail(value)).toBe(false)
+    expect(looksLikePersonalId('x'.repeat(2049))).toBe(true)
+    for (const value of [
+      'spring_sale',
+      'launch-2026',
+      '@handle',
+      '@',
+      'news letter',
+      '100%',
+      '%E0',
+    ])
+      expect(looksLikePersonalId(value)).toBe(false)
+  })
+
+  it('32768 字符的首触与属性值在 50ms 内处理完，超长字段删除', () => {
+    const long = [
+      'a.'.repeat(16384),
+      '%25'.repeat(10922),
+      `${'a'.repeat(32760)}@b.com`,
+      `${'/x?'.repeat(10922)}`,
+    ]
+    const body = JSON.stringify(
+      event({
+        e: 'share_click',
+        u: `${origin}/?utm_source=news`,
+        ft: { s: long[0], m: long[1], c: long[2], t: long[3] },
+        p: { channel: 'x' },
+      }),
+    )
+    const started = performance.now()
+    const out = rewritePvuvReport(body, options)
+    expect(performance.now() - started).toBeLessThan(50)
+    expect(JSON.parse(out as string)).toMatchObject({ u: `${origin}/?utm_source=news`, ft: {} })
+    expect(JSON.parse(out as string).ft).toEqual({})
   })
 
   it('浏览器序列化后的地址（new URL 的 href / pathname）：路径、utm、首触都不外发', () => {

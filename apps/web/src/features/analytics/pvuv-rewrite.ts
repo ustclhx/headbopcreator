@@ -12,10 +12,10 @@
  * 白名单只管顶层：`ft`、`x`、`wv` 等容器内部的子字段名不受约束，但其中的值仍按上面的地址规则处理。
  * 正文不是 JSON、不是事件对象或事件数组时返回 null。每次删除字段、丢弃事件都会调用 `onDrop`，供调用方计数。
  *
- * 不改写的内容：utm_* 与 f.js 的 `ft.s/m/c`（来自 utm）只要值本身不像地址、不含邮箱就原样保留，utm 值截到 100 字符。
+ * 不改写的内容：utm_* 与 f.js 的 `ft.s/m/c`（来自 utm）只要值本身不像地址、不像个人标识就原样保留，utm 值截到 100 字符。
  *
- * 邮箱与联邦社媒账号（任意百分号编码、全角、国际化域名）一律不外发，统一由 looksLikeEmail 判断：
- * 保留的查询参数整个删掉，路径段折叠为 `:token`，
+ * 可能含个人标识的值（含 @ 的邮箱与联邦社媒账号，任意编码与全角写法；多重编码未收敛；超长）一律不外发，
+ * 统一由 looksLikePersonalId 判断：保留的查询参数整个删掉，路径段折叠为 `:token`，
  * 首触字段 `ft.*` 只删该字段（首触存在 Cookie 里，丢整条事件会让这个访客之后的事件全部丢失），其他字段按地址规则处理。
  */
 
@@ -119,12 +119,13 @@ const ADDRESS_SCHEME = /^(?:https?|wss?|data|blob|javascript|file|mailto|about):
 /** 只是一个主机名（可带端口），没有路径、查询串、hash 与协议 */
 const BARE_HOSTNAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?(?::\d+)?$/i
 const BARE_HOST_PATH = /(?:^|[\s"'(<@\\])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?[/\\]/i
-/**
- * 邮箱与联邦社媒账号（`@foo@mastodon.social`）的宽松形态：`@` 两侧都有字母或数字，右侧含点号；
- * 任何语言的字母都算（国际化域名 `bücher.de`）。只对 {@link canonical} 处理过的文本使用。
- */
-const PERSONAL_ADDRESS = /[\p{L}\p{N}\p{M}._+-]+@[\p{L}\p{N}\p{M}_-]+(?:\.[\p{L}\p{N}\p{M}_-]+)+/u
 const MAX_DECODE_ROUNDS = 5
+/** 超过这个长度的值不解码、不匹配，直接按可疑处理（保证线性耗时） */
+const MAX_CHECKED_LENGTH = 2048
+/** NFKC 之后仍可能留下的 @ 变体（＠ U+FF20、﹫ U+FE6B 在 NFKC 下已归一，这里兜底） */
+const AT_VARIANTS = /[\uFF20\uFE6B]/g
+/** 单独的社媒账号 `@handle`：只有一个 @ 且在开头，其后没有点号类字符（. 。 ． ｡） */
+const LONE_HANDLE = /^@[^@.\u3002\uFF0E\uFF61]*$/u
 
 /** NFKC 规范化（全角 `／？＝` 变回 ASCII）并去掉零宽与控制字符 */
 function normalize(text: string): string {
@@ -144,32 +145,59 @@ function normalize(text: string): string {
 }
 
 /**
- * 判断个人标识前的统一规范化：反复解开百分号编码（每轮只解合法的连续 `%XX`，解不开的原样保留；
- * 没有变化即停，最多 {@link MAX_DECODE_ROUNDS} 轮），再做 NFKC 规范化。
- * 这样 `%40`、`%2540`、`%EF%BC%A0`（全角＠）、`%2E`、`%C3%BC` 等写法都回到同一个明文形态。
+ * 解开一段连续的 `%XX`。整段不是合法 UTF-8 时逐字节向后找最短的合法序列（最多 4 字节）解开，
+ * 解不开的字节原样保留：畸形字节不会连累旁边的有效编码（`%40%E0` 仍解出 `@`）。
  */
-function canonical(value: string): string {
-  let text = value
-  for (let round = 0; round < MAX_DECODE_ROUNDS; round++) {
-    const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
-      try {
-        return decodeURIComponent(run)
-      } catch {
-        return run
+function decodeRun(run: string): string {
+  try {
+    return decodeURIComponent(run)
+  } catch {
+    const bytes = run.match(/%[0-9a-f]{2}/gi) ?? []
+    let output = ''
+    for (let index = 0; index < bytes.length; ) {
+      let decoded: string | null = null
+      let size = 1
+      for (; size <= 4 && index + size <= bytes.length; size++) {
+        try {
+          decoded = decodeURIComponent(bytes.slice(index, index + size).join(''))
+          break
+        } catch {}
       }
-    })
-    if (decoded === text) break
-    text = decoded
+      if (decoded === null) {
+        output += bytes[index]
+        index += 1
+      } else {
+        output += decoded
+        index += size
+      }
+    }
+    return output
   }
-  return normalize(text)
+}
+
+/** 解开一轮百分号编码 */
+function decodeOnce(text: string): string {
+  return text.replace(/(?:%[0-9a-f]{2})+/gi, decodeRun)
 }
 
 /**
- * 含邮箱或联邦社媒账号（`@foo@mastodon.social`）的值；单独的 `@foo` 不算。
- * 路径段、保留的查询参数与首触字段 `ft.*` 都经这一个入口判断（{@link canonical} 后匹配）。
+ * 可能含个人标识（邮箱、联邦社媒账号等）的值，宁可多删。路径段、保留的查询参数与首触字段 `ft.*` 共用这一个入口：
+ * 1. 超过 {@link MAX_CHECKED_LENGTH} 字符：直接算可疑，不解码也不匹配；
+ * 2. 反复解开百分号编码直到不再变化；{@link MAX_DECODE_ROUNDS} 轮后仍能再解（多重编码未收敛）算可疑；
+ * 3. NFKC 规范化并把 @ 的变体归一后，只要含 `@` 就算，唯一例外是整个值是单独的 `@handle`。
  */
-export function looksLikeEmail(value: unknown): boolean {
-  return typeof value === 'string' && PERSONAL_ADDRESS.test(canonical(value))
+export function looksLikePersonalId(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  if (value.length > MAX_CHECKED_LENGTH) return true
+  let text = value
+  for (let round = 0; round < MAX_DECODE_ROUNDS; round++) {
+    const decoded = decodeOnce(text)
+    if (decoded === text) break
+    text = decoded
+  }
+  if (decodeOnce(text) !== text) return true
+  const canonical = normalize(text).replace(AT_VARIANTS, '@').trim()
+  return canonical.includes('@') && !LONE_HANDLE.test(canonical)
 }
 
 /**
@@ -179,7 +207,7 @@ export function looksLikeEmail(value: unknown): boolean {
  *   百分号编码的 `/`、`?`、`\`（`%2F`、`%3F`、`%5C`）；
  *   单独的 `#id`（f.js 的元素与表单标识）不算；
  * - 含不带协议的「主机/路径」，或含 `hosts` 中的任一主机名（值只是一个主机名时除外：来源站点照常保留）；
- * - 含邮箱（{@link looksLikeEmail}）。
+ * - 可能含个人标识（{@link looksLikePersonalId}：含 @、多重编码未收敛或超长）。
  */
 export function looksLikeAddress(value: unknown, hosts: readonly string[] = []): boolean {
   if (typeof value !== 'string') return false
@@ -187,7 +215,7 @@ export function looksLikeAddress(value: unknown, hosts: readonly string[] = []):
   if (!text) return false
   const lower = text.toLowerCase()
   return (
-    looksLikeEmail(text) ||
+    looksLikePersonalId(text) ||
     ADDRESS_SCHEME.test(text) ||
     /^[/\\]/.test(text) ||
     /[?#]\//.test(text) ||
@@ -202,11 +230,11 @@ export function looksLikeAddress(value: unknown, hosts: readonly string[] = []):
 }
 
 /**
- * 单段：UUID、JWT 形态、含邮箱、长串不透明标识（只含字母数字下划线、≥ 20 字符、字母数字混合）折叠；
+ * 单段：UUID、JWT 形态、可能含个人标识、长串不透明标识（只含字母数字下划线、≥ 20 字符、字母数字混合）折叠；
  * 百分号编码的内容段（`/八字排盤` → `%E5%85%AB…`）保留。
  */
 function maskSegment(segment: string): string {
-  if (UUID.test(segment) || JWT.test(segment) || looksLikeEmail(segment)) return ':token'
+  if (UUID.test(segment) || JWT.test(segment) || looksLikePersonalId(segment)) return ':token'
   if (
     segment.length >= 20 &&
     /^[A-Za-z0-9_]+$/.test(segment) &&
@@ -342,8 +370,8 @@ function walk(
   }
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value
   if (typeof value === 'string') {
-    // 首触字段含邮箱：只删该字段，事件保留
-    if (path.startsWith('ft.') && looksLikeEmail(value)) {
+    // 首触字段可能含个人标识：只删该字段，事件保留
+    if (path.startsWith('ft.') && looksLikePersonalId(value)) {
       ctx.options.onDrop?.('field', path)
       return undefined
     }
