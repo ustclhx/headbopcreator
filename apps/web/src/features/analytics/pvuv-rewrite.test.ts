@@ -87,6 +87,15 @@ describe('rewritePvuvPath', () => {
     )
     expect(rewritePvuvPath('/%73/sample/FakeShare-Token_00000001')).toBe('/%73/sample/:token')
     expect(rewritePvuvPath('/zh/%73/sample/FakeShare-Token_00000001')).toBe('/zh/%73/sample/:token')
+    expect(rewritePvuvPath('//s/sample/FakeShare-Token_00000001')).toBe('/s/sample/:token')
+    expect(rewritePvuvPath('//zh/s/sample/FakeShare-Token_00000001', { locales: ['zh'] })).toBe(
+      '/zh/s/sample/:token',
+    )
+    expect(rewritePvuvPath('//share-card/sample/FakeShare-Token_00000001.png/')).toBe(
+      '/share-card/sample/:token',
+    )
+    expect(rewritePvuvPath('/zh//app/fake-space/', { locales: ['zh'] })).toBe('/app')
+    expect(rewritePvuvPath('/blog/tags/AI%2FML')).toBe('/blog/tags/AI%2FML')
     expect(rewritePvuvPath('/%61pp/fake-space')).toBe('/app')
     expect(rewritePvuvPath('/ZH/APP/fake-space/', { locales: ['en', 'zh'] })).toBe('/app')
     expect(rewritePvuvPath('/%ZZ/x')).toBe('/:token/x')

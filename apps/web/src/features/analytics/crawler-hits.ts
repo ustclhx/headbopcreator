@@ -4,12 +4,8 @@
 import { pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
 import { templateConfig } from '../../server/template-config.ts'
 import { APP_AREA_PREFIXES } from '../i18n/app-area.ts'
-import {
-  isPvuvAppAreaPath,
-  isPvuvShareCardPath,
-  PVUV_TOKEN_PATHS,
-  rewritePvuvPath,
-} from './pvuv-rewrite.ts'
+import { PVUV_TOKEN_PATHS, rewritePvuvPath } from './pvuv-rewrite.ts'
+import { isPvuvAppAreaPath, isPvuvShareCardPath } from './pvuv-route.ts'
 
 export const PVUV_CRAWLER_HITS_ORIGIN = 'https://api.pvuv.ai'
 

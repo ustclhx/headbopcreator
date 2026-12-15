@@ -81,6 +81,20 @@ describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
       expect(crawlerHit(request(path, GPTBOT), 200), path).toBeNull()
   })
 
+  it('前导重复斜杠与带语言的空段按路由实际认到的路径处理', () => {
+    expect(pathOf(`//s/sample/${token}`)).toBe('/s/sample/:token')
+    expect(pathOf(`///s/sample/${token}`)).toBe('/s/sample/:token')
+    expect(pathOf(`//zh/s/sample/${token}`)).toBe('/zh/s/sample/:token')
+    expect(pathOf(`///%73/sample/${token}`)).toBe('/%73/sample/:token')
+    for (const path of ['//app/x', '/zh//app/fake-space/', `//share-card/sample/${token}.png/`])
+      expect(crawlerHit(request(path, GPTBOT), 200), path).toBeNull()
+  })
+
+  it('标签含编码斜杠的合法博客页照常统计', () => {
+    expect(pathOf('/blog/tags/AI%2FML')).toBe('/blog/tags/AI%2FML')
+    expect(pathOf('/blog/tags/AI%5CML')).toBe('/blog/tags/AI%5CML')
+  })
+
   it('分享卡片图片入口（含尾斜杠、编码点号）不上报', () => {
     for (const path of [
       `/share-card/sample/${token}.png`,
