@@ -129,16 +129,52 @@ describe('邮箱不外发', () => {
     'JANE%40EXAMPLE.CO',
     'jane%2540example.com',
     'jane＠example.com',
+    'jane%EF%BC%A0example.com',
+    'jane%25EF%25BC%25A0example.com',
+    'jane%40example%2Ecom',
+    'jane@bücher.de',
+    '@jane@mastodon.social',
   ]
-  const leaked = (text: string) => /jane|example\.co/i.test(text)
+  const leaked = (text: string) => /jane|example|bücher|b%C3%BCcher|mastodon/i.test(text)
 
   it('含邮箱（明文、%40、多重编码、全角）的值算地址；普通值不算', () => {
     for (const value of EMAILS) {
       expect(looksLikeEmail(value)).toBe(true)
       expect(looksLikeAddress(value)).toBe(true)
     }
-    for (const value of ['spring_sale', 'launch-2026', '@handle', 'a@b', 'news letter'])
+    for (const value of ['spring_sale', 'launch-2026', '@handle', 'a@b', 'news letter', '100%'])
       expect(looksLikeEmail(value)).toBe(false)
+  })
+
+  it('浏览器序列化后的地址（new URL 的 href / pathname）：路径、utm、首触都不外发', () => {
+    for (const email of EMAILS) {
+      // 浏览器把全角＠、非 ASCII 字母在路径与查询串里编码成 %XX；百分号原样保留，形成多重编码
+      const url = new URL(`${origin}/u/${email}/profile?utm_campaign=${email}&utm_source=news`)
+      expect(rewritePvuvPath(url.pathname)).toBe('/u/:token/profile')
+      const rewritten = rewritePvuvUrl(url.href, options)
+      expect(rewritten).toBe(`${origin}/u/:token/profile?utm_source=news`)
+      expect(leaked(rewritten as string)).toBe(false)
+      const body = JSON.stringify(
+        event({
+          e: 'share_click',
+          u: url.href,
+          ft: { s: 'news', c: url.searchParams.get('utm_campaign'), r: url.href },
+          p: { channel: 'x' },
+        }),
+      )
+      const out = rewritePvuvReport(body, options)
+      expect(out).not.toBeNull()
+      expect(leaked(out as string)).toBe(false)
+      expect(JSON.parse(out as string)).toMatchObject({
+        e: 'share_click',
+        u: `${origin}/u/:token/profile?utm_source=news`,
+        ft: { s: 'news', r: `${origin}/u/:token/profile?utm_source=news` },
+      })
+    }
+    // 单独的 @账号 照常保留
+    expect(rewritePvuvUrl(`${origin}/?utm_campaign=@headbop`, options)).toBe(
+      `${origin}/?utm_campaign=%40headbop`,
+    )
   })
 
   it('保留参数遇到邮箱整个丢掉，其他 utm 照常保留；路径段含邮箱折叠为 :token', () => {

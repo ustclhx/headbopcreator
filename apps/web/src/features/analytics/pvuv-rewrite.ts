@@ -14,7 +14,8 @@
  *
  * 不改写的内容：utm_* 与 f.js 的 `ft.s/m/c`（来自 utm）只要值本身不像地址、不含邮箱就原样保留，utm 值截到 100 字符。
  *
- * 邮箱（含 `%40` 及多重编码）一律不外发：保留的查询参数整个删掉，路径段折叠为 `:token`，
+ * 邮箱与联邦社媒账号（任意百分号编码、全角、国际化域名）一律不外发，统一由 looksLikeEmail 判断：
+ * 保留的查询参数整个删掉，路径段折叠为 `:token`，
  * 首触字段 `ft.*` 只删该字段（首触存在 Cookie 里，丢整条事件会让这个访客之后的事件全部丢失），其他字段按地址规则处理。
  */
 
@@ -118,8 +119,12 @@ const ADDRESS_SCHEME = /^(?:https?|wss?|data|blob|javascript|file|mailto|about):
 /** 只是一个主机名（可带端口），没有路径、查询串、hash 与协议 */
 const BARE_HOSTNAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?(?::\d+)?$/i
 const BARE_HOST_PATH = /(?:^|[\s"'(<@\\])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?[/\\]/i
-/** 邮箱形态：`名@域名.后缀`，`@` 可为 `%40` 或多重编码（`%2540`），不区分大小写 */
-const EMAIL = /[^\s@/?#&=]+(?:@|%(?:25)*40)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/i
+/**
+ * 邮箱与联邦社媒账号（`@foo@mastodon.social`）的宽松形态：`@` 两侧都有字母或数字，右侧含点号；
+ * 任何语言的字母都算（国际化域名 `bücher.de`）。只对 {@link canonical} 处理过的文本使用。
+ */
+const PERSONAL_ADDRESS = /[\p{L}\p{N}\p{M}._+-]+@[\p{L}\p{N}\p{M}_-]+(?:\.[\p{L}\p{N}\p{M}_-]+)+/u
+const MAX_DECODE_ROUNDS = 5
 
 /** NFKC 规范化（全角 `／？＝` 变回 ASCII）并去掉零宽与控制字符 */
 function normalize(text: string): string {
@@ -138,9 +143,33 @@ function normalize(text: string): string {
   return output
 }
 
-/** 含邮箱形态的值（NFKC 规范化后判断，全角 `＠` 同样识别） */
+/**
+ * 判断个人标识前的统一规范化：反复解开百分号编码（每轮只解合法的连续 `%XX`，解不开的原样保留；
+ * 没有变化即停，最多 {@link MAX_DECODE_ROUNDS} 轮），再做 NFKC 规范化。
+ * 这样 `%40`、`%2540`、`%EF%BC%A0`（全角＠）、`%2E`、`%C3%BC` 等写法都回到同一个明文形态。
+ */
+function canonical(value: string): string {
+  let text = value
+  for (let round = 0; round < MAX_DECODE_ROUNDS; round++) {
+    const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+      try {
+        return decodeURIComponent(run)
+      } catch {
+        return run
+      }
+    })
+    if (decoded === text) break
+    text = decoded
+  }
+  return normalize(text)
+}
+
+/**
+ * 含邮箱或联邦社媒账号（`@foo@mastodon.social`）的值；单独的 `@foo` 不算。
+ * 路径段、保留的查询参数与首触字段 `ft.*` 都经这一个入口判断（{@link canonical} 后匹配）。
+ */
 export function looksLikeEmail(value: unknown): boolean {
-  return typeof value === 'string' && EMAIL.test(normalize(value))
+  return typeof value === 'string' && PERSONAL_ADDRESS.test(canonical(value))
 }
 
 /**
@@ -158,7 +187,7 @@ export function looksLikeAddress(value: unknown, hosts: readonly string[] = []):
   if (!text) return false
   const lower = text.toLowerCase()
   return (
-    EMAIL.test(text) ||
+    looksLikeEmail(text) ||
     ADDRESS_SCHEME.test(text) ||
     /^[/\\]/.test(text) ||
     /[?#]\//.test(text) ||
