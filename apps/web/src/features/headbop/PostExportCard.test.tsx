@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 
+import { redirect } from '@tanstack/react-router'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BANNED_ERROR } from '../auth/session-end.ts'
 import { PostExportCard } from './PostExportCard.tsx'
 
-const getHeadbopCreate = vi.fn()
+const getHeadbopIdentity = vi.fn()
 const startGoogleSignIn = vi.fn()
 const trackPvuvEvent = vi.fn()
-vi.mock('./ai/create.functions.ts', () => ({
-  getHeadbopCreate: (arg: unknown) => getHeadbopCreate(arg),
+vi.mock('./ai/identity.functions.ts', () => ({
+  getHeadbopIdentity: () => getHeadbopIdentity(),
 }))
 vi.mock('./google-sign-in.ts', () => ({
   startGoogleSignIn: (next: string) => startGoogleSignIn(next),
@@ -19,27 +21,27 @@ vi.mock('../analytics/track.ts', () => ({
 
 afterEach(() => {
   cleanup()
-  getHeadbopCreate.mockReset()
+  getHeadbopIdentity.mockReset()
   startGoogleSignIn.mockReset()
   trackPvuvEvent.mockReset()
 })
 
 const noop = () => {}
+const guest = () => redirect({ href: '/login?redirect=%2F' })
 
 describe('PostExportCard', () => {
-  it('挂载前不查登录状态；未登录给登录动作，点击记事件并去 /create', async () => {
-    getHeadbopCreate.mockRejectedValue(new Error('redirect'))
-    expect(getHeadbopCreate).not.toHaveBeenCalled()
-    render(<PostExportCard aiOpen onShare={noop} onDismiss={noop} />)
+  it('明确是访客：显示登录动作，点击记事件并去 /create', async () => {
+    getHeadbopIdentity.mockRejectedValue(guest())
+    render(<PostExportCard aiOpen onDismiss={noop} />)
     fireEvent.click(await screen.findByTestId('post-export-sign-in'))
     expect(trackPvuvEvent).toHaveBeenCalledWith('post_export_cta_click', { action: 'sign_in' })
     expect(startGoogleSignIn).toHaveBeenCalledWith('/create')
     expect(screen.queryByTestId('post-export-ai')).toBeNull()
   })
 
-  it('已登录改为直达 /create 的 AI 入口，不再提登录', async () => {
-    getHeadbopCreate.mockResolvedValue({ credits: 7 })
-    render(<PostExportCard aiOpen onShare={noop} onDismiss={noop} />)
+  it('明确已登录：直达 /create 的 AI 入口，不再提登录', async () => {
+    getHeadbopIdentity.mockResolvedValue({ signedIn: true })
+    render(<PostExportCard aiOpen onDismiss={noop} />)
     const link = await screen.findByTestId('post-export-ai')
     expect(link.getAttribute('href')).toBe('/create')
     fireEvent.click(link)
@@ -47,21 +49,39 @@ describe('PostExportCard', () => {
     expect(screen.queryByTestId('post-export-sign-in')).toBeNull()
   })
 
-  it('AI 未开放：不查登录状态、不显示 AI 动作，只剩分享', async () => {
-    const onShare = vi.fn()
-    render(<PostExportCard aiOpen={false} onShare={onShare} onDismiss={noop} />)
-    expect(screen.queryByTestId('post-export-sign-in')).toBeNull()
-    fireEvent.click(screen.getByTestId('post-export-share'))
-    expect(onShare).toHaveBeenCalledTimes(1)
-    expect(trackPvuvEvent).toHaveBeenCalledWith('post_export_cta_click', { action: 'share' })
-    await waitFor(() => expect(getHeadbopCreate).not.toHaveBeenCalled())
+  it('查询中、查询失败、被封禁：都不显示卡片', async () => {
+    getHeadbopIdentity.mockReturnValue(new Promise(() => {}))
+    const pending = render(<PostExportCard aiOpen onDismiss={noop} />)
+    expect(screen.queryByTestId('post-export-card')).toBeNull()
+    pending.unmount()
+
+    for (const failure of [
+      new Error('network'),
+      redirect({ href: `/login?error=${BANNED_ERROR}` }),
+      redirect({ href: '/pricing' }),
+    ]) {
+      getHeadbopIdentity.mockReset()
+      getHeadbopIdentity.mockRejectedValue(failure)
+      const view = render(<PostExportCard aiOpen onDismiss={noop} />)
+      await waitFor(() => expect(getHeadbopIdentity).toHaveBeenCalled())
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(screen.queryByTestId('post-export-card')).toBeNull()
+      view.unmount()
+    }
   })
 
-  it('关闭按钮通知页面', () => {
-    getHeadbopCreate.mockResolvedValue({ credits: 1 })
+  it('AI 未开放：不查身份，不显示卡片', async () => {
+    render(<PostExportCard aiOpen={false} onDismiss={noop} />)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(getHeadbopIdentity).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('post-export-card')).toBeNull()
+  })
+
+  it('关闭按钮通知页面', async () => {
+    getHeadbopIdentity.mockResolvedValue({ signedIn: true })
     const onDismiss = vi.fn()
-    render(<PostExportCard aiOpen onShare={noop} onDismiss={onDismiss} />)
-    fireEvent.click(screen.getByTestId('post-export-dismiss'))
+    render(<PostExportCard aiOpen onDismiss={onDismiss} />)
+    fireEvent.click(await screen.findByTestId('post-export-dismiss'))
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 })

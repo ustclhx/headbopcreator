@@ -204,7 +204,7 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 | `ai_tab_click` | 浏览器 | 首页角色区切到 AI 标签 | 无 |
 | `share_click` | 浏览器 | 分享按钮（`share-earn.tsx`） | `channel`：`x` / `reddit` / `copy` |
 | `referral_copy` | 浏览器 | 复制带自己邀请码的链接成功之后（有资格领邀请奖励的账号；剪贴板被拒不算） | 无 |
-| `post_export_cta_click` | 浏览器 | 免费导出成功后出现的提示卡（`PostExportCard.tsx`）里点动作 | `action`：`sign_in`（未登录，去 Google 登录）/ `ai`（已登录，去 `/create`）/ `share`（引到下方已有的分享区，分享本身仍记 `share_click`） |
+| `post_export_cta_click` | 浏览器 | 免费导出成功后出现的提示卡（`PostExportCard.tsx`）里点动作；只有明确是访客或已登录时才显示卡片 | `action`：`sign_in`（访客，去 Google 登录）/ `ai`（已登录，去 `/create`） |
 | `sign_up` | web | 新用户创建并提交后（Better Auth `create.after`） | `entry`：`google` / `email_otp` / `github`（按创建用户的接口路径）；`has_referral`：注册时带了邀请码 |
 | `checkout_start` | web | 结账会话创建成功后（`checkoutCustomer`） | `plan`（套餐键）、`amount`（最小单位整数）、`currency` |
 | `share_credit_granted` | web | 分享奖励积分实际入账后（`claimShareCredits`） | `credits` |

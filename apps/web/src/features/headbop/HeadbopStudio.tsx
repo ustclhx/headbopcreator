@@ -3,6 +3,7 @@
 import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
 import { useLocation } from '@tanstack/react-router'
 import { type ChangeEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { templateConfig } from '../../server/template-config.ts'
 import { trackPvuvEvent } from '../analytics/track.ts'
 import { ShareEarn } from '../referral/share-earn.tsx'
 import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
@@ -116,7 +117,6 @@ export default function HeadbopStudio() {
   // 本次页面免费导出成功过（文件已下载）；关闭提示卡后不再出现
   const [exported, setExported] = useState(false)
   const [bridgeDismissed, setBridgeDismissed] = useState(false)
-  const shareRef = useRef<HTMLDivElement>(null)
   const [beatFlash, setBeatFlash] = useState(false)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -1019,26 +1019,13 @@ export default function HeadbopStudio() {
             {status}
           </p>
           {exported && !bridgeDismissed && (
-            <PostExportCard
-              aiOpen={AI_OPEN}
-              onDismiss={() => setBridgeDismissed(true)}
-              onShare={() => {
-                // 不另做分享按钮：滚到下方已有的分享区并聚焦第一个可用按钮
-                const box = shareRef.current
-                box?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-                box?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({
-                  preventScroll: true,
-                })
-              }}
-            />
+            <PostExportCard aiOpen={AI_OPEN} onDismiss={() => setBridgeDismissed(true)} />
           )}
-          <div ref={shareRef} className="scroll-mt-36">
-            <ShareEarn
-              text="I made a headbop animation with Headbop Creator"
-              link={shareLink}
-              copiedMessage={copiedMessage}
-            />
-          </div>
+          <ShareEarn
+            text="I made a headbop animation with Headbop Creator"
+            link={shareLink}
+            copiedMessage={copiedMessage}
+          />
         </Group>
       </div>
     </div>
@@ -1126,7 +1113,7 @@ function AiPanelOpen() {
             Continue with Google
           </Button>
           <span className="text-caption text-muted-foreground">
-            New accounts get 10 free credits. {pricing}
+            New accounts get {templateConfig.billing.signupBonusCredits} free credits. {pricing}
           </span>
         </div>
       ) : account ? (
