@@ -220,7 +220,8 @@ test('种子数据下数字与图表与汇总一致，7 / 30 / 90 天切换，�
       page.getByRole('button', { name: adminMessage('admin_dashboard_range_7'), exact: true }),
     ).toHaveAttribute('aria-pressed', 'true')
 
-    // 90 天：按周合并，提示写一周的起止（两个日期）
+    // 90 天：按周合并，提示写一周的起止（两个日期）。最后一根是截到今天的不满周，只有一天时只写这一天
+    // （dashboard-format.ts 的 bucketTitle），所以向左移到前一根整周再核对
     await page
       .getByRole('button', { name: adminMessage('admin_dashboard_range_90'), exact: true })
       .click()
@@ -229,6 +230,7 @@ test('种子数据下数字与图表与汇总一致，7 / 30 / 90 天切换，�
       integer(sum(days, (day) => day.registrations)),
     )
     await signups.locator('[data-slot="chart-plot"]').focus()
+    await page.keyboard.press('ArrowLeft')
     await expect(signups.getByRole('status')).toContainText(/\d{2}\/\d{2} – \d{2}\/\d{2}/)
 
     // 回到 30 天：地址不带 range
