@@ -173,7 +173,7 @@ pvuv 默认关闭。在 web 的对应环境配置下列公开值，Cloudflare �
 | `PVUV_SITE` / `analytics.pvuvSite` | 单站的 site ID。多站时作为未登记域名的兜底，留空则未登记的域名不统计。 |
 | `PVUV_SITES` / `analytics.pvuvSites` | 多站映射，格式为 `host=siteId,host=siteId`。域名比较规则沿用 Plausible，转小写并去掉端口、末尾的点和开头的 `www.`。 |
 
-浏览器按实际访问域名选 site。应用区、后台与接口路径，以及地址里带令牌或回跳地址的认证页与分享页（重置密码、接受邀请、登录、注册、找回密码、邮箱验证、`/s/…`，含语言前缀）不加载脚本或上报。pvuv 的脚本会上报完整地址，模板在加载它之前改写发往上报地址的请求：本站地址只保留 origin、路径（分享页令牌、UUID、长串标识与 JWT 折叠为 `:token`，应用区只留前缀）和 `utm_*` 参数（另保留 pvuv 识别机器人用的 `__pvhp=1`），去掉 hash，外站地址只留 origin。其他字段里出现地址时，删除该字段或丢弃这一条事件，丢弃次数记在页面的 `window.__pvuvDropped` 中。改写规则在 `apps/web/src/features/analytics/pvuv-rewrite.ts`，带令牌的路径形态与含地址的事件属性在 `pvuv-loader.ts` 的 `pvuvRewrite` 中配置。关闭 `features.analytics`（设为 `false`）或访客开启 DNT / GPC 时也不加载。
+浏览器按实际访问域名选 site。应用区、后台与接口路径，以及地址里带令牌或回跳地址的认证页与分享页（重置密码、接受邀请、登录、注册、找回密码、邮箱验证、`/s/…`，含语言前缀）不加载脚本或上报。pvuv 的脚本会上报完整地址，模板在加载它之前改写发往上报地址的请求：本站地址只保留 origin、路径（分享页令牌、UUID、长串标识与 JWT 折叠为 `:token`，应用区只留前缀）和 `utm_*` 参数（另保留 pvuv 识别机器人用的 `__pvhp=1`），去掉 hash，外站地址只留 origin。其他字段里出现地址时，删除该字段或丢弃这一条事件，丢弃次数记在页面的 `window.__pvuvDropped` 中。改写规则在 `apps/web/src/features/analytics/pvuv-rewrite.ts`，分享类路由（`/s`、`/share-card`）内置折叠，含地址的事件属性在 `pvuv-loader.ts` 的 `pvuvRewrite` 中配置。关闭 `features.analytics`（设为 `false`）或访客开启 DNT / GPC 时也不加载。
 
 符合条件的公开页会等浏览器空闲再加载统计，避免与首屏渲染和首次交互争抢主线程。浏览器支持 `requestIdleCallback` 时设置 4 秒超时，否则在页面加载完成后延迟 1.5 秒。到时才下载 `pvuv-loader.ts`，先安装上报改写闸，确认生效后再插入一次 `f.js`。未配置 pvuv 时，传输闸与改写规则不进入任何页面的水合包。
 
@@ -188,7 +188,7 @@ pvuv 默认关闭。在 web 的对应环境配置下列公开值，Cloudflare �
 pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬虫。Cloudflare 部署的 web Worker 在响应之后把这类抓取报给 pvuv，由 pvuv 按爬虫官方 IP 段核验真伪。代码在 `apps/web/src/features/analytics/crawler-hits.ts`，入口是 `apps/web/src/server.ts` 的 `fetch`。
 
 - 上报条件：GET 或 HEAD；路径不以 `/api/`、`/_` 开头；不是应用区（`/app`、`/account`、`/admin`、`/api`，含语言前缀、百分号编码、大小写变体）和分享卡片图片 `/share-card/…`（令牌在路径里，含尾斜杠与编码点号变体）；无扩展名或扩展名为 `.html`、`.htm`、`.txt`、`.xml`、`.md`；User-Agent 命中文档列出的爬虫（ChatGPT-User、GPTBot、ClaudeBot、Googlebot、Bingbot 等）。
-- 路径与浏览器端同一套脱敏（`pvuv-rewrite.ts`，路由段按解码后小写判断）：分享页 `/s/<类型>/<令牌>` 折叠为 `:token`，含个人标识的路径段折叠，畸形编码不上报；登录、重置密码等常规认证页只发无查询串的路径，照常上报。
+- 路径与浏览器端同一套脱敏（`pvuv-rewrite.ts`，路由段按解码后小写判断）：分享页 `/s/…` 路由名之后的全部路径折叠为单个 `:token`（不再依赖类型与令牌的位置，缺类型、多余段也不外发），含个人标识的路径段折叠，畸形编码不上报；登录、重置密码等常规认证页只发无查询串的路径，照常上报。
 - 每条带 UA、路径（不含查询串）、`cf-connecting-ip`、真实响应状态、`request.cf` 的网络号与网络名、时间和随机 ID。
 - 放在 `ctx.waitUntil` 里异步发送，3 秒超时，错误一律吞掉不写日志，不影响页面响应。预渲染页、`robots.txt`、`llms.txt`、`sitemap.xml` 本来就经过 Worker（`wrangler.jsonc` 的 `run_worker_first` 对 `/*` 开启），所以同样会上报。
 - site 与页面统计相同，按访问域名取 `PVUV_SITES`，未登记的域名用 `PVUV_SITE`。令牌是只写的 `PVUV_INGEST_TOKEN`（Workers secret，`wrangler secret put PVUV_INGEST_TOKEN --env production`），未设置时整段跳过。自托管部署暂不上报。

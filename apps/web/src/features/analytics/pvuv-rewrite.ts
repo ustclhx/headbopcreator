@@ -108,7 +108,10 @@ export const PVUV_KNOWN_FIELDS = [
   'wv',
 ] as const
 
-export const PVUV_TOKEN_PATHS = ['/s/:type/:token', '/share-card/:type/:token'] as const
+/** 额外的令牌折叠模式（见 {@link PvuvRewriteOptions.tokenPaths}）；分享页的折叠由 {@link PVUV_COLLAPSE_ROUTES} 内置处理，所以默认为空 */
+export const PVUV_TOKEN_PATHS: readonly string[] = []
+/** 路由名之后的全部路径都可能是令牌（分享页 /s/…、分享卡片图片 /share-card/…）：只留路由名，其后折叠为单个 :token，不依赖类型与令牌的位置 */
+const PVUV_COLLAPSE_ROUTES = ['s', 'share-card']
 
 const MAX_URL_LENGTH = 2048
 const MAX_PARAM_LENGTH = 100
@@ -266,6 +269,14 @@ export function rewritePvuvPath(
       .map((part) => part.toLowerCase())
     for (const skip of new Set([0, route.localeLength]))
       if (routeStartsWith(route, skip, parts)) return prefix
+  }
+  // 分享类路由：前缀之后（含缺类型、多余段）一律折叠为单个 :token
+  for (const skip of new Set([0, route.localeLength])) {
+    const key = route.keys[skip]
+    if (key && PVUV_COLLAPSE_ROUTES.includes(key)) {
+      const head = route.raw.slice(0, skip + 1).join('/')
+      return route.raw.length > skip + 1 ? `/${head}/:token` : `/${head}`
+    }
   }
   // 先按原路径匹配令牌模式，再允许跳过一段语言前缀
   for (const skip of new Set([0, route.localeLength])) {

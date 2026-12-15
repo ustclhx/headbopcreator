@@ -53,8 +53,8 @@ describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
   const pathOf = (path: string) => crawlerHit(request(path, GPTBOT), 200)?.path
 
   it('分享页令牌折叠，带语言前缀同样折叠', () => {
-    expect(pathOf(`/s/sample/${token}`)).toBe('/s/sample/:token')
-    expect(pathOf(`/zh/s/sample/${token}`)).toBe('/zh/s/sample/:token')
+    expect(pathOf(`/s/sample/${token}`)).toBe('/s/:token')
+    expect(pathOf(`/zh/s/sample/${token}`)).toBe('/zh/s/:token')
   })
 
   it('应用区不上报（含语言前缀、大小写变体）', () => {
@@ -67,9 +67,9 @@ describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
   })
 
   it('编码、带语言前缀与大小写变体的路由段按解码后的路由判断', () => {
-    expect(pathOf(`/%73/sample/${token}`)).toBe('/%73/sample/:token')
-    expect(pathOf(`/zh/%73/sample/${token}`)).toBe('/zh/%73/sample/:token')
-    expect(pathOf(`/ZH/S/Sample/${token}/`)).toBe('/ZH/S/Sample/:token')
+    expect(pathOf(`/%73/sample/${token}`)).toBe('/%73/:token')
+    expect(pathOf(`/zh/%73/sample/${token}`)).toBe('/zh/%73/:token')
+    expect(pathOf(`/ZH/S/Sample/${token}/`)).toBe('/ZH/S/:token')
     for (const path of [
       '/%61pp/fake-space',
       '/%61dmin/users/fake-user',
@@ -82,12 +82,24 @@ describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
   })
 
   it('前导重复斜杠与带语言的空段按路由实际认到的路径处理', () => {
-    expect(pathOf(`//s/sample/${token}`)).toBe('/s/sample/:token')
-    expect(pathOf(`///s/sample/${token}`)).toBe('/s/sample/:token')
-    expect(pathOf(`//zh/s/sample/${token}`)).toBe('/zh/s/sample/:token')
-    expect(pathOf(`///%73/sample/${token}`)).toBe('/%73/sample/:token')
+    expect(pathOf(`//s/sample/${token}`)).toBe('/s/:token')
+    expect(pathOf(`///s/sample/${token}`)).toBe('/s/:token')
+    expect(pathOf(`//zh/s/sample/${token}`)).toBe('/zh/s/:token')
+    expect(pathOf(`///%73/sample/${token}`)).toBe('/%73/:token')
     for (const path of ['//app/x', '/zh//app/fake-space/', `//share-card/sample/${token}.png/`])
       expect(crawlerHit(request(path, GPTBOT), 200), path).toBeNull()
+  })
+
+  it('分享路由前缀之后一律折叠：缺类型、多余段、令牌错位都不外发', () => {
+    expect(pathOf(`/s//${token}`)).toBe('/s/:token')
+    expect(pathOf(`/s/sample/${token}/extra`)).toBe('/s/:token')
+    expect(pathOf(`/zh/s//${token}`)).toBe('/zh/s/:token')
+    expect(pathOf(`//s/${token}`)).toBe('/s/:token')
+    expect(pathOf('/s')).toBe('/s')
+    // /s 前缀之外的公开页不受影响
+    expect(pathOf('/blog/s/sample/article')).toBe('/blog/s/sample/article')
+    expect(pathOf('/slides/intro')).toBe('/slides/intro')
+    expect(pathOf('/blog/tags/s%2Fsample')).toBe('/blog/tags/s%2Fsample')
   })
 
   it('标签含编码斜杠的合法博客页照常统计', () => {
