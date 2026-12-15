@@ -196,7 +196,8 @@ export function looksLikePersonalId(value: unknown): boolean {
     text = decoded
   }
   if (decodeOnce(text) !== text) return true
-  const canonical = normalize(text).replace(AT_VARIANTS, '@').trim()
+  // 只做 NFKC 与 @ 变体归一，不 trim、不去零宽字符：例外只给本身就以 @ 开头的整个值（「 @foo」「\u200b@foo」不算）
+  const canonical = text.normalize('NFKC').replace(AT_VARIANTS, '@')
   return canonical.includes('@') && !LONE_HANDLE.test(canonical)
 }
 
@@ -215,7 +216,8 @@ export function looksLikeAddress(value: unknown, hosts: readonly string[] = []):
   if (!text) return false
   const lower = text.toLowerCase()
   return (
-    looksLikePersonalId(text) ||
+    // 用原值判断：上面去掉的前导空格与零宽字符不能让值变成单独的 @handle
+    looksLikePersonalId(value) ||
     ADDRESS_SCHEME.test(text) ||
     /^[/\\]/.test(text) ||
     /[?#]\//.test(text) ||

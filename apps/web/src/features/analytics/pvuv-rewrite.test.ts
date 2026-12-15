@@ -165,6 +165,31 @@ describe('邮箱不外发', () => {
       expect(looksLikePersonalId(value)).toBe(false)
   })
 
+  it('前导空格或零宽字符后的 @handle 不算单独账号：路径段、utm、ft.c 都剔除', () => {
+    for (const value of [' @foo', '\u200b@foo']) {
+      expect(looksLikePersonalId(value)).toBe(true)
+      expect(looksLikeAddress(value)).toBe(true)
+      const url = new URL(
+        `${origin}/u/${encodeURIComponent(value)}/profile?utm_campaign=${encodeURIComponent(value)}&utm_source=news`,
+      )
+      expect(rewritePvuvPath(url.pathname)).toBe('/u/:token/profile')
+      expect(rewritePvuvUrl(url.href, options)).toBe(`${origin}/u/:token/profile?utm_source=news`)
+      const out = rewritePvuvReport(
+        JSON.stringify(event({ u: url.href, ft: { s: 'news', c: value } })),
+        options,
+      )
+      expect(JSON.parse(out as string)).toMatchObject({
+        u: `${origin}/u/:token/profile?utm_source=news`,
+        ft: { s: 'news' },
+      })
+      expect(JSON.parse(out as string).ft).not.toHaveProperty('c')
+    }
+    expect(looksLikePersonalId('@foo')).toBe(false)
+    expect(rewritePvuvUrl(`${origin}/u/@foo?utm_campaign=@foo`, options)).toBe(
+      `${origin}/u/@foo?utm_campaign=%40foo`,
+    )
+  })
+
   it('32768 字符的首触与属性值在 50ms 内处理完，超长字段删除', () => {
     const long = [
       'a.'.repeat(16384),
