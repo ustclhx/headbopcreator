@@ -12,7 +12,10 @@
  * 白名单只管顶层：`ft`、`x`、`wv` 等容器内部的子字段名不受约束，但其中的值仍按上面的地址规则处理。
  * 正文不是 JSON、不是事件对象或事件数组时返回 null。每次删除字段、丢弃事件都会调用 `onDrop`，供调用方计数。
  *
- * 不改写的内容：utm_* 与 f.js 的 `ft.s/m/c`（来自 utm）只要值本身不像地址就原样保留，utm 值截到 100 字符。
+ * 不改写的内容：utm_* 与 f.js 的 `ft.s/m/c`（来自 utm）只要值本身不像地址、不含邮箱就原样保留，utm 值截到 100 字符。
+ *
+ * 邮箱（含 `%40` 及多重编码）一律不外发：保留的查询参数整个删掉，路径段折叠为 `:token`，
+ * 首触字段 `ft.*` 只删该字段（首触存在 Cookie 里，丢整条事件会让这个访客之后的事件全部丢失），其他字段按地址规则处理。
  */
 
 export type PvuvDropKind = 'field' | 'event'
@@ -115,6 +118,8 @@ const ADDRESS_SCHEME = /^(?:https?|wss?|data|blob|javascript|file|mailto|about):
 /** 只是一个主机名（可带端口），没有路径、查询串、hash 与协议 */
 const BARE_HOSTNAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?(?::\d+)?$/i
 const BARE_HOST_PATH = /(?:^|[\s"'(<@\\])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?[/\\]/i
+/** 邮箱形态：`名@域名.后缀`，`@` 可为 `%40` 或多重编码（`%2540`），不区分大小写 */
+const EMAIL = /[^\s@/?#&=]+(?:@|%(?:25)*40)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/i
 
 /** NFKC 规范化（全角 `／？＝` 变回 ASCII）并去掉零宽与控制字符 */
 function normalize(text: string): string {
@@ -133,13 +138,19 @@ function normalize(text: string): string {
   return output
 }
 
+/** 含邮箱形态的值（NFKC 规范化后判断，全角 `＠` 同样识别） */
+export function looksLikeEmail(value: unknown): boolean {
+  return typeof value === 'string' && EMAIL.test(normalize(value))
+}
+
 /**
  * 像地址的值（NFKC 规范化后判断）：
  * - 带常见协议，或以 `//`、`/`、`\` 开头（路径即使没有查询串也算，分享页的令牌在路径里）；
  * - 任意位置含 `://`、`/…?…=`、`?键=` / `#键=`（只有查询串或 hash 的形态）、`?/`、`#/`、
  *   百分号编码的 `/`、`?`、`\`（`%2F`、`%3F`、`%5C`）；
  *   单独的 `#id`（f.js 的元素与表单标识）不算；
- * - 含不带协议的「主机/路径」，或含 `hosts` 中的任一主机名（值只是一个主机名时除外：来源站点照常保留）。
+ * - 含不带协议的「主机/路径」，或含 `hosts` 中的任一主机名（值只是一个主机名时除外：来源站点照常保留）；
+ * - 含邮箱（{@link looksLikeEmail}）。
  */
 export function looksLikeAddress(value: unknown, hosts: readonly string[] = []): boolean {
   if (typeof value !== 'string') return false
@@ -147,6 +158,7 @@ export function looksLikeAddress(value: unknown, hosts: readonly string[] = []):
   if (!text) return false
   const lower = text.toLowerCase()
   return (
+    EMAIL.test(text) ||
     ADDRESS_SCHEME.test(text) ||
     /^[/\\]/.test(text) ||
     /[?#]\//.test(text) ||
@@ -161,11 +173,11 @@ export function looksLikeAddress(value: unknown, hosts: readonly string[] = []):
 }
 
 /**
- * 单段：UUID、JWT 形态、长串不透明标识（只含字母数字下划线、≥ 20 字符、字母数字混合）折叠；
+ * 单段：UUID、JWT 形态、含邮箱、长串不透明标识（只含字母数字下划线、≥ 20 字符、字母数字混合）折叠；
  * 百分号编码的内容段（`/八字排盤` → `%E5%85%AB…`）保留。
  */
 function maskSegment(segment: string): string {
-  if (UUID.test(segment) || JWT.test(segment)) return ':token'
+  if (UUID.test(segment) || JWT.test(segment) || looksLikeEmail(segment)) return ':token'
   if (
     segment.length >= 20 &&
     /^[A-Za-z0-9_]+$/.test(segment) &&
@@ -301,6 +313,11 @@ function walk(
   }
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value
   if (typeof value === 'string') {
+    // 首触字段含邮箱：只删该字段，事件保留
+    if (path.startsWith('ft.') && looksLikeEmail(value)) {
+      ctx.options.onDrop?.('field', path)
+      return undefined
+    }
     if (path === 'p.form') {
       const form = rewriteFormName(value, ctx.options)
       if (form !== null) return form
