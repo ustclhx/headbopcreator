@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
+import { sitePage } from '../src/features/headbop/content.ts'
 import { defaultLocale, otherLocales, urlPrefix } from './locales.ts'
 
 // 营销站（openspec add-marketing-i18n-seo tasks.md 3.1、3.3、3.4、3.5）：首页区块、博客、法律页与文档站，
@@ -7,16 +8,22 @@ import { defaultLocale, otherLocales, urlPrefix } from './locales.ts'
 for (const lang of [defaultLocale, ...otherLocales]) {
   const prefix = urlPrefix(lang)
 
+  // 本站首页是动画工作台（routes/index.tsx），不用模板的 features / pricing / testimonials / faq 区块：
+  // 按站点内容（features/headbop/content.ts）核对标题、正文分组、FAQ 与预设入口；法律条款合并在 /privacy 与 /terms
   test(`首页各区块（${lang}）`, async ({ page }) => {
+    const home = sitePage('/')
     const response = await page.goto(prefix || '/')
     expect(response?.status()).toBe(200)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    for (const id of ['features', 'pricing', 'testimonials', 'faq']) {
-      await expect(page.locator(`section#${id}`)).toBeVisible()
-    }
-    // 页脚的法律页链接带当前语言前缀
-    await expect(page.locator(`footer a[href="${prefix}/legal/refund"]`)).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(home.title)
+    for (const section of home.sections)
+      await expect(
+        page.getByRole('heading', { level: 2, name: section.heading, exact: true }),
+      ).toBeVisible()
+    await expect(page.locator('main details')).toHaveCount(home.faq?.length ?? 0)
+    await expect(page.locator('main a[href="/presets"]')).toBeVisible()
+    for (const path of ['/privacy', '/terms'])
+      await expect(page.locator(`footer a[href="${prefix}${path}"]`)).toBeVisible()
   })
 
   test(`首页新区块：三步流程、编号产品矩阵与悬浮 AI 入口（${lang}）`, async ({ page }) => {
@@ -71,6 +78,12 @@ for (const lang of [defaultLocale, ...otherLocales]) {
   })
 
   test(`博客列表、文章与标签（${lang}）`, async ({ page }) => {
+    if (!templateConfig.features.blog) {
+      // 关闭博客时列表与文章地址都不存在
+      for (const path of ['/blog', '/blog/welcome'])
+        expect((await page.goto(`${prefix}${path}`))?.status(), path).toBe(404)
+      return
+    }
     await page.goto(`${prefix}/blog`)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
     const post = page.locator(`a[href="${prefix}/blog/welcome"]`).first()

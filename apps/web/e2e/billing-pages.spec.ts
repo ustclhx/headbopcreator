@@ -12,6 +12,7 @@ import {
   register,
   simulateClientIp,
 } from './fixtures.ts'
+import { otherLocales } from './locales.ts'
 import { stubTurnstile } from './turnstile.ts'
 
 test('public pricing describes unavailable payments without a checkout success', async ({
@@ -20,17 +21,35 @@ test('public pricing describes unavailable payments without a checkout success',
   await page.goto('/pricing')
   // 首屏标题随套餐分组变化（订阅与积分包 / 只有订阅 / 只有积分包），只断言 h1 存在
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: message('pricing_page_faq_title') })).toBeVisible()
-  // 本地离线 suite 不配置支付密钥：有套餐时给出不可用说明，没有套餐时显示空状态
-  await expect(
-    page
-      .getByText(message('pricing_page_payments_unavailable'), { exact: false })
-      .or(page.getByRole('heading', { name: message('pricing_page_empty_title') })),
-  ).toBeVisible()
+  // 本站定价页只卖积分包（routes/pricing.tsx 用 features/headbop/pricing-packs.tsx，没有模板的套餐卡与 FAQ）。
+  // 本地离线 suite 不配置支付密钥：夹具目录里的积分包照常列出，每档都不给购买链接，也没有结账按钮
+  const plans = page.getByRole('region', { name: message('pricing_page_plans_label') })
+  await expect(plans.locator('li h2').first()).toBeVisible()
+  await expect(plans.locator('a[href*="/buy"]')).toHaveCount(0)
+  // 每档都向访客说明暂时买不了（pricing-packs.tsx 的不可用提示）
+  const cards = plans.locator('li')
+  const cardCount = await cards.count()
+  expect(cardCount).toBeGreaterThan(0)
+  for (let i = 0; i < cardCount; i++) {
+    await expect(
+      cards.nth(i).getByText(message('marketing_unavailable_title'), { exact: true }),
+    ).toBeVisible()
+  }
   await expect(page.getByRole('button', { name: /checkout|pay now/i })).toHaveCount(0)
 })
 
-test('public pricing renders before hydration', async ({ browser, baseURL }) => {
+test('public pricing renders before hydration', async ({ browser, baseURL, page: warmup }) => {
+  // 冷缓存的首个请求只有构建快照，页面先给加载态、水合后重读（pricing.server.ts，按设计如此）。
+  // 这条只核对有正式目录时首屏由服务端输出积分包：先用开脚本的页面准备并核对正式目录已进缓存，
+  // 不依赖之前的用例是否访问过定价页
+  await warmup.goto('/pricing')
+  await hydrated(warmup)
+  await expect(
+    warmup
+      .getByRole('region', { name: message('pricing_page_plans_label') })
+      .locator('li h2')
+      .first(),
+  ).toBeVisible()
   const context = await browser.newContext({
     ...(baseURL ? { baseURL } : {}),
     javaScriptEnabled: false,
@@ -39,6 +58,16 @@ test('public pricing renders before hydration', async ({ browser, baseURL }) => 
   try {
     await page.goto('/pricing')
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    // 积分包由服务端输出，不等脚本
+    await expect(page.getByRole('status', { name: message('pricing_page_loading') })).toHaveCount(0)
+    await expect(
+      page
+        .getByRole('region', { name: message('pricing_page_plans_label') })
+        .locator('li h2')
+        .first(),
+    ).toBeVisible()
+    // 只有一种语言时页面没有语言菜单
+    if (otherLocales.length === 0) return
     const language = page.getByRole('button', { name: 'Language', exact: true })
     await expect(language).toHaveText('English')
     await expect(language).toBeDisabled()

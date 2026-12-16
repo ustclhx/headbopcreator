@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+import templateConfig from '../../../template.config.ts'
 import { fulfillWithStripeAvailable, requestData } from './billing-actions-helper.ts'
 import {
   adminMessage,
@@ -155,10 +156,14 @@ async function mcpCall(request: APIRequestContext, token: string, name: string, 
   return body.result.structuredContent
 }
 
+/** AI 经 MCP 发起、管理员确认的流程只在启用 admin-mcp 插件时存在（本站未启用：/api/admin/mcp 与确认页都没有） */
+const adminMcp = Boolean((templateConfig.plugins as Record<string, unknown>)['admin-mcp'])
+
 test('MCP 发起积分调整：打开确认链接、验证后确认，余额变化且查询结果为 done', async ({
   page,
   request,
 }) => {
+  test.skip(!adminMcp, 'admin-mcp 插件未启用')
   const sql = fixtureDb()
   try {
     const admin = await makeAdmin(page, sql, 'step-up-confirm')
@@ -284,6 +289,7 @@ test('MCP 发起积分调整：打开确认链接、验证后确认，余额变�
 test('确认页：随机 UUID 与非 UUID 的链接返回 404，「不存在」面板可见，标签页标题不变', async ({
   page,
 }) => {
+  test.skip(!adminMcp, 'admin-mcp 插件未启用')
   const sql = fixtureDb()
   try {
     await makeAdmin(page, sql, 'step-up-missing')

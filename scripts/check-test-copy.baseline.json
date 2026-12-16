@@ -224,18 +224,11 @@
     "apps/web/e2e/ai-text-disabled.spec.ts": {
       "Chat": 1
     },
-    "apps/web/e2e/analytics.spec.ts": {
-      "Back to home": 1,
-      "Subscribe to ": 1
-    },
     "apps/web/e2e/app-shell.spec.ts": {
       "Agents": 2,
-      "Billing": 1,
-      "Chat": 1,
-      "Chat about this result": 2,
       "Chats": 1,
       "Collapse sidebar": 1,
-      "Conversation not found": 4,
+      "Conversation not found": 2,
       "Create": 1,
       "Credit usage": 1,
       "Expand sidebar": 1,
@@ -252,13 +245,11 @@
       "Task not found": 1,
       "Tools": 1,
       "Upgrade your plan": 1,
-      "Usage": 5,
+      "Usage": 4,
       "View plans": 2,
       "任务详情": 1
     },
     "apps/web/e2e/auth.spec.ts": {
-      "Continue with GitHub": 1,
-      "Continue with Google": 1,
       "Create account": 3,
       "Create an account": 4,
       "Email": 5,
@@ -270,10 +261,8 @@
       "Password": 5,
       "Password must be at least 8 characters": 4,
       "Request a new link": 1,
-      "Send code": 1,
-      "Sign in": 2,
-      "Sign in with email code": 3,
-      "Sign in with password": 2,
+      "Sign in": 1,
+      "Sign in with password": 1,
       "This link has expired.": 1,
       "This link is invalid or has already been used.": 1,
       "Verification failed": 1
@@ -346,12 +335,7 @@
     },
     "apps/web/e2e/deletion.spec.ts": {
       "Accept invitation": 1,
-      "Email": 1,
-      "Incorrect email or password.": 1,
-      "Password": 1,
       "Send verification email": 1,
-      "Sign in": 1,
-      "Sign in with password": 1,
       "Verification email sent. Check your inbox and open the link.": 1,
       "Your email address is verified.": 1
     },
@@ -359,15 +343,12 @@
       "Accept invitation": 1,
       "Create account": 1,
       "Create an account": 1,
-      "Email": 3,
+      "Email": 2,
       "Name": 1,
       "Password": 2,
-      "Send code": 1,
       "Send verification email": 1,
-      "Sign in": 2,
-      "Sign in with email code": 1,
+      "Sign in": 1,
       "Sign in with password": 1,
-      "Verification code": 2,
       "Verification email sent. Check your inbox and open the link.": 1
     },
     "apps/web/e2e/floating-controls.spec.ts": {
@@ -444,107 +425,6 @@
       "Password": 2,
       "Reason": 2,
       "Verify and continue": 1
-    },
-    "apps/web/e2e/staging-acceptance/admin.spec.ts": {
-      "Add credits": 2,
-      "Amount": 2,
-      "Apply": 1,
-      "Ban user": 1,
-      "I confirm this user status change": 1,
-      "Impersonate user": 1,
-      "Impersonation": 1,
-      "Reason": 3,
-      "Runtime settings": 2,
-      "Save settings": 2,
-      "Saved. Changes apply": 2,
-      "Search users": 1,
-      "Site announcement": 3,
-      "Stop impersonating": 1,
-      "Unban user": 1,
-      "User banned.": 1,
-      "User details": 1,
-      "User unbanned.": 1
-    },
-    "apps/web/e2e/staging-acceptance/chat.spec.ts": {
-      "All chats": 1,
-      "Assistant": 2,
-      "Conversation title": 1,
-      "Incomplete": 1,
-      "Message": 1,
-      "Model": 1,
-      "New chat": 1,
-      "Rename": 1,
-      "Save": 1,
-      "Send": 1,
-      "Stop": 3,
-      "Stopped": 1
-    },
-    "apps/web/e2e/staging-acceptance/fault-failover.ts": {
-      "Media providers": 1,
-      "Message": 1,
-      "Model": 1,
-      "New agent conversation": 1,
-      "New conversation": 1,
-      "Save media providers": 1,
-      "Send": 1,
-      "Start conversation": 1
-    },
-    "apps/web/e2e/staging-acceptance/fault-local-setup.ts": {
-      "Create account": 1,
-      "Create an account": 1,
-      "Email": 1,
-      "Name": 1,
-      "Password": 1
-    },
-    "apps/web/e2e/staging-acceptance/fault-models.ts": {
-      "Disable": 1,
-      "Enable": 1
-    },
-    "apps/web/e2e/staging-acceptance/fault-support.ts": {
-      "Conversation title": 1,
-      "Message": 1,
-      "Model": 1,
-      "New chat": 1,
-      "Rename": 1,
-      "Save": 1,
-      "Send": 1
-    },
-    "apps/web/e2e/staging-acceptance/harden-ai-support.ts": {
-      "Cancel task": 1,
-      "Cancel this task?": 1,
-      "Free failed AI replies per workspace": 1,
-      "Free failure window (minutes)": 1,
-      "Message": 1,
-      "Model": 1,
-      "New chat": 1,
-      "Runtime settings": 1,
-      "Save settings": 1,
-      "Saved. Changes apply within about 60 seconds.": 1,
-      "Send": 1
-    },
-    "apps/web/e2e/staging-acceptance/harden-auth.spec.ts": {
-      "Email": 1,
-      "Send code": 1,
-      "Sign in": 1,
-      "Sign in with email code": 2,
-      "Verification code": 2
-    },
-    "apps/web/e2e/staging-acceptance/harden-deletion.spec.ts": {
-      "Email": 1,
-      "Message": 1,
-      "Model": 1,
-      "New chat": 1,
-      "Password": 1,
-      "Send": 1,
-      "Sign in": 1,
-      "Sign in with password": 1
-    },
-    "apps/web/e2e/staging-acceptance/local-setup.ts": {
-      "Create account": 1,
-      "Create an account": 1,
-      "Email": 1,
-      "Name": 1,
-      "Password": 1
     },
     "apps/web/e2e/staging-acceptance/models.ts": {
       "Add fallback model": 1,
@@ -679,11 +559,6 @@
     "apps/web/e2e/workspace.spec.ts": {
       "Accept invitation": 1,
       "Cancel": 3,
-      "Create account": 2,
-      "Create an account": 2,
-      "Email": 2,
-      "Name": 2,
-      "Password": 2,
       "Save profile": 1,
       "Send verification email": 1,
       "Verification email sent. Check your inbox and open the link.": 1,

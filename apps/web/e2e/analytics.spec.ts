@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import { CREDIT_PACKS } from '@headbopcreator/billing'
 import { expect, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
-import { fixtureDb, hydrated, register, simulateClientIp } from './fixtures.ts'
+import { fixtureDb, hydrated, loginOtp, message, register, simulateClientIp } from './fixtures.ts'
 import { localePath, otherLocales } from './locales.ts'
 import { stubTurnstile } from './turnstile.ts'
 
@@ -49,7 +50,11 @@ test('首触 Cookie 只写一次，注册后绑定到用户，账号归因可查
     ).toBe(first)
     await simulateClientIp(page)
     await stubTurnstile(page)
-    await register(page, email)
+    // 归因在 dev 服务器处理注册请求时读首触 Cookie：关闭邮箱密码的站点（如本站 Google + 邮箱验证码）
+    // 用真实的验证码登录建号；register() 的无表单夹具在测试进程里建号，不经服务器，读不到 Cookie
+    if (!templateConfig.auth.emailPassword && templateConfig.auth.emailOtp)
+      await loginOtp(page, email)
+    else await register(page, email)
     const [row] = await sql`
       select a.source, a.medium, a.landing_path from user_attribution a
       join "user" u on u.id = a.user_id where u.email = ${email}`
@@ -66,7 +71,11 @@ test('未配置 Plausible 时公开页没有分析脚本，站点资源可用', 
   expect((await request.get('/favicon.ico')).status()).toBe(200)
   const llms = await request.get('/llms.txt')
   expect(llms.status()).toBe(200)
-  expect(await llms.text()).toContain('## Pages')
+  // 本站的 llms.txt 由 scripts/generate-crawler-files.ts 按站点内容分组生成：站名标题、简介与各分组的页面链接
+  const llmsText = await llms.text()
+  expect(llmsText.startsWith(`# ${templateConfig.app.name}\n`)).toBe(true)
+  expect(llmsText).toMatch(/^## \S/m)
+  expect(llmsText).toContain(`](${templateConfig.app.url}/)`)
   expect((await request.get('/indexnow.txt')).status()).toBe(404)
 })
 
@@ -95,17 +104,28 @@ test('定价页有站点导航，CTA 未登录经登录页；首页 CTA 到注�
   await page.goto('/pricing')
   await expect(page.locator('header nav')).toBeVisible()
   await expect(page.locator('footer')).toBeVisible()
-  const cta = page.getByRole('link', { name: /^Subscribe to / }).first()
-  if (await cta.count()) {
-    await cta.click()
-    await expect(page).toHaveURL(/\/login/)
-  }
+  // 定价页的购买入口是 /buy?plan=<积分包>（features/headbop/buy.ts）；离线 suite 没有支付密钥不渲染购买链接，
+  // 直接打开夹具目录里一档积分包的购买地址：未登录先到登录页，并带上回到这档积分包的回跳地址
+  const buyPath = `/buy?plan=${CREDIT_PACKS[0]?.key}`
+  await page.goto(buyPath)
+  await expect(page).toHaveURL(/\/login\?/)
+  expect(new URL(page.url()).searchParams.get('redirect')).toBe(buyPath)
+  // 首页页头的登录入口通往登录页；开邮箱密码时登录页给出注册入口，关闭时（如本站 Google + 邮箱验证码，
+  // 新邮箱登录即注册）没有注册入口
   await page.goto('/')
-  const hrefs = await page
-    .locator('#pricing a, section a[href$="/register"]')
-    .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
-  expect(hrefs).toContain('/register')
+  const signIn = page
+    .locator('header')
+    .getByRole('link', { name: message('marketing_nav_sign_in'), exact: true })
+  await expect(signIn).toHaveAttribute('href', /^\/login(?:\?|$)/)
+  await signIn.click()
+  await expect(page).toHaveURL(/\/login(?:\?|$)/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(message('auth_sign_in'))
+  await expect(page.locator('main a[href="/register"]')).toHaveCount(
+    templateConfig.auth.emailPassword ? 1 : 0,
+  )
   const missing = await page.goto('/no-such-page')
   expect(missing?.status()).toBe(404)
-  await expect(page.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/')
+  await expect(
+    page.getByRole('link', { name: message('marketing_not_found_home') }),
+  ).toHaveAttribute('href', '/')
 })

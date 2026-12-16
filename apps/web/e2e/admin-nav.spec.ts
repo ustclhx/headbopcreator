@@ -84,10 +84,11 @@ const OLD_ADDRESSES: { path: string; section: string; tab?: string }[] = [
         { path: '/admin/models/new', section: 'admin_nav_models', tab: 'admin_models' },
         { path: '/admin/billing/plans', section: 'admin_nav_models', tab: 'admin_nav_tab_plans' },
         { path: '/admin/feedback', section: 'admin_nav_models', tab: 'admin_feedback_nav' },
+        // 开发者栏目只有 Webhook 一页时（admin-mcp 插件未启用，如本站）不显示页内标签条
         {
           path: '/admin/billing/webhooks',
           section: 'admin_nav_developer',
-          tab: 'admin_webhook_events',
+          ...(adminMcp ? { tab: 'admin_webhook_events' } : {}),
         },
       ]
     : []),

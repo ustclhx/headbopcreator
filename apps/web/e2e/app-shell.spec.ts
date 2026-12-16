@@ -168,11 +168,13 @@ test.describe('sidebar 布局', () => {
     await noHorizontalScroll(page)
 
     const base = page.url().replace(/\/settings$/, '')
-    for (const [path, title] of [
-      ['usage', 'Usage'],
-      ['billing', 'Billing'],
-      ['chat', 'Chat'],
-    ] as const) {
+    // 对话页只在开启 AI 文本对话时存在（ai.text.enabled，本站关闭）
+    const pages: (readonly [string, string])[] = [
+      ['usage', message('app_usage')],
+      ['billing', message('app_billing')],
+      ...(templateConfig.ai.text.enabled ? [['chat', message('app_chat')] as const] : []),
+    ]
+    for (const [path, title] of pages) {
       await page.goto(`${base}/${path}`)
       // dev 页面会继续发起请求，不等 networkidle：等目标页标题与水合信号即可
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
@@ -206,16 +208,27 @@ test.describe('sidebar 布局', () => {
   test('顶部条不出标题的页面（shellTitle: false）：正文的 h1 是唯一的页面标题', async ({
     page,
   }) => {
+    // 对话页只在开启 AI 文本对话时存在；agents 插件的对话页另算
+    test.skip(
+      !templateConfig.ai.text.enabled && !templateConfig.plugins.agents,
+      'AI 文本对话与 agents 插件都未启用，没有不出顶部标题的页面',
+    )
     test.slow()
     const base = (await newUser(page)).replace(/\/$/, '')
     const missing = newId()
-    const pages = [
-      { path: `${base}/chat/${missing}`, h1: 'Conversation not found', status: 404 },
-      // 临时上下文页：没有令牌即令牌无效状态
-      { path: `${base}/chat/context`, h1: 'Chat about this result' },
-    ]
+    const pages: { path: string; h1: string; status?: number }[] = []
+    if (templateConfig.ai.text.enabled)
+      pages.push(
+        { path: `${base}/chat/${missing}`, h1: message('chat_ui_not_found_title'), status: 404 },
+        // 临时上下文页：没有令牌即令牌无效状态
+        { path: `${base}/chat/context`, h1: message('subject_chat_context_title') },
+      )
     if (templateConfig.plugins.agents)
-      pages.push({ path: `${base}/agents/${missing}`, h1: 'Conversation not found', status: 404 })
+      pages.push({
+        path: `${base}/agents/${missing}`,
+        h1: message('agents_not_found_title'),
+        status: 404,
+      })
     await expectSingleH1(page, pages)
     await expect(page.locator('header').getByRole('heading', { level: 1 })).toHaveCount(0)
   })
@@ -379,7 +392,7 @@ test.describe('topbar 布局', () => {
       pages.push(
         { path: `${base}/chat`, h1: 'Chats' },
         { path: `${base}/chat/${missing}`, h1: 'Conversation not found', status: 404 },
-        { path: `${base}/chat/context`, h1: 'Chat about this result' },
+        { path: `${base}/chat/context`, h1: message('subject_chat_context_title') },
       )
     if (templateConfig.billing.enabled)
       pages.push(

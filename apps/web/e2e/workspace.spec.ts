@@ -9,6 +9,7 @@ import {
   login,
   loginOtp,
   message,
+  register,
   seedWorkspaceSeats,
   simulateClientIp,
   verifyInvitation,
@@ -25,16 +26,11 @@ test('workspace creation, invitation entry and personal switching obey tenancy f
   if (templateConfig.tenancy.multiTenant) test.setTimeout(240_000)
   await simulateClientIp(page)
   await stubTurnstile(page)
-  await page.goto('/register')
-  const form = page.getByRole('form', { name: 'Create an account' })
   const key = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-  await form.getByLabel('Name', { exact: true }).fill('Workspace Owner')
-  await form.getByLabel('Email', { exact: true }).fill(`team-${key}@example.com`)
-  await form.getByLabel('Password', { exact: true }).fill('correct-horse-battery')
-  await form.getByRole('button', { name: 'Create account' }).click()
-  await expect(page).toHaveURL(/\/app\/u-/)
-  const personalUrl = page.url()
   const ownerEmail = `team-${key}@example.com`
+  // 注册经共用夹具：开邮箱密码时走注册表单，关闭时（如本站 Google + 邮箱验证码）用同一套注册逻辑建号
+  await register(page, ownerEmail)
+  const personalUrl = page.url()
   await page.goto('/account')
   await page.waitForLoadState('networkidle')
   await page.getByRole('button', { name: 'Send verification email' }).click()
@@ -110,12 +106,8 @@ test('workspace creation, invitation entry and personal switching obey tenancy f
   await expect(page.getByRole('alert')).toHaveText(message('workspace_error_invitation_recipient'))
   await expect(page.getByText('Browser Team')).toHaveCount(0)
   await page.context().clearCookies()
-  await page.goto('/register')
-  const recipient = page.getByRole('form', { name: 'Create an account' })
-  await recipient.getByLabel('Name', { exact: true }).fill('Invited Member')
-  await recipient.getByLabel('Email', { exact: true }).fill(`invite-${key}@example.com`)
-  await recipient.getByLabel('Password', { exact: true }).fill('correct-horse-battery')
-  await recipient.getByRole('button', { name: 'Create account' }).click()
+  // 受邀人同样经共用注册夹具建号（关闭邮箱密码的站点没有注册表单）
+  await register(page, `invite-${key}@example.com`, 'Invited Member')
   await expect(page).toHaveURL(/\/app\/u-/)
   await page.context().clearCookies()
   await page.goto(`/accept-invitation?id=${invitationId}`)

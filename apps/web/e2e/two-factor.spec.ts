@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { expect, type Page, test } from '@playwright/test'
+import templateConfig from '../../../template.config.ts'
 import {
   APP_URL,
   fixtureDb,
@@ -14,6 +15,8 @@ import { stubTurnstile } from './turnstile.ts'
 
 // 打开 auth.twoFactor 后的登录第二步（openspec add-two-factor-sign-in）。
 // 用 playwright.two-factor.config.ts 运行：默认配置的 dev 服务器里开关是关的。
+// 两步验证是密码登录之后的第二步，开启也要先输密码：关闭邮箱密码登录的站点（如本站 Google + 邮箱验证码）没有这条路径。
+test.skip(!templateConfig.auth.emailPassword, '两步验证依赖邮箱密码登录，auth.emailPassword 已关闭')
 
 const NAME = 'Two Factor Owner'
 
