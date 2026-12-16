@@ -18,6 +18,7 @@ import {
 import { BACKGROUNDS, STYLES } from '../src/features/headbop/engine.ts'
 import { exampleSound, exampleTags } from '../src/features/headbop/examples.ts'
 import { EXAMPLES } from '../src/features/headbop/examples-list.ts'
+import { fullPages } from '../src/features/headbop/photo-page.ts'
 import { PRESETS } from '../src/features/headbop/presets.ts'
 import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
 
@@ -95,7 +96,8 @@ function sectionText(section: Section): string[] {
 
 export function llmsFullTxt(): string {
   const lines = [`# ${SITE_NAME}`, '', `> ${SITE_SUMMARY}`, '', `Contact: ${CONTACT_EMAIL}`, '']
-  for (const page of PAGES) {
+  // 目录里正文另放的页面（photo-page.ts）在这里合成完整版
+  for (const page of fullPages(PAGES)) {
     lines.push(`## ${page.title}`, '', `URL: ${url(page.path)}`, '', page.description, '')
     if (page.intro) lines.push(page.intro, '')
     for (const section of page.sections) lines.push(...sectionText(section))

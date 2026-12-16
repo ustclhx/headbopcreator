@@ -6,6 +6,7 @@ import {
   PHOTO_PAGE_PUBLISHED,
   SITE_URL,
 } from '../src/features/headbop/content.ts'
+import { PHOTO_PAGE } from '../src/features/headbop/photo-page.ts'
 import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
 import { llmsFullTxt, llmsTxt, robotsTxt, sitemapXml } from './generate-crawler-files.ts'
 
@@ -44,13 +45,18 @@ describe('sitemap.xml（public/ 静态文件）', () => {
 })
 
 describe('/photo-headbop-maker 可被发现', () => {
-  it('站点地图 lastmod 用页面自己的日期，llms.txt 有链接，llms-full.txt 有正文；/examples 正文链到本页', () => {
+  it('站点地图 lastmod 用页面自己的日期，llms.txt 有链接，llms-full.txt 合成了完整正文；/examples 正文链到本页', () => {
     const page = `${SITE_URL}/photo-headbop-maker`
     expect(sitemapXml()).toContain(`<loc>${page}</loc><lastmod>${PHOTO_PAGE_PUBLISHED}</lastmod>`)
     expect(llmsTxt()).toContain(`](${page}):`)
     const full = llmsFullTxt()
-    expect(full).toContain(`URL: ${page}`)
-    expect(full).toContain(`](${page})`)
+    // 按「## 页面标题」切段：链接必须出现在 /examples 自己那段，而不是任意位置
+    const sectionOf = (url: string) =>
+      full.split(/^## /m).find((chunk) => chunk.includes(`\nURL: ${url}\n`)) ?? ''
+    const photo = sectionOf(page)
+    for (const section of PHOTO_PAGE.sections) expect(photo).toContain(`### ${section.heading}`)
+    for (const item of PHOTO_PAGE.faq ?? []) expect(photo).toContain(`Q: ${item.q}`)
+    expect(sectionOf(`${SITE_URL}/examples`)).toContain(`](${page})`)
   })
 })
 

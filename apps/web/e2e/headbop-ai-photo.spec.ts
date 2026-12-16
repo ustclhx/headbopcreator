@@ -22,14 +22,20 @@ test('AI 头像载入首页后保持照片模式', async ({ page }) => {
   expect(await page.evaluate((key) => sessionStorage.getItem(key), AI_PHOTO_KEY)).toBeNull()
 })
 
-// /photo-headbop-maker 的主按钮带 mode=photo 进首页：直接停在「Your photo」，不弹文件选择框，
-// 参数写回地址栏后不带 mode（分享链接不变），并且不会被切回内置角色。
-test('mode=photo 进首页直接处于照片模式', async ({ page }) => {
+// 从 /photo-headbop-maker 点真实主按钮进首页：直接停在「Your photo」，不弹文件选择框，
+// 参数写回地址栏后不带 mode，并且不会被切回内置角色。选一张照片后复制分享链接，
+// 链接只带工作台设置（settings.ts 的 toQuery），不带 mode、照片与声音。
+const SHARE_KEYS = new Set(['c', 's', 'bpm', 'amp', 'bg', 'bc', 'r', 'top', 'bot', 'fx', 'ref'])
+
+test('从照片页主按钮进入照片模式，分享链接不带 mode、照片与声音', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   let chooserOpened = false
   page.on('filechooser', () => {
     chooserOpened = true
   })
-  await page.goto('/?mode=photo')
+  await page.goto('/photo-headbop-maker')
+  // 页面上第一个主操作按钮（不靠写死的按钮文字定位）
+  await page.locator('main a[data-link-zone="action"]').first().click()
 
   const photoTab = page.locator('#hb-mode-tab-1')
   await expect(photoTab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 })
@@ -37,6 +43,20 @@ test('mode=photo 进首页直接处于照片模式', async ({ page }) => {
   expect(new URL(page.url()).searchParams.has('mode')).toBe(false)
   await page.waitForTimeout(500)
   await expect(photoTab).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator('input[type="file"][accept="image/*"]')).toHaveCount(1)
   expect(chooserOpened).toBe(false)
+
+  await page
+    .locator('input[type="file"][accept="image/*"]')
+    .setInputFiles('public/examples/ai-avatar-result-shiba.webp')
+  await page.getByTestId('share-copy').first().click()
+  const copied = await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toMatch(/^https?:\/\//)
+    .then(() => page.evaluate(() => navigator.clipboard.readText()))
+  const params = new URL(copied).searchParams
+  expect(params.has('c')).toBe(true)
+  for (const [key, value] of params) {
+    expect(SHARE_KEYS.has(key), key).toBe(true)
+    expect(value).not.toMatch(/^(blob|data):/)
+  }
 })

@@ -17,11 +17,11 @@ import {
   AI_VIDEO_SECONDS,
   BONUS_LINE,
   PACK_CREDIT_DAYS,
-  PHOTO_MODE_SHOTS,
   SIGNUP_BONUS_CREDITS,
   sitePage,
 } from './content.ts'
 import { EXAMPLES } from './examples-list.ts'
+import { PHOTO_MODE_SHOTS, PHOTO_PAGE } from './photo-page.ts'
 import { PRESETS } from './presets.ts'
 import { PHOTO_START_HREF, parseStartMode } from './settings.ts'
 import { PAGE_TRAIL, sectionImages } from './site-page.tsx'
@@ -30,13 +30,13 @@ const appUrl = 'https://preview.example'
 const matches = [{ routeId: '__root__', loaderData: { appUrl } }]
 
 /** 经路由真实的 head 输出取 JSON-LD 与 <title>，路由里删掉注入就会失败 */
-function headOf(route: { options: { head?: unknown } }) {
-  const head = route.options.head as (ctx: { matches: unknown }) => {
+function headOf(route: { options: { head?: unknown } }, loaderData?: unknown) {
+  const head = route.options.head as (ctx: { matches: unknown; loaderData?: unknown }) => {
     meta: { title?: string; name?: string; content?: string }[]
     links?: { rel: string; href: string }[]
     scripts: { type: string; children: string }[]
   }
-  const result = head({ matches })
+  const result = head({ matches, loaderData })
   return {
     title: result.meta.find((meta) => meta.title)?.title,
     description: result.meta.find((meta) => meta.name === 'description')?.content,
@@ -194,7 +194,7 @@ describe('/ai-headbop-video', () => {
 })
 
 describe('/photo-headbop-maker', () => {
-  const page = sitePage('/photo-headbop-maker')
+  const page = PHOTO_PAGE
   const texts = [
     page.intro ?? '',
     ...page.sections.flatMap((section) => [
@@ -206,8 +206,15 @@ describe('/photo-headbop-maker', () => {
     ...(page.faq ?? []).map((item) => item.a),
   ]
 
+  it('正文按路由 loader 取得；首页等共用的目录只有标题与摘要，不带本页正文', async () => {
+    const loader = PhotoMakerRoute.options.loader as () => Promise<unknown>
+    expect(await loader()).toBe(PHOTO_PAGE)
+    expect(sitePage(page.path).sections).toEqual([])
+    expect(sitePage(page.path).description).toBe(page.description)
+  })
+
   it('标题含主词且不超长；WebApplication 指向本页，HowTo 与 FAQPage 与页面逐条相同，面包屑为首页 → 本页', () => {
-    const { title, description, canonical, data } = headOf(PhotoMakerRoute)
+    const { title, description, canonical, data } = headOf(PhotoMakerRoute, PHOTO_PAGE)
     expect(title?.length).toBeLessThanOrEqual(60)
     expect(title).toContain('Photo Headbop Maker')
     expect(description?.length).toBeLessThanOrEqual(160)
@@ -245,14 +252,28 @@ describe('/photo-headbop-maker', () => {
     const joined = texts.join(' ')
     expect(joined).toContain(`${AI_CREDITS.avatar}\u00a0credits`)
     expect(joined).toContain(`${AI_CREDITS.video}\u00a0credits`)
-    expect(joined).toContain(`${AI_VIDEO_SECONDS}-second`)
-    for (const text of texts.filter((text) => /free (AI )?credits/.test(text)))
-      expect(text).toContain(BONUS_LINE)
+    expect(joined).toContain(`about ${AI_VIDEO_SECONDS} seconds`)
+    // 赠分与 /ai-headbop-video 用同一整句（含资格与验邮条件），删掉或改写都会失败
+    expect(joined).toContain(`${BONUS_LINE} after email verification.`)
     const homeAnswers = new Set((sitePage('/').faq ?? []).flatMap((item) => [item.q, item.a]))
     for (const item of page.faq ?? []) {
       expect(homeAnswers.has(item.q), item.q).toBe(false)
       expect(homeAnswers.has(item.a), item.q).toBe(false)
     }
+  })
+
+  it('不写超出实现的承诺：隐私只承诺照片与导出留在本机，不保证每次对拍、视频更小或原样保留照片', () => {
+    const all = [page.description, page.headTitle ?? '', ...texts].join(' ')
+    for (const claim of [
+      /nothing is uploaded/i,
+      /never reaches/i,
+      /exactly as it is/i,
+      /every time/i,
+      /smaller than/i,
+      /every nod lands/i,
+      /without a jump/i,
+    ])
+      expect(all, `改成只承诺照片、音频与导出留在本机，或按实现写：${claim}`).not.toMatch(claim)
   })
 
   it('正文与首图都是 public 下真实存在的文件', () => {
