@@ -512,9 +512,3 @@ export function renderFrame(
   if (hasTop) drawCaption(ctx, scene.top, cx, topSpace * 0.55, w * 0.9, capSize, pop)
   if (hasBot) drawCaption(ctx, scene.bot, cx, h - botSpace * 0.55, w * 0.9, capSize, pop)
 }
-
-/** 把秒数取整到偶数拍（至少 2 拍），保证循环无缝 */
-export function loopBeats(seconds: number, bpm: number) {
-  const beats = Math.max(2, Math.round((seconds * bpm) / 60 / 2) * 2)
-  return { beats, seconds: (beats * 60) / bpm }
-}

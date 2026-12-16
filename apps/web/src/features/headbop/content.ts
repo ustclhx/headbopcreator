@@ -379,7 +379,7 @@ export const PAGES: readonly SitePage[] = [
     group: 'tool',
     updated: BPM_PAGE_PUBLISHED,
     description:
-      'Convert BPM to seconds and frames. Enter a tempo, beat count, and frame rate to get the loop length, rounded frames, drift, and GIF frame delay.',
+      'Convert BPM to seconds and frames. Enter a tempo, beat count, and frame rate to see the loop length, video drift, and the maker’s GIF timing.',
     sections: [],
   },
   {

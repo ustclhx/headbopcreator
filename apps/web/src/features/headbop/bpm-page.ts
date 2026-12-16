@@ -1,8 +1,10 @@
 // /bpm-to-loop-calculator 的完整正文：只由本页路由按需加载（loader 里动态 import）和抓取文件生成脚本使用，
 // 不进所有路由共用的 content.ts 目录。正文里的数字全部由计算器同一组函数算出，不手写。
-import { EXPORT_FPS, GIF_MIN_DELAY_CS } from './audio/export-length.ts'
+import { EXPORT_FPS, GIF_FPS, GIF_MIN_DELAY_CS } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN, BPM_PAGE_PATH, type SitePage, sitePage } from './content.ts'
 import {
+  CALC_BEATS_MAX,
+  CALC_BEATS_MIN,
   CALC_BPM_MAX,
   CALC_BPM_MIN,
   type CalcInput,
@@ -11,6 +13,8 @@ import {
   LOOP_REPEATS,
   type LoopMath,
   loopMath,
+  makerBpm,
+  makerGif,
   seconds3,
   signedMs,
   wholeFrameTempos,
@@ -41,10 +45,9 @@ const tableRows = TABLE_BPMS.map((bpm) => {
 const ex = calc({ bpm: 128, beats: 8, fps: EXPORT_FPS })
 const ex16 = calc({ bpm: 128, beats: 16, fps: EXPORT_FPS })
 const clean = calc({ bpm: 120, beats: 8, fps: EXPORT_FPS })
-const gif30 = calc({ bpm: 120, beats: 8, fps: 30 })
-const gif25 = calc({ bpm: 120, beats: 8, fps: 25 })
-const gif24 = calc({ bpm: 120, beats: 8, fps: 24 })
-const gif60 = calc({ bpm: 120, beats: 8, fps: 60 })
+const fast8 = calc({ bpm: 174, beats: 8, fps: EXPORT_FPS })
+const fast16 = calc({ bpm: 174, beats: 16, fps: EXPORT_FPS })
+const gif128 = makerGif(128)
 const fast = 260
 
 const cleanTempoList = FPS_CHOICES.map(
@@ -54,18 +57,18 @@ const cleanTempoList = FPS_CHOICES.map(
 export const BPM_PAGE: SitePage = {
   ...sitePage(BPM_PAGE_PATH),
   intro:
-    'Enter a tempo, a beat count, and a frame rate to get the exact loop length in seconds and frames. See how much rounding to whole frames shifts the loop, then open the maker.',
+    'Enter a tempo, beat count, and frame rate to find your loop’s length in seconds and frames. See how rounding affects video timing, then open the headbop maker.',
   sections: [
     {
       heading: 'How to use the BPM loop calculator',
       steps: [
         {
           name: 'Enter the tempo',
-          text: `Type the song’s BPM, from ${CALC_BPM_MIN} to ${CALC_BPM_MAX}. Decimals such as 128.5 work too. If you don’t know the tempo, load the song in the maker and it estimates the BPM for you.`,
+          text: `Enter ${CALC_BPM_MIN}–${CALC_BPM_MAX} BPM. Decimals such as 128.5 work too. If you don’t know the BPM, upload the song in the maker to get an estimate.`,
         },
         {
-          name: 'Pick the number of beats',
-          text: 'Choose 4, 8, 16, 24, or 32 beats, or type any whole number. Four beats make one bar in most pop, hip-hop, and dance music.',
+          name: 'Choose the beat count',
+          text: `Pick 4, 8, 16, 24, or 32 beats, or enter any whole number from ${CALC_BEATS_MIN} to ${CALC_BEATS_MAX}. In 4/4 time, four beats make one bar.`,
         },
         {
           name: 'Choose a frame rate',
@@ -73,52 +76,58 @@ export const BPM_PAGE: SitePage = {
         },
         {
           name: 'Read the results',
-          text: 'The results show one beat in milliseconds, the loop in seconds, the exact and rounded frame counts, the drift that rounding adds, and the delay each frame gets in a GIF.',
+          text: 'Use the loop length to set your cut. Use the rounded frame count for video, and check the drift if you’ll repeat the clip over music. The Maker GIF result shows the frames and delay the maker’s GIF uses at the tempo it will open with.',
         },
         {
           name: 'Open the maker',
-          text: `Select Open in maker to start the headbop maker at your tempo. Tempos outside ${BPM_MIN}–${BPM_MAX} BPM open at the nearest one the maker supports. The address bar keeps your numbers, so you can copy the link and share the result.`,
+          text: `The button shows the tempo the maker will use. The maker accepts whole-number tempos from ${BPM_MIN} to ${BPM_MAX} BPM. The beat count and frame rate don’t carry over, so choose the video length again in the maker. Copy the address to share your calculator settings.`,
         },
       ],
     },
     {
-      heading: 'BPM to seconds and frames: the formulas',
+      heading: 'BPM to seconds and frames',
       paragraphs: [
-        'Three short formulas turn a tempo into a loop length and frame count. BPM means beats per minute, so one beat lasts 60 divided by the BPM, in seconds.',
-        `For example, at 128 BPM one beat is ${fixed(ex.beatMs, 1)} ms. Eight beats last ${seconds3(ex.loopSeconds)}, and at ${EXPORT_FPS} fps that is ${fixed(ex.exactFrames, 2)} frames. Because video can only hold whole frames, the clip gets ${ex.frames} frames and lasts ${seconds3(ex.frameSeconds)}.`,
+        'BPM means beats per minute. Divide 60 by the BPM to find the length of one beat in seconds.',
+        `At 128 BPM, one beat lasts about ${fixed(ex.beatMs, 1)} ms and eight beats last ${seconds3(ex.loopSeconds)}. At ${EXPORT_FPS} fps that is ${fixed(ex.exactFrames, 2)} frames before rounding, so the video uses ${ex.frames} frames and lasts ${seconds3(ex.frameSeconds)}.`,
       ],
       list: [
         'One beat (seconds) = 60 ÷ BPM',
         'Loop length (seconds) = beats × 60 ÷ BPM',
-        'Frames = loop length × frames per second',
+        'Frames before rounding = loop length in seconds × frames per second',
         'Frames per beat = 60 × frames per second ÷ BPM',
       ],
     },
     {
       heading: 'Why rounding to whole frames causes drift',
       paragraphs: [
-        `A video file can’t stop halfway through a frame, so the frame count is rounded to the nearest whole number. At 128 BPM, 8 beats, and ${EXPORT_FPS} fps, the loop needs ${fixed(ex.exactFrames, 2)} frames and gets ${ex.frames}. That makes each copy of the clip ${signedMs(ex.driftMs)} longer than the music.`,
-        'One loop that plays by itself never shows this. The player restarts the clip and its sound together, so nothing builds up. Drift matters when you repeat the clip over a song that keeps playing, for example by placing several copies in a row on a video editor’s timeline.',
-        `Each copy adds the same error, so after ${LOOP_REPEATS} copies at 128 BPM the nod is ${signedMs(ex.repeatDriftMs)} away from the beat. The calculator shows the drift per loop and after ${LOOP_REPEATS} loops so you can decide whether it matters. A few milliseconds are hard to see. Once the error reaches about one frame, the nods start to look early or late.`,
+        `A video file can’t stop halfway through a frame, so the frame count is rounded to the nearest whole number. At 128 BPM, 8 beats, and ${EXPORT_FPS} fps, the loop needs ${fixed(ex.exactFrames, 2)} frames and gets ${ex.frames}. Each copy ends ${fixed(Math.abs(ex.driftMs), 1)} ms later than the matching music.`,
+        'When the picture and its own sound restart together, the offset doesn’t accumulate across repeats. If you repeat clips over a continuous track, each repeat adds the same offset.',
+        `After ${LOOP_REPEATS} copies of this 128 BPM example, the video ends about ${fixed(Math.abs(ex.repeatDriftMs), 1)} ms late. Use the per-loop and after-${LOOP_REPEATS}-repeat figures to decide whether you need a different cut.`,
       ],
     },
     {
-      heading: 'How to pick a beat count and frame rate for a clean loop',
+      heading: 'Choose a beat count and frame rate',
       paragraphs: [
-        `A loop is cleanest when every beat starts exactly on a frame. That happens when 60 × fps ÷ BPM is a whole number. At 120 BPM and ${EXPORT_FPS} fps, each beat is exactly ${fixed(clean.framesPerBeat, 2)} frames, so an 8-beat loop is ${clean.frames} frames with no drift at all.`,
-        `If your tempo doesn’t divide evenly, try a longer loop. At 128 BPM an 8-beat loop needs ${fixed(ex.exactFrames, 2)} frames, but a 16-beat loop needs ${fixed(ex16.exactFrames, 2)}, which is whole. Doubling the beat count often removes the rounding error.`,
-        `These whole-number tempos in the maker’s range (${BPM_MIN}–${BPM_MAX} BPM) give a whole number of frames for every beat:`,
+        `If 60 × fps ÷ BPM is a whole number, each beat lands on a frame. At 120 BPM and ${EXPORT_FPS} fps, eight beats are exactly ${clean.frames} video frames. A loop can also end on a frame when individual beats fall between frames.`,
+        `Try another beat count or frame rate, then check the drift. At 128 BPM and ${EXPORT_FPS} fps, 8 beats need ${fixed(ex.exactFrames, 2)} frames, while 16 beats need exactly ${fixed(ex16.exactFrames, 2)}. More beats don’t always help: at 174 BPM and ${EXPORT_FPS} fps, the drift grows from ${signedMs(fast8.driftMs)} with 8 beats to ${signedMs(fast16.driftMs)} with 16.`,
+        `At these whole-number tempos in the maker’s ${BPM_MIN}–${BPM_MAX} BPM range, each beat lands on a video frame:`,
       ],
       list: cleanTempoList,
     },
     {
       heading: 'Common BPM loop lengths at 30 fps',
       paragraphs: [
-        `The table lists 8-beat loops at ${EXPORT_FPS} fps, the frame rate the maker uses for WebM and MP4. Drift is the rounded length minus the exact length for one loop; a plus sign means the video runs a little longer than the music.`,
+        `These are 8-beat loops at the maker’s ${EXPORT_FPS} fps video rate. A plus sign means the video ends late. A minus sign means it ends early.`,
       ],
       table: {
         caption: `8-beat loop length and frame count at ${EXPORT_FPS} fps`,
-        head: ['BPM', '8-beat loop', 'Exact frames', 'Rounded', 'Drift per loop'],
+        head: [
+          'BPM',
+          'Loop length',
+          'Frames before rounding',
+          'Rounded frames',
+          'Video drift per loop',
+        ],
         rows: tableRows,
         note: `Calculated with the same rounding the maker uses when it exports video at ${EXPORT_FPS} fps.`,
       },
@@ -126,16 +135,17 @@ export const BPM_PAGE: SitePage = {
     {
       heading: 'GIF frame delays',
       paragraphs: [
-        `A GIF doesn’t store a frame rate. Each frame has a delay written in hundredths of a second, so only some frame lengths are possible. At 25 fps each frame is ${fixed(gif25.gif.idealFrameMs, 1)} ms, which a GIF can store exactly as ${gif25.gif.delayCs}/100 s.`,
-        `At 30 fps a frame should last ${fixed(gif30.gif.idealFrameMs, 1)} ms, but the closest delay is ${gif30.gif.delayCs}/100 s, or ${gif30.gif.frameMs} ms. If every frame uses that delay, an 8-beat loop at 120 BPM plays in ${seconds3(gif30.gif.loopSeconds)} instead of ${seconds3(gif30.loopSeconds)}, ${signedMs(gif30.gif.driftMs)} off. At 24 fps the delay rounds to ${gif24.gif.delayCs}/100 s, and at 60 fps to ${gif60.gif.delayCs}/100 s.`,
-        `Delays shorter than ${GIF_MIN_DELAY_CS}/100 s are unreliable because many browsers play them more slowly, so the calculator never goes below ${GIF_MIN_DELAY_CS}/100 s. For beat-accurate timing over a song, export a video. For a silent loop, a GIF is still fine: it repeats on its own, so the small timing difference never builds up.`,
+        'GIF stores a delay for each frame in hundredths of a second. At 25 fps, 40 ms per frame is exactly 4 hundredths of a second.',
+        'A 30 fps frame lasts about 33.3 ms. With one fixed delay, a GIF can use 30 ms or 40 ms, so it can’t hold exactly 30 fps. Mixing delays, such as 30, 30, and 40 ms, can average 30 fps.',
+        `The maker’s GIF doesn’t follow the beat count or frame rate above. It picks 2, 4, or 6 beats from the tempo, takes about ${GIF_FPS} frames per second, and gives every frame the same delay. At 128 BPM it saves ${gif128.beats} beats as ${gif128.frames} frames of ${gif128.frameMs} ms, so the GIF plays in ${seconds3(gif128.gifSeconds)} instead of ${seconds3(gif128.beatSeconds)} (${signedMs(gif128.errorMs)}). The Maker GIF result shows these numbers for the tempo the maker will use.`,
+        `This calculator and the maker use at least ${GIF_MIN_DELAY_CS * 10} ms per GIF frame. Browser playback of shorter delays can vary. If the clip needs to stay on beat over a song, export video and check the drift.`,
       ],
     },
     {
       heading: 'Use the result in the headbop maker',
       paragraphs: [
-        `Open in maker starts the [headbop maker](/) at the calculator’s tempo. The maker’s Tempo control goes from ${BPM_MIN} to ${BPM_MAX} BPM, so a faster or slower tempo opens at the nearest end of that range. For a fast song, try half the tempo, such as ${fast / 2} BPM for a ${fast} BPM track. The nod then falls on every other beat.`,
-        `For video, choose a Video length of 8, 16, or 24 beats. The maker rounds the length to whole frames at ${EXPORT_FPS} fps, exactly as this calculator does, and trims the sound to fit. The [headbop GIF maker](/headbop-gif-maker) explains how GIF loop length follows the tempo.`,
+        `Open in maker carries over the tempo shown on the button. The [headbop maker](/) rounds decimals and uses its ${BPM_MIN}–${BPM_MAX} BPM range. At ${fast} BPM, the button opens the maker at ${makerBpm(fast)} BPM; you can set ${fast / 2} BPM manually to nod on every other beat.`,
+        `In the maker, choose a Video length of 8, 16, or 24 beats. For matching video numbers here, choose the same beat count and ${EXPORT_FPS} fps. See the [headbop GIF maker](/headbop-gif-maker) for how its GIF length is picked.`,
       ],
     },
   ],
@@ -146,7 +156,7 @@ export const BPM_PAGE: SitePage = {
     },
     {
       q: 'How do I convert BPM to frames?',
-      a: `Multiply 60 by the frame rate, then divide by the BPM. At 128 BPM and ${EXPORT_FPS} fps, one beat is ${fixed(ex.framesPerBeat, 2)} frames. Multiply by the number of beats to get the loop’s frame count.`,
+      a: `Multiply 60 by fps and divide by BPM for frames per beat. For the whole loop, use beats × 60 × fps ÷ BPM, then round once to get the video frame count. At 128 BPM and ${EXPORT_FPS} fps, eight beats give ${fixed(ex.exactFrames, 2)} frames before rounding.`,
     },
     {
       q: 'How long is an 8-beat loop?',
@@ -154,15 +164,15 @@ export const BPM_PAGE: SitePage = {
     },
     {
       q: 'Why does my loop drift out of sync with the song?',
-      a: 'The loop’s frame count was rounded to a whole number, so each copy is a little longer or shorter than the music. Repeat it enough times and the gap becomes visible. Pick a tempo and frame rate that give whole frames per beat, or use a longer loop.',
+      a: 'Rounding can make a clip end early or late. When repeated over continuous music, each clip adds the same error. Try another beat count or frame rate, and look for 0 ms of video drift.',
     },
     {
-      q: 'Can a GIF play at exactly 30 fps?',
-      a: `No. GIF frame delays are counted in hundredths of a second, so the closest a GIF gets to 30 fps is ${gif30.gif.frameMs} ms per frame. Use 25 fps for exact GIF timing, or export a video.`,
+      q: 'Can a GIF use the same delay on every frame at exactly 30 fps?',
+      a: 'No. A fixed 30 fps frame lasts about 33.3 ms. GIF can store 30 ms or 40 ms. Different delays can average 30 fps; a fixed 40 ms delay gives 25 fps.',
     },
     {
       q: `What if my song is faster than ${BPM_MAX} BPM?`,
-      a: `Halve the tempo. A ${fast} BPM song works at ${fast / 2} BPM, with one nod every other beat. The calculator accepts up to ${CALC_BPM_MAX} BPM, and the maker opens at its nearest tempo.`,
+      a: `For a ${fast} BPM song, set the maker to ${fast / 2} BPM to nod on every other beat. The calculator accepts up to ${CALC_BPM_MAX} BPM. The button opens the maker at ${makerBpm(fast)} BPM for the ${fast} BPM example.`,
     },
   ],
 }

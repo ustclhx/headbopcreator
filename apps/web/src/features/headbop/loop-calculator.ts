@@ -1,7 +1,7 @@
 // /bpm-to-loop-calculator 的计算：BPM、拍数、帧率 → 循环时长、帧数、取整漂移与 GIF 帧延时。
-// 取整与工作台导出同一公式（export-length.ts 的 framesAt / exportFrames），GIF 延时与工作台 GIF 导出同一公式（同文件的 gifDelayCs）。
+// 取整与工作台视频导出同一函数（export-length.ts 的 framesAt / exportFrames），GIF 结果就是工作台 GIF 导出用的同一函数（同文件的 studioGif）。
 // 只由本页路由与本页正文使用，不要从首页或共享组件导入。
-import { beatsToSeconds, EXPORT_FPS, framesAt, gifDelayCs } from './audio/export-length.ts'
+import { beatsToSeconds, EXPORT_FPS, framesAt, studioGif } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
 
 /** 计算器接受的 BPM 比工作台宽；超出工作台范围时提示打开后会被限制 */
@@ -37,19 +37,28 @@ export interface LoopMath {
   driftMs: number
   /** 循环 LOOP_REPEATS 次后的累计漂移（毫秒） */
   repeatDriftMs: number
-  /** 一拍是否正好落在整帧上 */
+  /** 整段视频是否没有漂移（按界面显示的 0.1 ms 精度）；每拍不在整帧上时整段仍可能正好整帧 */
+  videoOnTime: boolean
+  /** 每一拍是否都正好落在整帧上（此时整段一定没有漂移） */
   wholeFramesPerBeat: boolean
   framesPerBeat: number
-  gif: {
-    /** 每帧写进 GIF 的延时（1/100 秒） */
-    delayCs: number
-    /** 所选帧率下一帧的理论时长与 GIF 实际帧时长（毫秒） */
-    idealFrameMs: number
-    frameMs: number
-    /** 按 GIF 延时播放取整帧数的总时长（秒）与相对理论循环的漂移（毫秒） */
-    loopSeconds: number
-    driftMs: number
-  }
+}
+
+/** 工作台导出的 GIF（只随工作台实际使用的 BPM 变） */
+export interface MakerGif {
+  /** 工作台实际使用的 BPM（整数，70–190） */
+  bpm: number
+  beats: number
+  /** 这几拍的理论时长与 GIF 实际时长（秒） */
+  beatSeconds: number
+  gifSeconds: number
+  frames: number
+  delayCs: number
+  /** 每帧延时（毫秒）与它相对均分理论时长的误差（毫秒，正数表示偏长） */
+  frameMs: number
+  frameErrorMs: number
+  /** 整段误差：GIF 时长 − 理论时长（毫秒） */
+  errorMs: number
 }
 
 export function isValidBpm(bpm: number) {
@@ -71,8 +80,6 @@ export function loopMath({ bpm, beats, fps }: CalcInput): LoopMath | null {
   const { frames, seconds: frameSeconds } = framesAt(loopSeconds, fps)
   const driftMs = (frameSeconds - loopSeconds) * 1000
   const framesPerBeat = (60 / bpm) * fps
-  const delayCs = gifDelayCs(frameSeconds, frames)
-  const gifLoopSeconds = (frames * delayCs) / 100
   return {
     beatMs: 60000 / bpm,
     loopSeconds,
@@ -81,15 +88,27 @@ export function loopMath({ bpm, beats, fps }: CalcInput): LoopMath | null {
     frameSeconds,
     driftMs,
     repeatDriftMs: driftMs * LOOP_REPEATS,
+    videoOnTime: Math.round(driftMs * 10) === 0,
     wholeFramesPerBeat: Math.abs(framesPerBeat - Math.round(framesPerBeat)) < 1e-9,
     framesPerBeat,
-    gif: {
-      delayCs,
-      idealFrameMs: 1000 / fps,
-      frameMs: delayCs * 10,
-      loopSeconds: gifLoopSeconds,
-      driftMs: (gifLoopSeconds - loopSeconds) * 1000,
-    },
+  }
+}
+
+/** 计算器输入的 BPM 在工作台里导出的 GIF：工作台先把 BPM 取整并限制在工作台范围内 */
+export function makerGif(bpm: number): MakerGif {
+  const opened = makerBpm(bpm)
+  const gif = studioGif(opened)
+  const frameMs = gif.delayCs * 10
+  return {
+    bpm: opened,
+    beats: gif.beats,
+    beatSeconds: gif.seconds,
+    gifSeconds: gif.gifSeconds,
+    frames: gif.frames,
+    delayCs: gif.delayCs,
+    frameMs,
+    frameErrorMs: frameMs - (gif.seconds * 1000) / gif.frames,
+    errorMs: (gif.gifSeconds - gif.seconds) * 1000,
   }
 }
 
@@ -118,12 +137,17 @@ export function parseCalcQuery(searchStr: string): CalcInput {
 }
 
 /** 计算器状态 → 查询串（键顺序固定，便于分享与比较） */
-export function toCalcQuery({ bpm, beats, fps }: CalcInput) {
-  return new URLSearchParams({
-    bpm: String(bpm),
-    beats: String(beats),
-    fps: String(fps),
-  }).toString()
+export function toCalcQuery(input: CalcInput) {
+  return withCalcQuery('', input)
+}
+
+/** 只改写计算器自己的三个键，保留地址里的其他参数（如 utm_*，来源统计要读） */
+export function withCalcQuery(searchStr: string, { bpm, beats, fps }: CalcInput) {
+  const q = new URLSearchParams(searchStr)
+  q.set('bpm', String(bpm))
+  q.set('beats', String(beats))
+  q.set('fps', String(fps))
+  return q.toString()
 }
 
 /** 去掉末尾多余的 0：fixed(112.50, 2) → '112.5'，fixed(120, 2) → '120' */
@@ -137,6 +161,11 @@ export function signedMs(ms: number) {
   const rounded = Math.round(ms * 10) / 10
   if (rounded === 0) return '0 ms'
   return `${rounded > 0 ? '+' : '−'}${fixed(Math.abs(rounded), 1)} ms`
+}
+
+/** 显示为 digits 位小数时，显示值与真实值相等用「=」，否则用「≈」 */
+export function approxSign(value: number, digits: number) {
+  return Math.abs(Number(value.toFixed(digits)) - value) < 1e-9 ? '=' : '≈'
 }
 
 /** 循环时长固定 3 位小数 */

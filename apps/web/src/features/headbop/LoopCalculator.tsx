@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useId, useState } from 'react'
 import { EXPORT_FPS } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
 import {
+  approxSign,
   BEAT_CHOICES,
   CALC_BEATS_MAX,
   CALC_BEATS_MIN,
@@ -19,12 +20,14 @@ import {
   isValidBpm,
   LOOP_REPEATS,
   loopMath,
+  type MakerGif,
   makerBpm,
+  makerGif,
   makerLink,
   parseCalcQuery,
   seconds3,
   signedMs,
-  toCalcQuery,
+  withCalcQuery,
 } from './loop-calculator.ts'
 
 export function LoopCalculator() {
@@ -51,15 +54,20 @@ export function LoopCalculator() {
   const beatsOk = beatsText.trim() !== '' && isValidBeats(beats)
   const input: CalcInput | null = bpmOk && beatsOk ? { bpm, beats, fps } : null
   const result = input && loopMath(input)
-  const query = input ? toCalcQuery(input) : null
+  const gif = input && makerGif(input.bpm)
+  const qBpm = input?.bpm
+  const qBeats = input?.beats
+  const qFps = input?.fps
 
   useEffect(() => {
-    if (!loaded || query === null) return
+    if (!loaded || qBpm === undefined || qBeats === undefined || qFps === undefined) return
     const url = new URL(window.location.href)
-    if (url.search === `?${query}`) return
-    url.search = query
+    // 只改计算器自己的三个键，utm_* 等来源参数原样保留
+    const search = withCalcQuery(url.search, { bpm: qBpm, beats: qBeats, fps: qFps })
+    if (url.search === `?${search}`) return
+    url.search = search
     window.history.replaceState(window.history.state, '', url)
-  }, [loaded, query])
+  }, [loaded, qBpm, qBeats, qFps])
 
   return (
     <section
@@ -98,7 +106,7 @@ export function LoopCalculator() {
         </div>
 
         <div className="grid gap-1.5">
-          <Label htmlFor={ids.beats}>Beats</Label>
+          <Label htmlFor={ids.beats}>Beats per loop</Label>
           <div className="flex flex-wrap items-center gap-2">
             <Input
               id={ids.beats}
@@ -139,8 +147,8 @@ export function LoopCalculator() {
             }
           >
             {beatsOk
-              ? 'Four beats make one bar in most songs.'
-              : `Enter a whole number from ${CALC_BEATS_MIN} to ${CALC_BEATS_MAX}.`}
+              ? `Enter ${CALC_BEATS_MIN}–${CALC_BEATS_MAX} whole beats. In 4/4 time, four beats make one bar.`
+              : `Enter a whole number of beats from ${CALC_BEATS_MIN} to ${CALC_BEATS_MAX}.`}
           </p>
         </div>
 
@@ -168,61 +176,98 @@ export function LoopCalculator() {
       </div>
 
       <div aria-live="polite" className="grid gap-4 border-t pt-6">
-        {result && input ? (
+        {result && input && gif ? (
           <>
             <dl className="grid gap-3 sm:grid-cols-2">
-              <Stat label="Loop length" value={seconds3(result.loopSeconds)} />
+              <Stat stat="loop" label="Beat-aligned loop" value={seconds3(result.loopSeconds)} />
               <Stat
-                label="Rounded"
+                stat="frames"
+                label="Rounded video frames"
                 value={`${result.frames} frames`}
-                note={`Plays for ${seconds3(result.frameSeconds)}`}
+                note={`Video length: ${seconds3(result.frameSeconds)}`}
               />
-              <Stat label="One beat" value={`${fixed(result.beatMs, 1)} ms`} />
+              <Stat stat="beat" label="One beat" value={`${fixed(result.beatMs, 1)} ms`} />
               <Stat
-                label="Exact frames"
-                value={fixed(result.exactFrames, 2)}
-                note={`${fixed(result.framesPerBeat, 2)} frames per beat`}
+                stat="exact"
+                label="Frames before rounding"
+                value={`${fixed(result.exactFrames, 2)} frames`}
+                note={`${approxSign(result.framesPerBeat, 2) === '=' ? '' : 'About '}${fixed(result.framesPerBeat, 2)} frames per beat`}
               />
               <Stat
-                label="Drift per loop"
+                stat="drift"
+                label="Video drift per loop"
                 value={signedMs(result.driftMs)}
-                note={`After ${LOOP_REPEATS} loops: ${signedMs(result.repeatDriftMs)}`}
+                note={`After ${LOOP_REPEATS} repeats: ${signedMs(result.repeatDriftMs)}${driftDirection(result.driftMs, result.videoOnTime)}`}
               />
               <Stat
-                label="GIF frame delay"
-                value={`${result.gif.delayCs}/100 s (${result.gif.frameMs} ms)`}
-                note={`A ${input.fps} fps frame is ${fixed(result.gif.idealFrameMs, 1)} ms. The GIF loop plays in ${seconds3(result.gif.loopSeconds)} (${signedMs(result.gif.driftMs)}).`}
+                stat="gif"
+                label={`Maker GIF at ${gif.bpm} BPM`}
+                value={`${gif.frames} frames × ${gif.frameMs} ms`}
+                note={gifNote(gif)}
               />
             </dl>
             <p className="text-body">
               {result.wholeFramesPerBeat
-                ? `Clean loop: every beat is exactly ${fixed(result.framesPerBeat, 2)} frames.`
-                : 'Beats fall between frames, so rounding shifts the loop slightly. Try a tempo from the clean list below, or more beats.'}
+                ? 'Each beat lands on a video frame. This video loop has no rounding drift.'
+                : result.videoOnTime
+                  ? 'Some beats fall between frames, but the video loop ends on time.'
+                  : 'Rounding shifts the video loop. Try a different beat count or one of the frame-aligned tempos below.'}
             </p>
             <p className="rounded-xl bg-muted p-3 font-mono text-caption text-muted-foreground">
-              60 ÷ {fixed(input.bpm, 3)} = {fixed(result.beatMs / 1000, 4)} s per beat
-              <br />
-              {input.beats} × {fixed(result.beatMs / 1000, 4)} = {seconds3(result.loopSeconds)}
-              <br />
-              {result.loopSeconds.toFixed(3)} × {input.fps} = {fixed(result.exactFrames, 2)} frames
-              → {result.frames}
+              60 ÷ {fixed(input.bpm, 3)} {approxSign(result.beatMs / 1000, 4)}{' '}
+              {fixed(result.beatMs / 1000, 4)} s per beat
+              <br />({input.beats} × 60) ÷ {fixed(input.bpm, 3)} {approxSign(result.loopSeconds, 3)}{' '}
+              {seconds3(result.loopSeconds)}
+              <br />({input.beats} × 60 × {input.fps}) ÷ {fixed(input.bpm, 3)}{' '}
+              {approxSign(result.exactFrames, 2)} {fixed(result.exactFrames, 2)} frames →{' '}
+              {result.frames}
             </p>
           </>
         ) : (
-          <p className="text-body text-muted-foreground">
-            Fix the highlighted field to see the loop length.
-          </p>
+          <p className="text-body text-muted-foreground">{invalidMessage(bpmOk, beatsOk)}</p>
         )}
       </div>
 
-      <MakerAction bpm={bpmOk ? bpm : null} />
+      <MakerAction bpm={input ? input.bpm : null} />
     </section>
   )
 }
 
-function Stat({ label, value, note }: { label: string; value: string; note?: ReactNode }) {
+/** 出错时点名需要改的字段，礼貌播报区随出错字段变化 */
+function invalidMessage(bpmOk: boolean, beatsOk: boolean) {
+  if (!bpmOk && !beatsOk) return 'Enter a valid tempo and beat count to see the results.'
+  return bpmOk
+    ? 'Enter a valid beat count to see the results.'
+    : 'Enter a valid tempo to see the results.'
+}
+
+/** 漂移方向：正数视频结束得晚，负数结束得早 */
+function driftDirection(driftMs: number, onTime: boolean) {
+  if (onTime) return ''
+  return driftMs > 0 ? ', so the video ends late.' : ', so the video ends early.'
+}
+
+/** 工作台 GIF：几拍、实际时长与整段和每帧的误差（带方向） */
+function gifNote(gif: MakerGif) {
+  const played = `Plays ${gif.beats} beats in ${seconds3(gif.gifSeconds)}`
+  if (Math.round(gif.errorMs * 10) === 0) return `${played}, exactly on the beat.`
+  return `${played}: ${signedMs(gif.errorMs)} in total (${signedMs(gif.frameErrorMs)} per frame), so it runs ${gif.errorMs > 0 ? 'long' : 'short'}.`
+}
+
+function Stat({
+  stat,
+  label,
+  value,
+  note,
+}: {
+  stat: string
+  label: string
+  value: string
+  note?: ReactNode
+}) {
   return (
-    <div className="grid content-start gap-1 rounded-xl border p-3">
+    // data-stat 给浏览器用例定位结果项
+    <div data-stat={stat} className="grid content-start gap-1 rounded-xl border p-3">
       <dt className="text-caption text-muted-foreground">{label}</dt>
       <dd className="font-semibold text-title tabular-nums">{value}</dd>
       {note && <dd className="text-caption text-muted-foreground">{note}</dd>}
@@ -230,7 +275,10 @@ function Stat({ label, value, note }: { label: string; value: string; note?: Rea
   )
 }
 
-/** 打开工作台：工作台只接受 BPM_MIN–BPM_MAX，超出时如实说明会打开的速度，并给出减半或加倍的建议 */
+/**
+ * 打开工作台：工作台只接受 BPM_MIN–BPM_MAX 的整数。实际打开的 BPM 与输入不同时（小数取整、超出范围）
+ * 说明会打开的速度，超出范围时给出减半或加倍的手动设置；拍数和帧率不会带过去。任一字段无效时整组禁用。
+ */
 function MakerAction({ bpm }: { bpm: number | null }) {
   if (bpm === null) {
     return (
@@ -242,15 +290,15 @@ function MakerAction({ bpm }: { bpm: number | null }) {
     )
   }
   const opened = makerBpm(bpm)
-  const clamped = opened !== Math.round(bpm)
-  const half = bpm / 2
-  const double = bpm * 2
-  const tip =
-    bpm > BPM_MAX && half >= BPM_MIN
-      ? ` For a fast song, try half-time: ${fixed(half, 1)} BPM.`
-      : bpm < BPM_MIN && double <= BPM_MAX
-        ? ` For a slow song, try double-time: ${fixed(double, 1)} BPM.`
-        : ''
+  const range = `The maker accepts whole-number tempos from ${BPM_MIN} to ${BPM_MAX} BPM.`
+  const note =
+    opened === bpm
+      ? null
+      : bpm > BPM_MAX
+        ? `${range} It opens at ${opened} BPM. To nod on every other beat, set the maker to ${Math.round(bpm / 2)} BPM.`
+        : bpm < BPM_MIN
+          ? `${range} It opens at ${opened} BPM. To nod twice per beat, set the maker to ${Math.round(bpm * 2)} BPM.`
+          : `${range} It rounds ${fixed(bpm, 3)} BPM to ${opened} BPM.`
   return (
     <div className="grid gap-1.5">
       <div>
@@ -258,10 +306,9 @@ function MakerAction({ bpm }: { bpm: number | null }) {
           Open in maker at {opened} BPM
         </a>
       </div>
-      {clamped && (
+      {note && (
         <p className="text-caption text-muted-foreground">
-          The maker’s Tempo goes from {BPM_MIN} to {BPM_MAX} BPM, so {fixed(bpm, 1)} BPM opens as{' '}
-          {opened} BPM.{tip}
+          {note} The beat count and frame rate don’t carry over.
         </p>
       )}
     </div>

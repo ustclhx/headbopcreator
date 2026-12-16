@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { beatsToSeconds, EXPORT_FPS, exportFrames, gifDelayCs } from './audio/export-length.ts'
+import {
+  beatsToSeconds,
+  EXPORT_FPS,
+  exportFrames,
+  framesAt,
+  roundFrames,
+  studioGif,
+} from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
 import {
   CALC_BPM_MAX,
@@ -8,9 +15,11 @@ import {
   LOOP_REPEATS,
   loopMath,
   makerBpm,
+  makerGif,
   makerLink,
   parseCalcQuery,
   toCalcQuery,
+  withCalcQuery,
 } from './loop-calculator.ts'
 import { parseSettings } from './settings.ts'
 
@@ -48,16 +57,45 @@ describe('loopMath', () => {
     expect(r.wholeFramesPerBeat).toBe(false)
   })
 
-  it('GIF 延时与工作台 GIF 导出同一公式，以 1/100 秒取整且不低于 2', () => {
-    const at30 = loopMath({ bpm: 120, beats: 8, fps: 30 })!
-    expect(at30.gif.delayCs).toBe(3)
-    expect(at30.gif.delayCs).toBe(gifDelayCs(at30.frameSeconds, at30.frames))
-    expect(at30.gif.frameMs).toBe(30)
-    expect(at30.gif.loopSeconds).toBeCloseTo(3.6, 9)
-    expect(at30.gif.driftMs).toBeCloseTo(-400, 6)
-    expect(loopMath({ bpm: 120, beats: 8, fps: 25 })!.gif.driftMs).toBeCloseTo(0, 9)
-    expect(loopMath({ bpm: 120, beats: 8, fps: 60 })!.gif.delayCs).toBe(2)
-    expect(loopMath({ bpm: 120, beats: 8, fps: 24 })!.gif.delayCs).toBe(4)
+  it('手算表：帧数、视频时长与漂移（期望值独立写死）', () => {
+    // [BPM, 拍, fps, 整帧, 视频秒, 单轮漂移 ms]
+    const cases = [
+      [70, 8, 24, 165, 6.875, 17.857],
+      [128, 8, 30, 113, 3.766667, 16.667],
+      [128, 16, 30, 225, 7.5, 0],
+      [174, 8, 30, 83, 2.766667, 8.046],
+      [190, 8, 60, 152, 2.533333, 7.018],
+      [137.5, 7, 25, 76, 3.04, -14.545],
+      [260, 8, 30, 55, 1.833333, -12.821],
+      [120, 8, 30, 120, 4, 0],
+      // 数学上正好半帧，浮点会落在 .5 下方：必须进位
+      [200, 17, 25, 128, 5.12, 20],
+      [144, 79, 30, 988, 32.933333, 16.667],
+    ] as const
+    for (const [bpm, beats, fps, frames, seconds, drift] of cases) {
+      const r = loopMath({ bpm, beats, fps })!
+      expect(r.frames, `${bpm}/${beats}/${fps}`).toBe(frames)
+      expect(r.frameSeconds).toBeCloseTo(seconds, 6)
+      expect(r.driftMs).toBeCloseTo(drift, 3)
+      expect(r.videoOnTime).toBe(drift === 0)
+    }
+  })
+
+  it('半帧取整：正好半帧进位，半帧附近按原样四舍五入', () => {
+    expect(framesAt(beatsToSeconds(17, 200), 25).frames).toBe(128)
+    expect(framesAt(beatsToSeconds(79, 144), 30).frames).toBe(988)
+    expect(roundFrames(127.5)).toBe(128)
+    expect(roundFrames(127.49999999999999)).toBe(128)
+    expect(roundFrames(127.4999)).toBe(127)
+    expect(roundFrames(127.49999)).toBe(127)
+    expect(roundFrames(127.5001)).toBe(128)
+    expect(roundFrames(112.49999)).toBe(112)
+  })
+
+  it('128 BPM × 16 拍 × 30 fps：每拍不在整帧上，但整段正好 225 帧、没有漂移', () => {
+    const r = loopMath({ bpm: 128, beats: 16, fps: 30 })!
+    expect(r.wholeFramesPerBeat).toBe(false)
+    expect(r.videoOnTime).toBe(true)
   })
 
   it('边界值可算，越界与非法输入返回 null', () => {
@@ -73,6 +111,59 @@ describe('loopMath', () => {
     expect(loopMath({ ...CALC_DEFAULTS, beats: 129 })).toBeNull()
     // @ts-expect-error 非法帧率
     expect(loopMath({ ...CALC_DEFAULTS, fps: 29 })).toBeNull()
+  })
+})
+
+describe('工作台导出不变', () => {
+  // 修改前工作台的写法（照抄旧代码，不调用共用函数）
+  const oldVideoFrames = (beats: number, bpm: number) => Math.round(((beats * 60) / bpm) * 30)
+  const oldGif = (bpm: number) => {
+    const target = bpm >= 120 ? 2 : 1.5
+    const beats = Math.max(2, Math.round((target * bpm) / 60 / 2) * 2)
+    const seconds = (beats * 60) / bpm
+    const n = Math.max(2, Math.round(seconds * 25))
+    return { seconds, n, delayCs: Math.max(2, Math.round((seconds * 100) / n)) }
+  }
+
+  it('70–190 整数 BPM × 8/16/24 拍 × 30 fps：视频帧数与修改前全同', () => {
+    for (let bpm = BPM_MIN; bpm <= BPM_MAX; bpm++)
+      for (const beats of [8, 16, 24])
+        expect(exportFrames(beatsToSeconds(beats, bpm)).frames, `${bpm}/${beats}`).toBe(
+          oldVideoFrames(beats, bpm),
+        )
+  })
+
+  it('70–190 整数 BPM：GIF 的拍长、帧数与延时与修改前全同，拍数只有 2、4、6', () => {
+    for (let bpm = BPM_MIN; bpm <= BPM_MAX; bpm++) {
+      const gif = studioGif(bpm)
+      const old = oldGif(bpm)
+      expect(gif.seconds, String(bpm)).toBe(old.seconds)
+      expect(gif.frames, String(bpm)).toBe(old.n)
+      expect(gif.delayCs, String(bpm)).toBe(old.delayCs)
+      expect([2, 4, 6]).toContain(gif.beats)
+    }
+  })
+})
+
+describe('工作台 GIF', () => {
+  it('128 BPM：4 拍、47 帧 × 40 ms，1.880 s，比 1.875 s 长 5 ms，每帧长约 0.106 ms', () => {
+    const gif = makerGif(128)
+    expect(gif).toMatchObject({ bpm: 128, beats: 4, frames: 47, delayCs: 4, frameMs: 40 })
+    expect(gif.beatSeconds).toBeCloseTo(1.875, 9)
+    expect(gif.gifSeconds).toBeCloseTo(1.88, 9)
+    expect(gif.errorMs).toBeCloseTo(5, 6)
+    expect(gif.frameErrorMs).toBeCloseTo(40 - 1875 / 47, 6)
+  })
+
+  it('120 BPM 正好 50 帧 × 40 ms；90 BPM 2 拍偏短；超出范围与小数按工作台实际打开的 BPM', () => {
+    expect(makerGif(120)).toMatchObject({ beats: 4, frames: 50, frameMs: 40 })
+    expect(makerGif(120).errorMs).toBeCloseTo(0, 9)
+    // 90 BPM：2 拍 1.333 s，33 帧 × 40 ms = 1.320 s
+    expect(makerGif(90)).toMatchObject({ beats: 2, frames: 33, frameMs: 40 })
+    expect(makerGif(90).errorMs).toBeCloseTo(-13.333, 3)
+    expect(makerGif(260).bpm).toBe(190)
+    expect(makerGif(40).bpm).toBe(70)
+    expect(makerGif(128.5).bpm).toBe(129)
   })
 })
 
@@ -93,6 +184,12 @@ describe('地址同步', () => {
     const input = { bpm: 174, beats: 16, fps: 60 } as const
     expect(parseCalcQuery(toCalcQuery(input))).toEqual(input)
     expect(toCalcQuery(CALC_DEFAULTS)).toBe('bpm=120&beats=8&fps=30')
+  })
+
+  it('只改计算器自己的三个键，保留 utm_* 等其他参数', () => {
+    expect(withCalcQuery('?utm_source=x&bpm=100&ref=y', { bpm: 128, beats: 16, fps: 60 })).toBe(
+      'utm_source=x&bpm=128&ref=y&beats=16&fps=60',
+    )
   })
 
   it('缺失或非法的参数回到默认值', () => {

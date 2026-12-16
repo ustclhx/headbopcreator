@@ -22,7 +22,7 @@ import {
   EXPORT_FPS,
   exportAudioSeconds,
   exportFrames,
-  gifDelayCs,
+  studioGif,
 } from './audio/export-length.ts'
 import { SoundPanel } from './audio/SoundPanel.tsx'
 import { useSound } from './audio/use-sound.ts'
@@ -46,7 +46,6 @@ import { Chip, Group, Range } from './controls.tsx'
 import {
   BACKGROUNDS,
   type BackgroundId,
-  loopBeats,
   RATIOS,
   type RatioId,
   ratioSize,
@@ -453,8 +452,7 @@ export default function HeadbopStudio() {
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!
       // 缩到表情尺寸时照片按高质量缩小；默认尺寸不改，导出与以前逐字节一致
       if (settings.gif !== DEFAULTS.gif) ctx.imageSmoothingQuality = 'high'
-      const { seconds } = loopBeats(sc.bpm >= 120 ? 2 : 1.5, sc.bpm)
-      const n = Math.max(2, Math.round(seconds * 25))
+      const { seconds, frames: n, delayCs } = studioGif(sc.bpm)
       const frames = []
       for (let i = 0; i < n; i++) {
         renderFrame(ctx, sc, w, h, (i * seconds) / n, { preview: false })
@@ -465,7 +463,7 @@ export default function HeadbopStudio() {
         {
           width: w,
           height: h,
-          delayCs: gifDelayCs(seconds, n),
+          delayCs,
           transparent: sc.bg === 'transparent',
         },
         (r) => setStatus(`Creating GIF… ${Math.round(r * 100)}%`),
