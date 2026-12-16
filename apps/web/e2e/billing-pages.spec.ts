@@ -27,9 +27,14 @@ test('public pricing describes unavailable payments without a checkout success',
   await expect(plans.locator('li h2').first()).toBeVisible()
   await expect(plans.locator('a[href*="/buy"]')).toHaveCount(0)
   // 每档都向访客说明暂时买不了（pricing-packs.tsx 的不可用提示）
-  await expect(
-    plans.getByText(message('marketing_unavailable_title'), { exact: true }),
-  ).toHaveCount(await plans.locator('li').count())
+  const cards = plans.locator('li')
+  const cardCount = await cards.count()
+  expect(cardCount).toBeGreaterThan(0)
+  for (let i = 0; i < cardCount; i++) {
+    await expect(
+      cards.nth(i).getByText(message('marketing_unavailable_title'), { exact: true }),
+    ).toBeVisible()
+  }
   await expect(page.getByRole('button', { name: /checkout|pay now/i })).toHaveCount(0)
 })
 
@@ -38,6 +43,7 @@ test('public pricing renders before hydration', async ({ browser, baseURL, page:
   // 这条只核对有正式目录时首屏由服务端输出积分包：先用开脚本的页面准备并核对正式目录已进缓存，
   // 不依赖之前的用例是否访问过定价页
   await warmup.goto('/pricing')
+  await hydrated(warmup)
   await expect(
     warmup
       .getByRole('region', { name: message('pricing_page_plans_label') })

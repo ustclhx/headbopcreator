@@ -48,7 +48,10 @@ test('管理员通过统一导航补发、收回指定批次，账务页保留�
     await revoke.click()
     const dialog = page.getByRole('alertdialog', { name: 'Revoke the remaining credits?' })
     await expect(dialog).toContainText(batch.id)
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    // 弹窗默认聚焦取消；等它拿到焦点（开场动画结束）再用键盘激活，避开指针点击对位置稳定的等待
+    const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+    await expect(cancel).toBeFocused()
+    await cancel.press('Enter')
     await expect(dialog).toHaveCount(0)
     await expect(revoke).toBeFocused()
     await expect(row).toContainText('25 / 25')
