@@ -88,11 +88,13 @@ test('account deletion rejects original cookies and password; same email creates
     // 同邮箱重新建号得到新身份仍在下面核对
     if (templateConfig.auth.emailPassword) {
       await page.goto('/login')
-      const form = page.getByRole('form', { name: 'Sign in with password' })
-      await form.getByLabel('Email', { exact: true }).fill(email)
-      await form.getByLabel('Password', { exact: true }).fill(PASSWORD)
-      await form.getByRole('button', { name: 'Sign in', exact: true }).click()
-      await expect(page.getByRole('alert')).toHaveText('Incorrect email or password.')
+      const form = page.getByRole('form', { name: message('auth_sign_in_with_password') })
+      await form.getByLabel(message('auth_email'), { exact: true }).fill(email)
+      await form.getByLabel(message('auth_password'), { exact: true }).fill(PASSWORD)
+      await form.getByRole('button', { name: message('auth_sign_in'), exact: true }).click()
+      await expect(page.getByRole('alert')).toHaveText(
+        message('auth_error_invalid_email_or_password'),
+      )
       await expect(page).toHaveURL(/\/login$/)
     }
 

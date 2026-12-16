@@ -224,17 +224,11 @@
     "apps/web/e2e/ai-text-disabled.spec.ts": {
       "Chat": 1
     },
-    "apps/web/e2e/analytics.spec.ts": {
-      "Subscribe to ": 1
-    },
     "apps/web/e2e/app-shell.spec.ts": {
       "Agents": 2,
-      "Billing": 1,
-      "Chat": 1,
-      "Chat about this result": 2,
       "Chats": 1,
       "Collapse sidebar": 1,
-      "Conversation not found": 4,
+      "Conversation not found": 2,
       "Create": 1,
       "Credit usage": 1,
       "Expand sidebar": 1,
@@ -251,7 +245,7 @@
       "Task not found": 1,
       "Tools": 1,
       "Upgrade your plan": 1,
-      "Usage": 5,
+      "Usage": 4,
       "View plans": 2,
       "任务详情": 1
     },
@@ -341,12 +335,7 @@
     },
     "apps/web/e2e/deletion.spec.ts": {
       "Accept invitation": 1,
-      "Email": 1,
-      "Incorrect email or password.": 1,
-      "Password": 1,
       "Send verification email": 1,
-      "Sign in": 1,
-      "Sign in with password": 1,
       "Verification email sent. Check your inbox and open the link.": 1,
       "Your email address is verified.": 1
     },
@@ -570,11 +559,6 @@
     "apps/web/e2e/workspace.spec.ts": {
       "Accept invitation": 1,
       "Cancel": 3,
-      "Create account": 1,
-      "Create an account": 1,
-      "Email": 1,
-      "Name": 1,
-      "Password": 1,
       "Save profile": 1,
       "Send verification email": 1,
       "Verification email sent. Check your inbox and open the link.": 1,

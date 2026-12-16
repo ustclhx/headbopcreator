@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { CREDIT_PACKS } from '@headbopcreator/billing'
 import { expect, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
 import { fixtureDb, hydrated, loginOtp, message, register, simulateClientIp } from './fixtures.ts'
@@ -103,25 +104,25 @@ test('定价页有站点导航，CTA 未登录经登录页；首页 CTA 到注�
   await page.goto('/pricing')
   await expect(page.locator('header nav')).toBeVisible()
   await expect(page.locator('footer')).toBeVisible()
-  const cta = page.getByRole('link', { name: /^Subscribe to / }).first()
-  if (await cta.count()) {
-    await cta.click()
-    await expect(page).toHaveURL(/\/login/)
-  }
+  // 定价页的购买入口是 /buy?plan=<积分包>（features/headbop/buy.ts）；离线 suite 没有支付密钥不渲染购买链接，
+  // 直接打开夹具目录里一档积分包的购买地址：未登录先到登录页，并带上回到这档积分包的回跳地址
+  const buyPath = `/buy?plan=${CREDIT_PACKS[0]?.key}`
+  await page.goto(buyPath)
+  await expect(page).toHaveURL(/\/login\?/)
+  expect(new URL(page.url()).searchParams.get('redirect')).toBe(buyPath)
+  // 首页页头的登录入口通往登录页；开邮箱密码时登录页给出注册入口，关闭时（如本站 Google + 邮箱验证码，
+  // 新邮箱登录即注册）没有注册入口
   await page.goto('/')
-  if (templateConfig.auth.emailPassword) {
-    const hrefs = await page
-      .locator('#pricing a, section a[href$="/register"]')
-      .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
-    expect(hrefs).toContain('/register')
-  } else {
-    // 关闭邮箱密码注册时没有注册表单：首页页头的登录入口就是建号入口（Google 或邮箱验证码，新邮箱登录即注册）
-    await expect(
-      page
-        .locator('header')
-        .getByRole('link', { name: message('marketing_nav_sign_in'), exact: true }),
-    ).toHaveAttribute('href', /^\/login(?:\?|$)/)
-  }
+  const signIn = page
+    .locator('header')
+    .getByRole('link', { name: message('marketing_nav_sign_in'), exact: true })
+  await expect(signIn).toHaveAttribute('href', /^\/login(?:\?|$)/)
+  await signIn.click()
+  await expect(page).toHaveURL(/\/login(?:\?|$)/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(message('auth_sign_in'))
+  await expect(page.locator('main a[href="/register"]')).toHaveCount(
+    templateConfig.auth.emailPassword ? 1 : 0,
+  )
   const missing = await page.goto('/no-such-page')
   expect(missing?.status()).toBe(404)
   await expect(

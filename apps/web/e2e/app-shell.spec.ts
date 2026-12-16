@@ -170,9 +170,9 @@ test.describe('sidebar 布局', () => {
     const base = page.url().replace(/\/settings$/, '')
     // 对话页只在开启 AI 文本对话时存在（ai.text.enabled，本站关闭）
     const pages: (readonly [string, string])[] = [
-      ['usage', 'Usage'],
-      ['billing', 'Billing'],
-      ...(templateConfig.ai.text.enabled ? [['chat', 'Chat'] as const] : []),
+      ['usage', message('app_usage')],
+      ['billing', message('app_billing')],
+      ...(templateConfig.ai.text.enabled ? [['chat', message('app_chat')] as const] : []),
     ]
     for (const [path, title] of pages) {
       await page.goto(`${base}/${path}`)
@@ -219,12 +219,16 @@ test.describe('sidebar 布局', () => {
     const pages: { path: string; h1: string; status?: number }[] = []
     if (templateConfig.ai.text.enabled)
       pages.push(
-        { path: `${base}/chat/${missing}`, h1: 'Conversation not found', status: 404 },
+        { path: `${base}/chat/${missing}`, h1: message('chat_ui_not_found_title'), status: 404 },
         // 临时上下文页：没有令牌即令牌无效状态
-        { path: `${base}/chat/context`, h1: 'Chat about this result' },
+        { path: `${base}/chat/context`, h1: message('subject_chat_context_title') },
       )
     if (templateConfig.plugins.agents)
-      pages.push({ path: `${base}/agents/${missing}`, h1: 'Conversation not found', status: 404 })
+      pages.push({
+        path: `${base}/agents/${missing}`,
+        h1: message('agents_not_found_title'),
+        status: 404,
+      })
     await expectSingleH1(page, pages)
     await expect(page.locator('header').getByRole('heading', { level: 1 })).toHaveCount(0)
   })
@@ -388,7 +392,7 @@ test.describe('topbar 布局', () => {
       pages.push(
         { path: `${base}/chat`, h1: 'Chats' },
         { path: `${base}/chat/${missing}`, h1: 'Conversation not found', status: 404 },
-        { path: `${base}/chat/context`, h1: 'Chat about this result' },
+        { path: `${base}/chat/context`, h1: message('subject_chat_context_title') },
       )
     if (templateConfig.billing.enabled)
       pages.push(
