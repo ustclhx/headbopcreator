@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { computePeaks, maxStart, pointerToStart, resamplePeaks } from './waveform-peaks.ts'
+import {
+  computePeaks,
+  maxStart,
+  pointerToStart,
+  resamplePeaks,
+  selection,
+} from './waveform-peaks.ts'
 
 describe('computePeaks', () => {
   it('每段取所有声道的最大绝对值并归一', () => {
@@ -51,5 +57,23 @@ describe('pointerToStart', () => {
   it('宽度或时长为 0 时返回 0', () => {
     expect(pointerToStart(10, 0, 30)).toBe(0)
     expect(pointerToStart(10, 100, 0)).toBe(0)
+  })
+})
+
+describe('selection', () => {
+  it('起点 179.5 秒、180 秒音频、120 BPM 导出 8 拍（4 秒）：选段到 183.5 秒，末尾 3.5 秒静音', () => {
+    const seconds = (8 * 60) / 120
+    expect(maxStart(180)).toBe(180)
+    expect(selection(179.5, seconds, 180)).toEqual({
+      start: 179.5,
+      end: 183.5,
+      audioEnd: 180,
+      silent: 3.5,
+    })
+  })
+
+  it('选段落在音频内时没有静音', () => {
+    expect(selection(54, 4, 180).silent).toBe(0)
+    expect(selection(176, 4, 180).silent).toBe(0)
   })
 })

@@ -55,3 +55,10 @@ export function pointerToStart(x: number, width: number, duration: number) {
   const sec = Math.round((x / width) * duration * 10) / 10
   return Math.min(maxStart(duration), Math.max(0, sec))
 }
+
+/** 将要导出的选段：从 start 起、长 seconds 秒；超出音频末尾的部分导出时补静音，silent 为补静音的秒数（取到 0.1 秒） */
+export function selection(start: number, seconds: number, duration: number) {
+  const end = start + seconds
+  const silent = Math.max(0, Math.round((end - duration) * 10) / 10)
+  return { start, end, audioEnd: Math.min(duration, end), silent }
+}

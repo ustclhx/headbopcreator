@@ -1,4 +1,7 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "headbop_waveform_label": "Waveform of your audio. The highlighted part, {start} to {end}, goes into your video."
+  "headbop_waveform_label": "Audio waveform. The selected part starts at {start} and ends at {end}.",
+  "headbop_waveform_label_silent": "Audio waveform. The selected part starts at {start} and ends at {end}. The last {seconds} seconds of your video will be silent.",
+  "headbop_waveform_selected": "Selected {start}–{end}",
+  "headbop_waveform_selected_silent": "Selected {start}–{end} · last {seconds} s silent"
 }

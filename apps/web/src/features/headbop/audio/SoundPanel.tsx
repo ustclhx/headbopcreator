@@ -1,15 +1,19 @@
 // 「Sound」控件区：静音／四套内置节拍／本地音频，播放开关、起点、拍偏移与音量。
 import { Button } from '@headbopcreator/ui'
 import type { ChangeEvent } from 'react'
+import { m } from '../../../paraglide/messages.js'
+import { usePageLocale } from '../../i18n/page-locale.ts'
 import { Chip, Range } from '../controls.tsx'
 import { BEATS } from './beats.ts'
-import { formatTime } from './format-time.ts'
+import { formatSeconds, formatTime } from './format-time.ts'
 import type { SoundState } from './use-sound.ts'
 import { Waveform } from './Waveform.tsx'
-import { maxStart } from './waveform-peaks.ts'
+import { maxStart, selection } from './waveform-peaks.ts'
 
 export function SoundPanel({ sound }: { sound: SoundState }) {
   const { choice, file } = sound
+  const locale = usePageLocale()
+  const sel = file ? selection(sound.startSec, sound.segmentSeconds, file.buffer.duration) : null
 
   function onAudioFile(e: ChangeEvent<HTMLInputElement>) {
     const input = e.target.files?.[0]
@@ -66,6 +70,23 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
           <p className="truncate text-caption text-muted-foreground">
             {file.name} · {formatTime(file.buffer.duration)}
           </p>
+          {sel && (
+            <p data-testid="audio-selection" className="text-caption tabular-nums">
+              {sel.silent > 0
+                ? m.headbop_waveform_selected_silent(
+                    {
+                      start: formatTime(sel.start),
+                      end: formatTime(sel.end),
+                      seconds: formatSeconds(sel.silent),
+                    },
+                    { locale },
+                  )
+                : m.headbop_waveform_selected(
+                    { start: formatTime(sel.start), end: formatTime(sel.end) },
+                    { locale },
+                  )}
+            </p>
+          )}
           <Waveform
             file={file}
             startSec={sound.startSec}

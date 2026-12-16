@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test'
+import { message } from './fixtures.ts'
 
 // 工作台本地音频的迷你波形：上传一段脚本生成的短 WAV 后波形出现，点击、拖动波形改变起点（与起点滑杆同步）。
 
@@ -25,6 +26,16 @@ function makeWav(seconds: number, sampleRate = 22050) {
     buf.writeInt16LE(Math.round(v * 32767), 44 + i * 2)
   }
   return buf
+}
+
+/** 带参数文案的匹配式：从文案机制读原文，给定的参数按原样匹配，其余参数任意 */
+function copyPattern(key: string, params: Record<string, string>) {
+  const escaped = message(key).replace(/[.*+?^$()|[\]\\]/g, '\\$&')
+  return new RegExp(
+    `^${escaped.replace(/\\?\{(\w+)\\?\}/g, (_, name: string) =>
+      params[name] !== undefined ? params[name].replace(/[.*+?^$()|[\]\\]/g, '\\$&') : '.+',
+    )}$`,
+  )
 }
 
 /** 波形下方紧跟的起点滑杆（文字不写死，按位置找） */
@@ -60,28 +71,46 @@ test('上传本地音频后出现波形，点击与拖动波形改变起点', as
   await waveform.scrollIntoViewIfNeeded()
   const box = await waveform.boundingBox()
   if (!box) throw new Error('波形没有尺寸')
-  // 点在正中：起点约为时长的一半（6 秒 → 3 秒）
+  // 点在正中：6 秒音频 → 起点 3.0 秒，读屏描述同步
   await waveform.click({ position: { x: box.width / 2, y: box.height / 2 } })
-  await expect.poll(async () => Number(await slider.inputValue())).toBeCloseTo(3, 0)
-  const labelAtMiddle = await waveform.getAttribute('aria-label')
+  await expect(slider).toHaveValue('3')
+  await expect(waveform).toHaveAttribute(
+    'aria-label',
+    copyPattern('headbop_waveform_label', { start: '0:03.0' }),
+  )
 
-  // 从四分之一拖到四分之三：起点跟着到约 4.5 秒，读屏描述随之更新
+  // 从四分之一拖到四分之三：起点到 4.5 秒
   await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2)
   await page.mouse.down()
   await page.mouse.move(box.x + (box.width * 3) / 4, box.y + box.height / 2, { steps: 5 })
   await page.mouse.up()
-  await expect.poll(async () => Number(await slider.inputValue())).toBeCloseTo(4.5, 0)
-  await expect(waveform).not.toHaveAttribute('aria-label', labelAtMiddle ?? '')
+  await expect(slider).toHaveValue('4.5')
 
-  // 拖出右端：起点停在滑杆最大值，不越界
+  // 拖出右端：起点停在滑杆最大值，不越界；选段超出音频末尾，读屏与选段文字都说明末尾静音
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.down()
   await page.mouse.move(box.x + box.width + 80, box.y + box.height / 2, { steps: 3 })
   await page.mouse.up()
   await expect(slider).toHaveValue((await slider.getAttribute('max')) ?? '')
+  await expect(waveform).toHaveAttribute(
+    'aria-label',
+    copyPattern('headbop_waveform_label_silent', { start: '0:06.0' }),
+  )
+  await expect(page.getByTestId('audio-selection')).toHaveText(
+    copyPattern('headbop_waveform_selected_silent', { start: '0:06.0' }),
+  )
 
-  // 滑杆改回 0：波形描述跟着变（双向同步）
-  await slider.fill('0')
-  await expect(slider).toHaveValue('0')
+  // 键盘操作滑杆：波形读屏描述里的起点跟着变（滑杆 → 波形同步）
+  await slider.fill('1')
+  await slider.focus()
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft')
+  await expect(slider).toHaveValue('0.5')
+  await expect(waveform).toHaveAttribute(
+    'aria-label',
+    copyPattern('headbop_waveform_label', { start: '0:00.5' }),
+  )
+  await expect(page.getByTestId('audio-selection')).toHaveText(
+    copyPattern('headbop_waveform_selected', { start: '0:00.5' }),
+  )
   expect(errors).toEqual([])
 })

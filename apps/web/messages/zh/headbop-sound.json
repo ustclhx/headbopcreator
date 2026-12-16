@@ -1,4 +1,7 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "headbop_waveform_label": "音频波形。高亮部分（{start} 到 {end}）会放进视频。"
+  "headbop_waveform_label": "音频波形。选段从 {start} 开始，到 {end} 结束。",
+  "headbop_waveform_label_silent": "音频波形。选段从 {start} 开始，到 {end} 结束。视频末尾有 {seconds} 秒静音。",
+  "headbop_waveform_selected": "已选 {start}–{end}",
+  "headbop_waveform_selected_silent": "已选 {start}–{end} · 末尾 {seconds} 秒静音"
 }
