@@ -205,6 +205,15 @@ function countText(count: number, noun: string) {
   return `${words[count] ?? count} ${count === 1 ? noun : `${noun}s`}`
 }
 
+/** /photo-headbop-maker 的发布日期（站点地图 lastmod） */
+export const PHOTO_PAGE_PUBLISHED = '2026-12-17'
+/** /photo-headbop-maker 的照片模式示例：把本站 AI 头像示例（由原创 Shiba 贴纸生成）当作照片放进工作台照片模式截取的画面 */
+export const PHOTO_MODE_SHOTS = {
+  studio: '/examples/photo-mode-studio.webp',
+  sticker: '/examples/photo-mode-sticker-body.webp',
+  floating: '/examples/photo-mode-oval-green.webp',
+} as const
+
 const howToFaq: Faq[] = [
   {
     q: 'How long should a headbop loop be?',
@@ -321,7 +330,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'We exported every sample from a preset in the free maker. Each card shows the dimensions, file size, and, for animations, the length of that download.',
           'These examples use our original characters and built-in beats. You can use them in posts, streams, and commercial projects.',
-          'Open in Maker loads the character, motion, tempo, and background.',
+          'Open in Maker loads the character, motion, tempo, and background. Want your own pet instead? Use the [photo headbop maker](/photo-headbop-maker).',
         ],
       },
       {
@@ -332,6 +341,172 @@ export const PAGES: readonly SitePage[] = [
           'MP4 works well for video posts and editors. The MP4 examples include sound. If you choose a transparent background in the maker, MP4 exports use white.',
           'In the maker, use Download WebM if Download MP4 is unavailable. Sound depends on browser support.',
         ],
+      },
+    ],
+  },
+  {
+    path: '/photo-headbop-maker',
+    title: 'Photo Headbop Maker',
+    headTitle: 'Free Photo Headbop Maker (No Upload)',
+    label: 'Photo Headbop Maker',
+    group: 'tool',
+    updated: PHOTO_PAGE_PUBLISHED,
+    description:
+      'Make a photo of your pet nod to a beat, free in your browser. Frame the face, add a sticker outline, then export a GIF, video, or PNG. Nothing is uploaded.',
+    intro:
+      'Turn a pet photo or any picture you like into a headbop that nods on the beat. It is free, needs no account, and your photo stays on your device.',
+    sections: [
+      {
+        heading: 'How to make a photo headbop',
+        steps: [
+          {
+            name: 'Open photo mode',
+            text: 'Use the button above, or choose Your photo under Character in the headbop maker. Select Choose a photo and pick an image from your device.',
+          },
+          {
+            name: 'Frame the face',
+            text: 'Move the Zoom slider until the face fills the shape, then drag the preview to center it. Leave a little room around the ears.',
+          },
+          {
+            name: 'Pick a shape and style',
+            text: 'Choose Circle or Oval. Sticker outline adds a white border, and Cartoon body adds a drawn neck and shoulders. Turn it off for a floating head.',
+          },
+          {
+            name: 'Set the motion and tempo',
+            text: `Pick a headbop motion such as Beat Nod or Bounce. Set the tempo from ${BPM_MIN} to ${BPM_MAX} BPM with the slider or Tap tempo, or choose a built-in beat under Sound.`,
+          },
+          {
+            name: 'Choose a background',
+            text: 'Under Look, pick an aspect ratio and a background. Transparent suits GIF and PNG stickers. Green screen suits video you plan to key out in an editor.',
+          },
+          {
+            name: 'Export',
+            text: 'Download a headbop GIF, a PNG sticker, or a WebM or MP4 video. Which video formats and sound you get depends on your browser.',
+          },
+        ],
+      },
+      {
+        heading: 'What the photo controls do',
+        paragraphs: [
+          'Photo mode treats your picture as a cut-out head. The headbop maker crops it to a shape, places it on the character rig, and moves it with the same tempo math as the built-in headbop characters. Every nod lands on the beat you set, and exports always cover whole beats, so a photo headbop loops without a jump.',
+          'Zoom scales the image inside the shape, and dragging the preview moves it. Circle is the classic sticker look. Oval is narrower and taller, which suits long faces, tall ears, and hats. Sticker outline draws a white rim around the shape so the head stands out on busy or dark backgrounds.',
+          'Cartoon body draws a simple neck and shoulders under the head, so your headbop has a little body to bob on. Turn it off and the photo headbop becomes a floating head, which reads well as a small chat emote or a reaction sticker.',
+        ],
+        images: [
+          {
+            src: PHOTO_MODE_SHOTS.sticker,
+            alt: 'Shiba avatar cropped to a circle with a white sticker outline and a cartoon body on a sunburst background',
+            caption: 'Circle, Sticker outline, and Cartoon body',
+          },
+          {
+            src: PHOTO_MODE_SHOTS.floating,
+            alt: 'Shiba avatar cropped to an oval as a floating head on a green screen background',
+            caption: 'Oval with Cartoon body off, on Green screen',
+          },
+        ],
+      },
+      {
+        heading: 'Choose a photo that works',
+        paragraphs: [
+          'A good photo headbop starts with a clear face. The crop only shows a small area, so a picture that looks fine full size can turn into a blur once you zoom in on the head.',
+        ],
+        list: [
+          'Pick a front view with both eyes visible. A face turned sideways looks flat when it nods.',
+          'Use the original file, not a screenshot or a copy saved from a chat app. More pixels let you zoom in without blur.',
+          'Choose a shot taken in daylight or a bright room, with the face in focus.',
+          'Let the head fill a good part of the frame. If the face is tiny in the original, zooming in shows every pixel.',
+          'Pick a plain background. Photo mode crops to a shape and does not cut around hair or fur, so whatever sits behind the head stays inside the circle.',
+          'Use a PNG, JPG, or WebP. If an image will not open, save it in one of those formats and try again.',
+        ],
+      },
+      {
+        heading: 'Pet photo headbops',
+        paragraphs: [
+          'Pets make some of the best photo headbops: a cat that suddenly nods to a phonk beat or a dog bobbing at the right tempo gets a reaction every time. The steps are the same as for any other headbop, with a few extras.',
+          'Catch your pet looking at the camera. A squeaky toy or a treat held above the lens helps. Take a burst of shots and pick the sharpest one, since pets rarely sit still and motion blur is easy to miss on a phone screen.',
+          'Fit the ears inside the shape. Try Oval for rabbits, long-eared dogs, and cats with tall ears, and zoom out a little so the ear tips are not cut off. Dark fur loses detail in dim light, so a photo near a window usually beats one taken at night.',
+          'For a pet headbop, Beat Nod is short and snappy, Side-Tilt has the curious head tilt pets already do, and Bounce suits a hyper dog. Prefer a drawn pet? Start from one of the animal [headbop presets](/presets) or browse [headbop examples](/examples).',
+        ],
+      },
+      {
+        heading: 'Your photo stays on your device',
+        paragraphs: [
+          'In photo mode, your browser opens the image, crops it, and draws every headbop frame. Nothing is uploaded to Headbop Creator, and exports are created on your device too. Closing the tab clears the picture from the maker.',
+          'Copy share link saves the character, motion, tempo, background, and captions in the address, but not your photo or sound. Anyone who opens the link sees the same setup with a built-in character. Send the exported file instead if you want to share the photo headbop itself.',
+          'Only use photos you have permission to use, and ask before you animate someone else’s face. See our [privacy policy](/privacy) for how the site handles data.',
+        ],
+      },
+      {
+        heading: 'Exporting your photo headbop',
+        list: [
+          'GIF: plays almost anywhere and keeps a transparent background. Use a headbop GIF for chat reactions and emotes. GIFs are always silent.',
+          'PNG sticker: a still image of the head with a transparent background, ready for sticker packs, thumbnails, or overlays.',
+          'WebM or MP4: sharper and smaller than a GIF, and can include a built-in beat or your own audio where your browser supports it. Video can’t keep transparency, so a Transparent background turns white. Pick Solid, Retro, Neon, Gradient, or Green screen instead.',
+          'Green screen: export a video and key out the green in an editor or streaming app to place your photo headbop over other footage.',
+        ],
+      },
+      {
+        heading: 'Free photo mode, AI 2D Avatar, or AI Headbop Video?',
+        paragraphs: [
+          `Free photo mode keeps your picture exactly as it is and turns it into a headbop at the tempo you choose. AI 2D Avatar redraws a photo as a flat cartoon portrait; choose Animate in 2D studio to open it here in photo mode and set the tempo. AI Headbop Video animates the face itself in a silent ${AI_VIDEO_SECONDS}-second MP4, and the model sets the pace.`,
+          `Both AI modes need sign-in, upload the image for checks and generation, and use credits. ${BONUS_LINE} after email verification. Read the [AI headbop video guide](/ai-headbop-video) for photo rules, and see credit packs on the [Pricing page](/pricing).`,
+        ],
+        table: {
+          caption: 'Free photo mode compared with the AI modes',
+          head: ['', 'Free photo mode', 'AI 2D Avatar', 'AI Headbop Video'],
+          rows: [
+            [
+              'Cost',
+              'Free',
+              `${AI_CREDITS.avatar}\u00a0credits`,
+              `${AI_CREDITS.video}\u00a0credits`,
+            ],
+            ['Sign-in', 'No', 'Yes', 'Yes'],
+            ['Your photo', 'Stays on your device', 'Uploaded', 'Uploaded'],
+            [
+              'Result',
+              'GIF, PNG, WebM or MP4',
+              'Still cartoon image',
+              `Silent MP4, about ${AI_VIDEO_SECONDS}\u00a0seconds`,
+            ],
+            [
+              'Tempo',
+              `You set ${BPM_MIN}–${BPM_MAX}\u00a0BPM`,
+              'Set it in the free maker',
+              'Set by the model',
+            ],
+          ],
+        },
+      },
+    ],
+    faq: [
+      {
+        q: 'Is the photo headbop maker free?',
+        a: 'Yes. Photo mode is part of the free headbop maker: no account, no credits, and no watermark from Headbop Creator. Only the optional AI modes use credits.',
+      },
+      {
+        q: 'Is my photo uploaded anywhere?',
+        a: 'No. In photo mode your browser reads and draws the image, and the file never reaches our servers. Share links leave the picture out, so send the exported headbop if you want others to see it.',
+      },
+      {
+        q: 'Can I make my cat or dog nod?',
+        a: 'Yes. Pick a sharp shot where your pet faces the camera, zoom until the face fills the shape, and try Oval for tall ears. Turn off Cartoon body if a floating headbop suits your pet better.',
+      },
+      {
+        q: 'Why does my photo look blurry?',
+        a: 'The crop shows only a small part of the picture, so zooming in on a small image enlarges its pixels. Start from the original file, not a screenshot, and pick one where the face is in focus.',
+      },
+      {
+        q: 'Can I remove the background around the face?',
+        a: 'Photo mode crops to a circle or oval and does not cut around hair or fur. Pick a shot with a plain background. With the Transparent background, everything outside the shape is transparent in GIF and PNG exports.',
+      },
+      {
+        q: 'Can I animate an AI avatar the same way?',
+        a: 'Yes. After you make an AI 2D Avatar, choose Animate in 2D studio. The avatar opens in photo mode, where you can set the headbop tempo, motion, and background for free.',
+      },
+      {
+        q: 'Can I use a photo of someone else?',
+        a: 'Only with their permission. You are responsible for having the rights to any image you add, especially if you post the headbop.',
       },
     ],
   },

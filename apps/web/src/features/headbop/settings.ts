@@ -97,6 +97,16 @@ export function toQuery(s: Settings) {
 }
 
 /**
+ * 入口参数 mode=photo：打开工作台时直接切到「Your photo」（不弹文件选择框）。
+ * 只在进入时读一次，不属于 Settings，也不写进分享链接与回写的地址。
+ */
+export const PHOTO_START_HREF = '/?mode=photo'
+
+export function parseStartMode(searchStr: string): 'character' | 'photo' {
+  return new URLSearchParams(searchStr).get('mode') === 'photo' ? 'photo' : 'character'
+}
+
+/**
  * 地址栏的新查询串是否只是本页刚写回去的参数。路由会把 history.replaceState 也当作地址变化通知页面，
  * 回写不能当成站内跳转处理，否则会把照片模式切回内置角色。按解析后的参数比较，不受查询串格式影响。
  */

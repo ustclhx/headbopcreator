@@ -21,3 +21,22 @@ test('AI 头像载入首页后保持照片模式', async ({ page }) => {
   await expect(page.locator('#hb-mode-tab-0')).toHaveAttribute('aria-selected', 'false')
   expect(await page.evaluate((key) => sessionStorage.getItem(key), AI_PHOTO_KEY)).toBeNull()
 })
+
+// /photo-headbop-maker 的主按钮带 mode=photo 进首页：直接停在「Your photo」，不弹文件选择框，
+// 参数写回地址栏后不带 mode（分享链接不变），并且不会被切回内置角色。
+test('mode=photo 进首页直接处于照片模式', async ({ page }) => {
+  let chooserOpened = false
+  page.on('filechooser', () => {
+    chooserOpened = true
+  })
+  await page.goto('/?mode=photo')
+
+  const photoTab = page.locator('#hb-mode-tab-1')
+  await expect(photoTab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 })
+  await expect(page).toHaveURL(/[?&]c=/)
+  expect(new URL(page.url()).searchParams.has('mode')).toBe(false)
+  await page.waitForTimeout(500)
+  await expect(photoTab).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('input[type="file"][accept="image/*"]')).toHaveCount(1)
+  expect(chooserOpened).toBe(false)
+})
