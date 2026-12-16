@@ -6,8 +6,12 @@ import { BEATS, type BeatId } from './audio/beats.ts'
 import { CHARACTERS } from './characters/index.ts'
 import type { BackgroundId, StyleId } from './engine.ts'
 import { STYLES } from './engine.ts'
+import { EXAMPLE_DEF_LIST, type ExampleDefOf, type ExampleFormat } from './examples.defs.ts'
 
-export type ExampleFormat = 'gif' | 'png' | 'mp4' | 'webm'
+export type { ExampleFormat } from './examples.defs.ts'
+export type ExampleDef = ExampleDefOf<BeatId, BackgroundId>
+/** 示例定义：赋值时检查每条的节拍与背景都是真实存在的 id */
+export const EXAMPLE_DEFS: readonly ExampleDef[] = EXAMPLE_DEF_LIST
 
 export const FORMAT_LABEL: Record<ExampleFormat, string> = {
   gif: 'GIF',
@@ -21,112 +25,6 @@ export const EXAMPLES_PUBLISHED = '2026-12-15'
 
 /** 视频示例导出的拍数（工作台默认 8 拍） */
 export const EXAMPLE_VIDEO_BEATS = 8
-
-export interface ExampleDef {
-  /** 文件名主体：public/examples/<id>.<ext>，外部可能直链，已有的不改名 */
-  id: string
-  name: string
-  /** 生成用的预设：角色、动作、BPM、背景、闪光取自它（只在生成脚本里用） */
-  preset: string
-  /** 覆盖预设背景（透明贴纸） */
-  background?: BackgroundId
-  format: ExampleFormat
-  /** 视频写进文件的内置节拍；节拍的 BPM 与推荐动作须与预设一致，选中时工作台不会改动作和速度 */
-  beat?: BeatId
-  /** 按预览画面写的替代文字（规格行已给出动作、速度与格式） */
-  alt: string
-}
-
-/** 顺序即页面顺序：按品类排，覆盖全部 6 个品类与 GIF、透明 PNG、带声音视频三种导出 */
-export const EXAMPLE_DEFS: readonly ExampleDef[] = [
-  {
-    id: 'shiba-side-tilt',
-    name: 'Shiba Side-Tilt',
-    preset: 'shiba-classic',
-    format: 'gif',
-    alt: 'Shiba tilting its head against an orange sunburst',
-  },
-  {
-    id: 'capybara-vibe',
-    name: 'Capybara Vibe',
-    preset: 'capy-vibe',
-    format: 'gif',
-    alt: 'Capybara with an orange on its head, swaying on a yellow background',
-  },
-  {
-    id: 'shiba-sticker',
-    name: 'Shiba Sticker',
-    preset: 'shiba-sticker',
-    format: 'png',
-    alt: 'Shiba with a transparent background',
-  },
-  {
-    id: 'chiptune-knight',
-    name: 'Chiptune Knight',
-    preset: 'knight-chiptune',
-    format: 'gif',
-    alt: 'Pixel-art knight nodding on a purple neon grid',
-  },
-  {
-    id: 'alien-phonk',
-    name: 'Alien Phonk',
-    preset: 'alien-phonk',
-    format: 'mp4',
-    beat: 'classic-phonk',
-    alt: 'Pixel alien on a purple grid',
-  },
-  {
-    id: 'ghost-squish',
-    name: 'Ghost Squish',
-    preset: 'ghost-squash',
-    format: 'gif',
-    alt: 'Smiling ghost squishing up and down among sparkles on a purple grid',
-  },
-  {
-    id: 'stick-buddy-dance',
-    name: 'Stick Buddy Dance',
-    preset: 'stick-dance',
-    format: 'gif',
-    alt: 'Stick figure bouncing on a yellow background',
-  },
-  {
-    id: 'tv-synthwave',
-    name: 'TV Synthwave',
-    preset: 'crt-synthwave',
-    format: 'gif',
-    alt: 'TV-headed character in an orange hoodie swaying on a purple grid',
-  },
-  {
-    id: 'burger-bop',
-    name: 'Burger Bop',
-    preset: 'burger-swag',
-    format: 'gif',
-    alt: 'Burger wearing sunglasses tilting against an orange sunburst',
-  },
-  {
-    id: 'boba-bounce',
-    name: 'Boba Bounce',
-    preset: 'boba-bounce',
-    format: 'mp4',
-    beat: 'br-funk',
-    alt: 'Boba tea cup on a pink and blue gradient',
-  },
-  {
-    id: 'spring-boing',
-    name: 'Spring Boing',
-    preset: 'spring-boing',
-    format: 'gif',
-    alt: 'Smiley face bouncing on a spring against a yellow background',
-  },
-  {
-    id: 'pop-art-sticker',
-    name: 'Pop Art Sticker',
-    preset: 'pop-face-nod',
-    background: 'transparent',
-    format: 'png',
-    alt: 'Pop-art character with a square red face and a transparent background',
-  },
-]
 
 /** 生成时工作台实际应用的设置（导出后从工作台写回地址栏的查询串与按下的节拍、拍数读出） */
 export interface ExampleSettings {

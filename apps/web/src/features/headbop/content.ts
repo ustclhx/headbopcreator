@@ -16,6 +16,15 @@ export const AI_CONSENT =
 
 export const AI_CREDITS = { avatar: 3, video: 8 } as const
 
+/** AI Headbop Video 的时长（秒），与提交参数 duration 一致（structured-data.test.ts 守着） */
+export const AI_VIDEO_SECONDS = 6
+
+/** 新账号注册赠送积分，与 template.config.ts 的 billing.signupBonusCredits 一致（structured-data.test.ts 守着） */
+export const SIGNUP_BONUS_CREDITS = 10
+
+/** 积分包积分的有效天数，与售卖目录 creditExpiryDays 一致（structured-data.test.ts 守着） */
+export const PACK_CREDIT_DAYS = 365
+
 /** 分享与邀请奖励（积分）：分享每人一次；邀请人每位新朋友所得、最多计入的人数；被邀请人在注册赠送之外另得 */
 export const SHARE_EARN = { share: 3, inviter: 5, invitee: 2, maxInvites: 10 } as const
 
@@ -34,7 +43,7 @@ export const FEATURES_TABLE: Table = {
     ['Price', 'Free', `${AI_CREDITS.avatar}\u00a0credits`, `${AI_CREDITS.video}\u00a0credits`],
     ['Login', 'No', 'Google or email code', 'Google or email code'],
     ['Watermark', 'None', 'None', 'None'],
-    ['Output', 'GIF, WebM, PNG', 'PNG', 'MP4, 6s, silent'],
+    ['Output', 'GIF, WebM, PNG', 'PNG', `MP4, ${AI_VIDEO_SECONDS}s, silent`],
     ['BPM', `${BPM_MIN}–${BPM_MAX}\u00a0BPM`, '—', 'Auto'],
     [
       'Audio',
@@ -45,7 +54,7 @@ export const FEATURES_TABLE: Table = {
     ['Green screen', 'Yes, for video', '—', '—'],
     ['Processing', 'In your browser', 'Cloud', 'Cloud'],
   ],
-  note: 'New accounts get 10 free credits. If generation fails, credits are refunded automatically.',
+  note: `New accounts get ${SIGNUP_BONUS_CREDITS} free credits. If generation fails, credits are refunded automatically.`,
 }
 
 /** 站内页面首次发布日期（仓库首次提交这些页面的日期），Article 结构化数据的 datePublished */
@@ -60,14 +69,22 @@ export interface Table {
   rows: readonly (readonly string[])[]
   note?: string
 }
+export interface SectionImage {
+  src: string
+  alt: string
+  caption: string
+}
 export interface Section {
   heading: string
   paragraphs?: readonly string[]
   steps?: readonly { name: string; text: string }[]
   list?: readonly string[]
   table?: Table
-  /** 正文示例图：public 下的静态文件，统一 480 × 480，懒加载 */
-  images?: readonly { src: string; alt: string; caption: string }[]
+  /**
+   * 正文示例图：public 下的静态文件，统一 480 × 480，懒加载。
+   * 写 { example: id } 时用 /examples 的示例：名字、替代文字与 BPM 由页面从示例清单与生成记录取（site-page.tsx sectionImages）
+   */
+  images?: readonly (SectionImage | { example: string })[]
 }
 /** 正文示例图的固有尺寸，页面写进 width/height 防止版面跳动 */
 export const EXAMPLE_IMAGE_SIZE = 480
@@ -88,6 +105,8 @@ export interface SitePage {
   intro?: string
   sections: readonly Section[]
   faq?: readonly Faq[]
+  /** 正文最后一次实质修改的日期（站点地图 lastmod）；省略时用 CONTENT_UPDATED */
+  updated?: string
 }
 
 /** 每拍时长（毫秒）、4 拍与 8 拍整拍循环时长（秒）、30/24 fps 下每拍帧数 */
@@ -126,7 +145,7 @@ const homeFaq: Faq[] = [
   },
   {
     q: 'Is Headbop Creator free?',
-    a: 'Yes. The 2D headbop animation maker runs in your browser with no account and no watermark. Optional AI modes, such as photo-to-headbop video, use credits; every new account starts with 10.',
+    a: `Yes. The 2D headbop animation maker runs in your browser with no account and no watermark. Optional AI modes, such as photo-to-headbop video, use credits; every new account starts with ${SIGNUP_BONUS_CREDITS}.`,
   },
   {
     q: 'Do you upload my files or use AI?',
@@ -169,6 +188,22 @@ const homeFaq: Faq[] = [
     a: 'About a minute: pick a preset, set the tempo, and download. GIFs render in seconds, while video records in real time, so a 16-beat headbop at 120 BPM takes 8 seconds.',
   },
 ]
+
+/** /ai-headbop-video 的发布日期（站点地图 lastmod） */
+export const AI_PAGE_PUBLISHED = '2026-12-16'
+/** /ai-headbop-video 的真实 AI 2D Avatar 示例：输入是免费工作台导出的 Shiba 贴纸，输出是线上生成结果 */
+const AI_AVATAR_INPUT = '/examples/ai-avatar-input-shiba.webp'
+const AI_AVATAR_EXAMPLE = '/examples/ai-avatar-result-shiba.webp'
+/** 注册赠送积分的资格说明：只给符合条件的新账号（验邮后发放，封锁域名与重复领取除外），与首页导出卡同一句 */
+export const BONUS_LINE = `Eligible new accounts get ${SIGNUP_BONUS_CREDITS} free AI credits`
+/** 注册赠送积分够做几次 */
+const BONUS_VIDEOS = Math.floor(SIGNUP_BONUS_CREDITS / AI_CREDITS.video)
+const BONUS_AVATARS = Math.floor(SIGNUP_BONUS_CREDITS / AI_CREDITS.avatar)
+/** 「一个 / 三个 xx」：英文数字词与单复数 */
+function countText(count: number, noun: string) {
+  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
+  return `${words[count] ?? count} ${count === 1 ? noun : `${noun}s`}`
+}
 
 const howToFaq: Faq[] = [
   {
@@ -297,6 +332,174 @@ export const PAGES: readonly SitePage[] = [
           'MP4 works well for video posts and editors. The MP4 examples include sound. If you choose a transparent background in the maker, MP4 exports use white.',
           'In the maker, use Download WebM if Download MP4 is unavailable. Sound depends on browser support.',
         ],
+      },
+    ],
+  },
+  {
+    path: '/ai-headbop-video',
+    title: 'AI Headbop Video Generator',
+    label: 'AI Headbop Video',
+    group: 'tool',
+    updated: AI_PAGE_PUBLISHED,
+    description: `Turn one photo into a silent ${AI_VIDEO_SECONDS}-second MP4 or a flat 2D avatar. See what each mode costs and which photos to use.`,
+    intro: `Make a silent ${AI_VIDEO_SECONDS}-second headbop video from a photo of yourself or your pet.`,
+    sections: [
+      {
+        heading: 'How to make your video',
+        steps: [
+          {
+            name: 'Sign in',
+            text: `Use Google or an email code. ${BONUS_LINE} after email verification, enough for ${countText(BONUS_VIDEOS, 'video')} or ${countText(BONUS_AVATARS, 'avatar')}.`,
+          },
+          {
+            name: 'Choose a mode',
+            text: `Choose AI Headbop Video (${AI_CREDITS.video} credits) for a short MP4 or AI 2D Avatar (${AI_CREDITS.avatar} credits) for a still cartoon portrait.`,
+          },
+          {
+            name: 'Choose a photo',
+            text: 'Pick a PNG, JPG, or WebP with one face turned toward the camera. Your browser converts the image to JPEG and shrinks it if needed before uploading.',
+          },
+          {
+            name: 'Confirm you can use the photo',
+            text: 'Read the age and permission requirements in AI Studio and check the box before selecting Generate.',
+          },
+          {
+            name: 'Generate',
+            text: 'We check the photo first. If it passes, generation starts. A video often takes longer than an avatar, and wait times vary.',
+          },
+          {
+            name: 'Download your result',
+            text: 'Save your video or avatar. You can also open the avatar in the free 2D maker or use it to make a video.',
+          },
+        ],
+      },
+      {
+        heading: 'Video or avatar?',
+        paragraphs: [
+          'Choose AI Headbop Video to animate the face in your photo. The model aims for a gentle, rhythmic nod with a steady camera. Movement and background details can vary from clip to clip. The result is a silent MP4.',
+          'Choose AI 2D Avatar for a still cartoon portrait. It aims for bold outlines, flat colors and a simple background. Use the image as a sticker or profile picture, or animate it in the free 2D maker.',
+          'If you are not sure which one you want, start with the avatar. It costs less, and from the result you can still go on to make a video without uploading the photo again.',
+        ],
+        table: {
+          caption: 'AI Headbop Video compared with AI 2D Avatar',
+          head: ['', 'AI Headbop Video', 'AI 2D Avatar'],
+          rows: [
+            ['Credits per run', `${AI_CREDITS.video} credits`, `${AI_CREDITS.avatar} credits`],
+            ['Result', `Silent MP4, about ${AI_VIDEO_SECONDS} seconds`, 'Still cartoon image'],
+            ['Wait', 'Usually longer', 'Usually shorter'],
+            ['After download', 'Add music in a video editor', 'Use it as a sticker or animate it'],
+          ],
+          note: 'If generation fails, we return the credits reserved for that run.',
+        },
+      },
+      {
+        heading: 'A Shiba sticker becomes an avatar',
+        paragraphs: [
+          'We exported our Shiba sticker from the free 2D maker and used it to generate this avatar. The result faces forward and keeps the red bandana.',
+          'In AI Studio, choose “Animate in 2D studio” to set the avatar’s tempo, motion and background. Choose “Turn into AI video” to reuse the same image, then select Generate again.',
+        ],
+        images: [
+          {
+            src: AI_AVATAR_INPUT,
+            alt: 'Shiba sticker with a tilted head and a red bandana',
+            caption: 'Before: Shiba sticker from the free 2D maker',
+          },
+          {
+            src: AI_AVATAR_EXAMPLE,
+            alt: 'Front-facing Shiba avatar on a white background',
+            caption: `After: AI 2D Avatar (${AI_CREDITS.avatar} credits)`,
+          },
+        ],
+      },
+      {
+        heading: 'How to choose a photo',
+        paragraphs: [
+          'For an AI headbop video, start with a clear, front-facing photo in good light.',
+        ],
+        list: [
+          'Pick a photo of one person or one pet so there is a clear face to animate.',
+          'Choose a front view with both eyes visible. A masked or shadowed face may be rejected.',
+          'Frame the head and shoulders, with a little space above the head for movement.',
+          'Use daylight or a bright room, and make sure the face is in focus.',
+          'Use a simple background so the face stands out.',
+          'For a pet photo, try a dog or cat looking toward the camera.',
+        ],
+      },
+      {
+        heading: 'Which photos you can use',
+        paragraphs: [
+          'Before generating, confirm you meet the age and permission requirements shown in AI Studio. Read the full photo rules in our [Terms of Use](/terms).',
+          'Use a photo you have permission to upload. Everyday family and pet photos can be used if they meet the photo rules. Photos of public figures or with nudity, sexual content or graphic violence are rejected.',
+          'New uploads are checked before generation. If we can’t confirm a photo meets the rules, we stop before reserving any credits. If the check is unavailable, try again in a few minutes. Our generation provider also applies its safety filters.',
+          'Photos you choose in the free 2D maker stay on your device.',
+        ],
+      },
+      {
+        heading: 'What happens to your photo',
+        paragraphs: [
+          'Before anything leaves your device, your browser redraws the photo as a JPEG. That also drops the camera details stored in the original file, such as the date and location.',
+          'We store uploads and results in your account. Cloudflare Workers AI checks new uploads. If a photo passes, we send it to fal.ai for generation. You can delete your account in settings.',
+          'When you reuse your own avatar for video, we skip the second photo check. The generation provider still applies its safety filters. See our [privacy policy](/privacy).',
+        ],
+      },
+      {
+        heading: 'Credits and pricing',
+        paragraphs: [
+          `A video costs ${AI_CREDITS.video} credits and an avatar costs ${AI_CREDITS.avatar}. ${BONUS_LINE} after email verification. AI Studio shows your balance and the cost before you generate.`,
+          `Buy a one-time credit pack if you need more. Pack credits expire ${PACK_CREDIT_DAYS} days after purchase. See current prices on the [Pricing page](/pricing). A rejected upload costs 0 credits. If generation fails, we return the credits reserved for that run.`,
+          'See Share & Earn in the [Terms of Use](/terms) for referral credit eligibility.',
+        ],
+      },
+      {
+        heading: 'Adding music to an AI headbop video',
+        paragraphs: [
+          'The AI clip has no audio track, which leaves the soundtrack up to you. Open the clip in a video editor that supports MP4 and add a soundtrack.',
+          `Because the clip is about ${AI_VIDEO_SECONDS} seconds long, you can repeat it a few times on the timeline for a longer post. Try nudging the audio left or right until the nods feel right with the music, since the model sets its own pace. Only use music you have the rights to share.`,
+        ],
+      },
+      {
+        heading: 'When to use the free 2D maker',
+        paragraphs: [
+          'Choose an AI headbop video when you want to animate a face directly from a photo. The model sets the pace, and the clip is silent.',
+          `Use the free 2D maker if you want to pick the tempo, from ${BPM_MIN} to ${BPM_MAX} beats per minute. Add a built-in beat or your own audio and animate a character, photo or avatar. Save a GIF or transparent PNG, or export a video with audio if your browser supports it. You can use the maker without an account.`,
+          'What you can export depends on your browser. GIF and PNG work in current browsers. WebM and MP4 need video encoding support, and MP4 only appears where your browser can make it. If your browser can export video but can’t add sound, the maker can save a silent clip and will let you know. If video export is unavailable, save a GIF.',
+          'To time a cartoon avatar to a specific song, make the avatar in AI Studio, then choose “Animate in 2D studio” and set the tempo there.',
+        ],
+        images: [{ example: 'shiba-side-tilt' }, { example: 'capybara-vibe' }],
+      },
+    ],
+    faq: [
+      {
+        q: 'What is an AI headbop video?',
+        a: `It is a short, silent MP4 that animates a nod from one photo. The video lasts about ${AI_VIDEO_SECONDS} seconds.`,
+      },
+      {
+        q: 'How much does a video cost?',
+        a: `A video costs ${AI_CREDITS.video} credits. ${BONUS_LINE} after email verification, enough for ${countText(BONUS_VIDEOS, 'video')}. You can also use the free 2D maker.`,
+      },
+      {
+        q: 'Can I add music?',
+        a: 'The AI clip is silent. Add a soundtrack in a video editor, or use the free 2D maker to export with audio in a supported browser.',
+      },
+      {
+        q: 'Can I set the tempo?',
+        a: `The AI video model sets the pace. To choose a tempo from ${BPM_MIN} to ${BPM_MAX} beats per minute, use the free 2D maker.`,
+      },
+      {
+        q: 'Why was my photo rejected?',
+        a: 'The check may flag a photo for content that breaks the rules, or because a face isn’t clear enough to review. Try a clear photo you have permission to use. Rejected uploads use no credits.',
+      },
+      {
+        q: 'Can I use a photo of a friend?',
+        a: 'Yes, with their permission and if the photo meets the upload rules.',
+      },
+      {
+        q: 'What happens if generation fails?',
+        a: 'We automatically return the credits reserved for that run. You can try again.',
+      },
+      {
+        q: 'Is there a watermark?',
+        a: 'Headbop Creator adds no watermark to videos, avatars or free 2D exports.',
       },
     ],
   },
@@ -556,7 +759,7 @@ export const PAGES: readonly SitePage[] = [
           'The 2D maker is free to use; optional AI modes use paid credits. The service is provided as is, without warranties.',
           'The built-in characters and built-in beats are original to this site (beats are synthesized in your browser) and are free to use in your exports, including commercially. Exports and AI results you generate are yours to use, provided you have the rights to any photo or audio file you add—you are responsible for the copyright and licensing of your own files.',
           `AI modes: Before each upload, you must confirm the statement “${AI_CONSENT}” Photos of celebrities or public figures, and nudity, sexual, or violent content are not allowed. We check every photo automatically before generating and reject it if we can’t confirm it’s allowed; rejected photos use no credits. We may remove content and close accounts that break these rules.`,
-          'Credit packs are one-time purchases and expire 365 days after purchase. You can request a refund within 30 days of payment (subject to review); used credits are non-refundable. If an AI run fails, its credits are returned in full.',
+          `Credit packs are one-time purchases and expire ${PACK_CREDIT_DAYS} days after purchase. You can request a refund within 30 days of payment (subject to review); used credits are non-refundable. If an AI run fails, its credits are returned in full.`,
           `Share & Earn: Accounts with Google sign-in get ${SHARE_EARN.share} free credits the first time they share (once per person). When someone creates their first account with Google through your invite link, you get ${SHARE_EARN.inviter} credits and they get ${SHARE_EARN.invitee} bonus credits, up to ${SHARE_EARN.maxInvites} friends. Accounts that only use email-code sign-in can’t earn share or invite credits. Signing in to an existing account, deleting and recreating an account, and inviting yourself don’t count. We may remove credits and close accounts that abuse these rewards.`,
           'Do not use the site to break the law or to overload the service.',
           `We may update these terms from time to time. Last updated ${CONTENT_UPDATED}.`,

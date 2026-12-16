@@ -154,6 +154,13 @@ test('private pages are noindex and guide pages ship JSON-LD in the served HTML'
     expect(file.status(), item.contentUrl).toBe(200)
     expect(file.headers()['content-type'], item.contentUrl).toContain(item.encodingFormat)
   }
+  // /ai-headbop-video：预渲染 HTML 直出 WebApplication、FAQPage 与面包屑
+  const aiVideo = await jsonLd('/ai-headbop-video')
+  for (const type of ['WebApplication', 'FAQPage', 'BreadcrumbList'])
+    expect(
+      aiVideo.some((item) => item['@type'] === type),
+      type,
+    ).toBe(true)
   // 首页带预设参数时 canonical 仍是不带参数的首页
   const preset = await request.get('/?c=shiba&s=classic&bpm=120&bg=radial')
   const canonical = (await preset.text()).match(/<link rel="canonical" href="([^"]+)"/)?.[1]

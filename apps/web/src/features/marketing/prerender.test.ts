@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { PAGES } from '../headbop/content.ts'
 import { isPrerenderedPath, prerenderEntryPages } from './prerender.ts'
 
 const locales = ['en', 'zh']
@@ -11,6 +12,10 @@ describe('预渲染范围（tasks.md 3.1、3.3）', () => {
     for (const path of ['/legal/refund', '/zh/legal/privacy', '/docs', '/zh/docs/configuration']) {
       expect(isPrerenderedPath(path, locales), path).toBe(true)
     }
+  })
+
+  it('content.ts 的每个站内页都预渲染（新页漏加预渲染范围时失败）', () => {
+    for (const page of PAGES) expect(isPrerenderedPath(page.path, locales), page.path).toBe(true)
   })
 
   it('依赖数据库或会话的页面不预渲染', () => {

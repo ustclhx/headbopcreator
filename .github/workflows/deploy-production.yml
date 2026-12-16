@@ -187,10 +187,10 @@ jobs:
       - name: Confirm deployment health and version
         run: node scripts/staging/wait-healthy.mjs "$PRODUCTION_URL/api/health" "$DEPLOY_SHA"
 
-      # 10 个预渲染页与爬虫文件静态先发，数据库不可达时也必须可用
+      # 11 个预渲染页与爬虫文件静态先发，数据库不可达时也必须可用
       - name: Smoke test static pages
         run: |
-          for path in / /presets /examples /how-to-make-headbop-animation /vector-headbop-guide /gif-export-tips /about /privacy /terms /contact /robots.txt /llms.txt /llms-full.txt /sitemap.xml; do
+          for path in / /presets /examples /ai-headbop-video /how-to-make-headbop-animation /vector-headbop-guide /gif-export-tips /about /privacy /terms /contact /robots.txt /llms.txt /llms-full.txt /sitemap.xml; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "$PRODUCTION_URL$path")
             echo "$code $path"
             test "$code" = 200
