@@ -106,7 +106,8 @@ function pickVideoMime() {
 export default function HeadbopStudio() {
   const locale = usePageLocale()
   const searchStr = useLocation({ select: (l) => l.searchStr })
-  // 首轮渲染用默认值，与预渲染的 HTML 一致；挂载后再读查询串（避免水合不一致）
+  // 首轮渲染用默认值，与预渲染的 HTML 一致；挂载后再读查询串（避免水合不一致）。
+  // 预渲染 HTML 不知道地址参数，所以读到参数（applied）之前各选项一律不显示选中，免得先亮默认档再跳到参数档
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
   const [applied, setApplied] = useState(false)
   const [mode, setMode] = useState<'character' | 'photo'>('character')
@@ -451,7 +452,7 @@ export default function HeadbopStudio() {
       download(blob, `${baseName}.gif`)
       reportExport('gif', false)
       setStatus(
-        `GIF saved${sound.choice === 'mute' ? '' : ' (no sound)'} · ${w}×${h} · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`,
+        `GIF saved · ${w} × ${h} px · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB${sound.choice === 'mute' ? '' : ' · no sound'}`,
       )
     } catch {
       setStatus('Couldn’t export GIF. Try again or use another browser.')
@@ -754,7 +755,7 @@ export default function HeadbopStudio() {
           {TEMPO_PRESETS.map((t) => (
             <Chip
               key={t.label}
-              active={settings.bpm === t.bpm && (!t.style || settings.s === t.style)}
+              active={applied && settings.bpm === t.bpm && (!t.style || settings.s === t.style)}
               onClick={() =>
                 setSettings((s) => ({ ...s, bpm: t.bpm, ...(t.style && { s: t.style }) }))
               }
@@ -790,7 +791,7 @@ export default function HeadbopStudio() {
                 {CATEGORIES.map((c) => (
                   <Chip
                     key={c.id}
-                    active={c.id === category}
+                    active={applied && c.id === category}
                     onClick={() => setPickedCategory(c.id)}
                     label={c.name}
                   >
@@ -803,14 +804,14 @@ export default function HeadbopStudio() {
                   <button
                     key={ch.id}
                     type="button"
-                    aria-pressed={settings.c === ch.id}
+                    aria-pressed={applied && settings.c === ch.id}
                     aria-label={ch.name}
                     title={ch.name}
                     onClick={() => set('c', ch.id)}
                     className={cn(
                       'grid aspect-square size-16 shrink-0 place-items-center rounded-xl bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring) sm:size-auto',
                     )}
-                    style={settings.c === ch.id ? SELECTED_TILE : undefined}
+                    style={applied && settings.c === ch.id ? SELECTED_TILE : undefined}
                   >
                     <CharacterFace id={ch.id} className="size-full" />
                   </button>
@@ -871,7 +872,11 @@ export default function HeadbopStudio() {
         <Group title="Motion">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {STYLES.map((st) => (
-              <Chip key={st.id} active={settings.s === st.id} onClick={() => set('s', st.id)}>
+              <Chip
+                key={st.id}
+                active={applied && settings.s === st.id}
+                onClick={() => set('s', st.id)}
+              >
                 {st.name}
               </Chip>
             ))}
@@ -913,7 +918,11 @@ export default function HeadbopStudio() {
           </Tabs>
           <div className="flex flex-wrap gap-2">
             {BACKGROUNDS.map((b) => (
-              <Chip key={b.id} active={settings.bg === b.id} onClick={() => set('bg', b.id)}>
+              <Chip
+                key={b.id}
+                active={applied && settings.bg === b.id}
+                onClick={() => set('bg', b.id)}
+              >
                 {b.name}
               </Chip>
             ))}
@@ -988,7 +997,7 @@ export default function HeadbopStudio() {
             </span>
             <fieldset aria-labelledby="hb-gif-size" className="flex gap-2">
               {GIF_SIZES.map((n) => (
-                <Chip key={n} active={settings.gif === n} onClick={() => set('gif', n)}>
+                <Chip key={n} active={applied && settings.gif === n} onClick={() => set('gif', n)}>
                   {n} px
                 </Chip>
               ))}

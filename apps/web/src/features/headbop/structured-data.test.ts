@@ -395,4 +395,22 @@ describe('/headbop-gif-maker', () => {
       ])
     }
   })
+
+  it('配图默认显示的静图是同尺寸的 WebP（GIF 第一帧），点 Play 才播放 GIF', () => {
+    for (const image of Object.values(GIF_PAGE_IMAGES)) {
+      const file = new URL(`../../../public${image.still}`, import.meta.url)
+      expect(existsSync(file), image.still).toBe(true)
+      const bytes = new Uint8Array(readFileSync(file))
+      const tag = (at: number, n: number) => String.fromCharCode(...bytes.subarray(at, at + n))
+      expect([tag(0, 4), tag(8, 4)]).toEqual(['RIFF', 'WEBP'])
+      const view = new DataView(bytes.buffer)
+      const u24 = (at: number) => view.getUint16(at, true) + (bytes[at + 2]! << 16)
+      // 有透明通道时是 VP8X 扩展头（画布宽高减一，各 24 位），否则是有损 VP8 帧头（各 14 位）
+      const size =
+        tag(12, 4) === 'VP8X'
+          ? [u24(24) + 1, u24(27) + 1]
+          : [view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff]
+      expect(size, image.still).toEqual([image.width, image.height])
+    }
+  })
 })

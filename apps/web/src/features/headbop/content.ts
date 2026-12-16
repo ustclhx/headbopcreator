@@ -329,7 +329,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'We exported every sample from a preset in the free maker. Each card shows the dimensions, file size, and, for animations, the length of that download.',
           'These examples use our original characters and built-in beats. You can use them in posts, streams, and commercial projects.',
-          'Open in Maker loads the character, motion, tempo, and background. Want to animate a photo of your pet? Try the [photo headbop maker](/photo-headbop-maker). Need a small emote? Use the [headbop GIF maker](/headbop-gif-maker).',
+          'Open in Maker loads the character, motion, tempo, and background. Want to animate a photo of your pet? Try the [photo headbop maker](/photo-headbop-maker). Want to make a 128 px emote? Try the [headbop GIF maker](/headbop-gif-maker).',
         ],
       },
       {
@@ -364,7 +364,7 @@ export const PAGES: readonly SitePage[] = [
     group: 'tool',
     updated: GIF_PAGE_PUBLISHED,
     description:
-      'Make a looping headbop GIF in your browser. Free, no sign-up, no watermark. Save a transparent GIF, a 128 px emote, or a PNG sticker.',
+      'Make a looping headbop GIF from a character or photo. Save a transparent GIF, a 128 px emote, or a PNG sticker. Free, with no watermark.',
     sections: [],
   },
   {
@@ -726,13 +726,13 @@ export const PAGES: readonly SitePage[] = [
           'Lower the frame rate first: 15 fps halves the size of a 30 fps GIF and a nod still reads clearly.',
           'Use a solid or transparent background—gradients add colors and increase file size.',
           'Loop exactly 4 beats instead of 8.',
-          'For emotes, set GIF size to 128 px in the maker if a chat app rejects larger files.',
+          'For a square emote, choose 1:1 and set GIF size to 128 px. Check your app’s file limits before uploading.',
         ],
       },
       {
         heading: 'When to use WebM or MP4',
         paragraphs: [
-          'WebM is usually 5 to 10 times smaller than a GIF of the same clip and keeps smooth edges and full color. Use it for websites, video editors and anywhere a video file is accepted. Use GIF where only images are allowed, such as emoji slots, or when you need a transparent background. To make one, start with the [headbop GIF maker](/headbop-gif-maker).',
+          'WebM is usually 5 to 10 times smaller than a GIF of the same clip and keeps smooth edges and full color. Use it for websites, video editors and anywhere a video file is accepted. Use GIF where only images are allowed, such as emoji slots, or when you need a transparent background. To make a GIF, open the [headbop GIF maker](/headbop-gif-maker).',
           'Need sound? GIFs are always silent. WebM and MP4 exports (MP4 appears where your browser supports it) can include a built-in beat or your local audio for 8, 16, or 24 beats. Sound needs one of the browsers that support WebCodecs audio encoding; in other browsers the video is saved without sound and the maker tells you. Choose MP4 for phones and social apps that don’t accept WebM.',
         ],
       },
