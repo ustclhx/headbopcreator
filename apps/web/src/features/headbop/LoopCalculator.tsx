@@ -4,7 +4,6 @@ import { Button, buttonVariants, Input, Label } from '@headbopcreator/ui'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import { EXPORT_FPS } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
-import { Chip } from './controls.tsx'
 import {
   BEAT_CHOICES,
   CALC_BEATS_MAX,
@@ -149,14 +148,17 @@ export function LoopCalculator() {
           <legend className="mb-1.5 font-medium text-body">Frame rate</legend>
           <div className="flex flex-wrap gap-2">
             {FPS_CHOICES.map((value) => (
-              <Chip
+              <Button
                 key={value}
-                active={fps === value}
+                type="button"
+                size="sm"
+                variant={fps === value ? 'primary' : 'secondary'}
+                aria-pressed={fps === value}
+                aria-label={`${value} fps`}
                 onClick={() => setFps(value)}
-                label={`${value} fps`}
               >
                 {value} fps
-              </Chip>
+              </Button>
             ))}
           </div>
           <p className="text-caption text-muted-foreground">

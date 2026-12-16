@@ -1,8 +1,7 @@
 // /bpm-to-loop-calculator 的完整正文：只由本页路由按需加载（loader 里动态 import）和抓取文件生成脚本使用，
 // 不进所有路由共用的 content.ts 目录。正文里的数字全部由计算器同一组函数算出，不手写。
-import { EXPORT_FPS } from './audio/export-length.ts'
+import { EXPORT_FPS, GIF_MIN_DELAY_CS } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN, BPM_PAGE_PATH, type SitePage, sitePage } from './content.ts'
-import { GIF_MIN_DELAY_CS } from './gif.ts'
 import {
   CALC_BPM_MAX,
   CALC_BPM_MIN,

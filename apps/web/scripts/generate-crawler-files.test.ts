@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { BPM_PAGE } from '../src/features/headbop/bpm-page.ts'
 import {
   AI_PAGE_PUBLISHED,
+  BPM_PAGE_PUBLISHED,
   CONTENT_UPDATED,
   GIF_PAGE_PUBLISHED,
   PAGES,
@@ -79,5 +81,21 @@ describe('/headbop-gif-maker 可被发现', () => {
     expect(gif).toContain(`](${SITE_URL}/gif-export-tips)`)
     expect(sectionOf(`${SITE_URL}/examples`)).toContain(`](${page})`)
     expect(sectionOf(`${SITE_URL}/gif-export-tips`)).toContain(`](${page})`)
+  })
+})
+
+describe('/bpm-to-loop-calculator 可被发现', () => {
+  it('站点地图 lastmod 用页面自己的日期，llms.txt 有链接，llms-full.txt 合成了完整正文；指南与 GIF 页正文链到本页', () => {
+    const page = `${SITE_URL}/bpm-to-loop-calculator`
+    expect(sitemapXml()).toContain(`<loc>${page}</loc><lastmod>${BPM_PAGE_PUBLISHED}</lastmod>`)
+    expect(llmsTxt()).toContain(`](${page}):`)
+    const full = llmsFullTxt()
+    const sectionOf = (url: string) =>
+      full.split(/^## /m).find((chunk) => chunk.includes(`\nURL: ${url}\n`)) ?? ''
+    const bpm = sectionOf(page)
+    for (const section of BPM_PAGE.sections) expect(bpm).toContain(`### ${section.heading}`)
+    for (const item of BPM_PAGE.faq ?? []) expect(bpm).toContain(`Q: ${item.q}`)
+    expect(sectionOf(`${SITE_URL}/how-to-make-headbop-animation`)).toContain(`](${page})`)
+    expect(sectionOf(`${SITE_URL}/headbop-gif-maker`)).toContain(`](${page})`)
   })
 })

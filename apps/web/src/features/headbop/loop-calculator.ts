@@ -1,9 +1,8 @@
 // /bpm-to-loop-calculator 的计算：BPM、拍数、帧率 → 循环时长、帧数、取整漂移与 GIF 帧延时。
-// 取整与工作台导出同一公式（export-length.ts 的 framesAt / exportFrames），GIF 延时与工作台 GIF 导出同一公式（gif.ts）。
+// 取整与工作台导出同一公式（export-length.ts 的 framesAt / exportFrames），GIF 延时与工作台 GIF 导出同一公式（同文件的 gifDelayCs）。
 // 只由本页路由与本页正文使用，不要从首页或共享组件导入。
-import { beatsToSeconds, EXPORT_FPS, framesAt } from './audio/export-length.ts'
+import { beatsToSeconds, EXPORT_FPS, framesAt, gifDelayCs } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
-import { gifDelayCs } from './gif.ts'
 
 /** 计算器接受的 BPM 比工作台宽；超出工作台范围时提示打开后会被限制 */
 export const CALC_BPM_MIN = 40

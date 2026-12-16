@@ -13,14 +13,6 @@ export interface GifOptions {
   transparent: boolean
 }
 
-/** GIF 帧延时只能以 1/100 秒计：均分后取整，且不低于 2（更短的延时有些浏览器会放慢播放） */
-export const GIF_MIN_DELAY_CS = 2
-
-/** 工作台 GIF 导出与 /bpm-to-loop-calculator 共用：seconds 秒分成 frames 帧时每帧写进文件的延时 */
-export function gifDelayCs(seconds: number, frames: number) {
-  return Math.max(GIF_MIN_DELAY_CS, Math.round((seconds * 100) / frames))
-}
-
 function buildPalette(frames: GifFrame[], transparent: boolean) {
   const hist = new Uint32Array(32768)
   for (const f of frames) {

@@ -22,6 +22,7 @@ import {
   EXPORT_FPS,
   exportAudioSeconds,
   exportFrames,
+  gifDelayCs,
 } from './audio/export-length.ts'
 import { SoundPanel } from './audio/SoundPanel.tsx'
 import { useSound } from './audio/use-sound.ts'
@@ -56,7 +57,7 @@ import {
   STYLES,
   type StyleId,
 } from './engine.ts'
-import { encodeGif, gifDelayCs } from './gif.ts'
+import { encodeGif } from './gif.ts'
 import { startGoogleSignIn } from './google-sign-in.ts'
 import { PostExportCard } from './PostExportCard.tsx'
 import { CharacterFace } from './PresetThumb.tsx'

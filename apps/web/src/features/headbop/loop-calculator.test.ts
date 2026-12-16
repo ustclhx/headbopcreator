@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { beatsToSeconds, EXPORT_FPS, exportFrames } from './audio/export-length.ts'
+import { beatsToSeconds, EXPORT_FPS, exportFrames, gifDelayCs } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
-import { gifDelayCs } from './gif.ts'
 import {
   CALC_BPM_MAX,
   CALC_BPM_MIN,
