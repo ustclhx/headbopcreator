@@ -23,7 +23,7 @@ test('AI 头像载入首页后保持照片模式', async ({ page }) => {
 })
 
 // 从 /photo-headbop-maker 点真实主按钮进首页：直接停在「Your photo」，不弹文件选择框，
-// 参数写回地址栏后不带 mode，并且不会被切回内置角色。选一张照片后复制分享链接，
+// 参数写回地址栏后不带 mode，并且不会被切回内置角色。选一张照片、再选一个内置节拍后复制分享链接，
 // 链接只带工作台设置（settings.ts 的 toQuery），不带 mode、照片与声音。
 const SHARE_KEYS = new Set(['c', 's', 'bpm', 'amp', 'bg', 'bc', 'r', 'top', 'bot', 'fx', 'ref'])
 
@@ -48,6 +48,11 @@ test('从照片页主按钮进入照片模式，分享链接不带 mode、照片
   await page
     .locator('input[type="file"][accept="image/*"]')
     .setInputFiles('public/examples/ai-avatar-result-shiba.webp')
+  // 复制前先选中一个内置节拍：选了声音也不能写进分享链接
+  const beat = page.getByRole('button', { name: /, \d+ BPM$/ }).first()
+  await beat.scrollIntoViewIfNeeded()
+  await beat.click()
+  await expect(beat).toHaveAttribute('aria-pressed', 'true')
   await page.getByTestId('share-copy').first().click()
   const copied = await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
