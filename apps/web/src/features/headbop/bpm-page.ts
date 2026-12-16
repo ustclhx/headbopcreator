@@ -55,7 +55,7 @@ const cleanTempoList = FPS_CHOICES.map(
 export const BPM_PAGE: SitePage = {
   ...sitePage(BPM_PAGE_PATH),
   intro:
-    'Enter a tempo, a beat count, and a frame rate to get the exact loop length in seconds and frames. See how much rounding to whole frames shifts the loop, then open the maker at the same BPM.',
+    'Enter a tempo, a beat count, and a frame rate to get the exact loop length in seconds and frames. See how much rounding to whole frames shifts the loop, then open the maker.',
   sections: [
     {
       heading: 'How to use the BPM loop calculator',
@@ -78,7 +78,7 @@ export const BPM_PAGE: SitePage = {
         },
         {
           name: 'Open the maker',
-          text: 'Select Open in maker to start the headbop maker at the same tempo. The address bar keeps your numbers, so you can copy the link and share the result.',
+          text: `Select Open in maker to start the headbop maker at your tempo. Tempos outside ${BPM_MIN}–${BPM_MAX} BPM open at the nearest one the maker supports. The address bar keeps your numbers, so you can copy the link and share the result.`,
         },
       ],
     },

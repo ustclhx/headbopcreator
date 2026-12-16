@@ -70,8 +70,8 @@ export function LoopCalculator() {
       <h2 id={`${ids.bpm}-title`} className="sr-only">
         Calculator
       </h2>
-      <div className="grid gap-5">
-        <div className="grid gap-2">
+      <div className="grid gap-4">
+        <div className="grid gap-1.5">
           <Label htmlFor={ids.bpm}>Tempo (BPM)</Label>
           <Input
             id={ids.bpm}
@@ -84,11 +84,13 @@ export function LoopCalculator() {
             onChange={(e) => setBpmText(e.target.value)}
             aria-invalid={!bpmOk}
             aria-describedby={ids.bpmHint}
-            className="max-w-40 tabular-nums"
+            className="max-w-40 border-muted-foreground tabular-nums"
           />
           <p
             id={ids.bpmHint}
-            className={bpmOk ? 'text-caption text-muted-foreground' : 'text-caption text-destructive'}
+            className={
+              bpmOk ? 'text-caption text-muted-foreground' : 'text-caption text-destructive'
+            }
           >
             {bpmOk
               ? `${CALC_BPM_MIN}–${CALC_BPM_MAX} BPM`
@@ -96,7 +98,7 @@ export function LoopCalculator() {
           </p>
         </div>
 
-        <div className="grid gap-2">
+        <div className="grid gap-1.5">
           <Label htmlFor={ids.beats}>Beats</Label>
           <div className="flex flex-wrap items-center gap-2">
             <Input
@@ -110,18 +112,26 @@ export function LoopCalculator() {
               onChange={(e) => setBeatsText(e.target.value)}
               aria-invalid={!beatsOk}
               aria-describedby={ids.beatsHint}
-              className="max-w-20 tabular-nums"
+              className="max-w-20 border-muted-foreground tabular-nums"
             />
-            {BEAT_CHOICES.map((n) => (
-              <Chip
-                key={n}
-                active={beatsOk && beats === n}
-                onClick={() => setBeatsText(String(n))}
-                label={`${n} beats`}
-              >
-                {n}
-              </Chip>
-            ))}
+            {/* 预设与输入框同一行时同高（鼠标 36、触屏 44）；放不下时五个预设整组换行 */}
+            <div className="flex gap-2">
+              {BEAT_CHOICES.map((n) => {
+                const active = beatsOk && beats === n
+                return (
+                  <Button
+                    key={n}
+                    type="button"
+                    variant={active ? 'primary' : 'secondary'}
+                    aria-pressed={active}
+                    aria-label={`${n} beats`}
+                    onClick={() => setBeatsText(String(n))}
+                  >
+                    {n}
+                  </Button>
+                )
+              })}
+            </div>
           </div>
           <p
             id={ids.beatsHint}
@@ -135,8 +145,8 @@ export function LoopCalculator() {
           </p>
         </div>
 
-        <fieldset className="grid gap-2">
-          <legend className="mb-2 font-medium text-body">Frame rate</legend>
+        <fieldset className="grid gap-1.5">
+          <legend className="mb-1.5 font-medium text-body">Frame rate</legend>
           <div className="flex flex-wrap gap-2">
             {FPS_CHOICES.map((value) => (
               <Chip
@@ -159,17 +169,17 @@ export function LoopCalculator() {
         {result && input ? (
           <>
             <dl className="grid gap-3 sm:grid-cols-2">
-              <Stat label="One beat" value={`${fixed(result.beatMs, 1)} ms`} />
               <Stat label="Loop length" value={seconds3(result.loopSeconds)} />
-              <Stat
-                label="Exact frames"
-                value={fixed(result.exactFrames, 2)}
-                note={`${fixed(result.framesPerBeat, 2)} frames per beat`}
-              />
               <Stat
                 label="Rounded"
                 value={`${result.frames} frames`}
                 note={`Plays for ${seconds3(result.frameSeconds)}`}
+              />
+              <Stat label="One beat" value={`${fixed(result.beatMs, 1)} ms`} />
+              <Stat
+                label="Exact frames"
+                value={fixed(result.exactFrames, 2)}
+                note={`${fixed(result.framesPerBeat, 2)} frames per beat`}
               />
               <Stat
                 label="Drift per loop"
@@ -240,13 +250,9 @@ function MakerAction({ bpm }: { bpm: number | null }) {
         ? ` For a slow song, try double-time: ${fixed(double, 1)} BPM.`
         : ''
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-1.5">
       <div>
-        <a
-          href={makerLink(bpm)}
-          data-link-zone="action"
-          className={buttonVariants({ size: 'lg' })}
-        >
+        <a href={makerLink(bpm)} data-link-zone="action" className={buttonVariants({ size: 'lg' })}>
           Open in maker at {opened} BPM
         </a>
       </div>
