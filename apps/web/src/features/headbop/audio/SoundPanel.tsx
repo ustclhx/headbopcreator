@@ -1,18 +1,27 @@
 // 「Sound」控件区：静音／四套内置节拍／本地音频，播放开关、起点、拍偏移与音量。
 import { Button } from '@headbopcreator/ui'
 import type { ChangeEvent } from 'react'
+import { usePageLocale } from '../../i18n/page-locale.ts'
 import { Chip, Range } from '../controls.tsx'
 import { BEATS } from './beats.ts'
+import { exportAudioSeconds } from './export-length.ts'
+import { formatTime } from './format-time.ts'
+import { selectionCopy } from './selection-copy.ts'
 import type { SoundState } from './use-sound.ts'
-
-function formatTime(sec: number) {
-  const m = Math.floor(sec / 60)
-  const s = sec - m * 60
-  return `${m}:${s.toFixed(1).padStart(4, '0')}`
-}
+import { Waveform } from './Waveform.tsx'
+import { maxStart, selection } from './waveform-peaks.ts'
 
 export function SoundPanel({ sound }: { sound: SoundState }) {
   const { choice, file } = sound
+  const locale = usePageLocale()
+  const sel = file
+    ? selection(
+        sound.startSec,
+        exportAudioSeconds(sound.segmentSeconds),
+        file.buffer.length,
+        file.buffer.sampleRate,
+      )
+    : null
 
   function onAudioFile(e: ChangeEvent<HTMLInputElement>) {
     const input = e.target.files?.[0]
@@ -69,11 +78,24 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
           <p className="truncate text-caption text-muted-foreground">
             {file.name} · {formatTime(file.buffer.duration)}
           </p>
+          {sel && (
+            <p data-testid="audio-selection" className="text-caption tabular-nums">
+              {selectionCopy(sel, locale).text}
+            </p>
+          )}
+          <Waveform
+            file={file}
+            startSec={sound.startSec}
+            segmentSeconds={sound.segmentSeconds}
+            onStart={sound.setStartSec}
+            loopTime={sound.loopTime}
+            playing={sound.playing}
+          />
           <Range
             label="Start at"
             value={sound.startSec}
             min={0}
-            max={Math.max(0, Math.floor(file.buffer.duration * 10) / 10)}
+            max={maxStart(file.buffer.duration)}
             step={0.1}
             onChange={sound.setStartSec}
             display={formatTime(sound.startSec)}

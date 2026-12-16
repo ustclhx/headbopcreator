@@ -258,6 +258,10 @@ export function useSound({
     loadFile,
     renderForExport,
     exportTime,
+    /** 导出与预览循环的时长（秒），波形上高亮这么长的片段 */
+    segmentSeconds: seconds,
+    /** 本地音频正在播放时，听到的位置在片段里的秒数；没在播返回 null */
+    loopTime: () => playerRef.current?.loopTime() ?? null,
     /** 正在播放时预览动画应使用的拍相位 */
     phase: () => playerRef.current?.phase() ?? null,
   }
