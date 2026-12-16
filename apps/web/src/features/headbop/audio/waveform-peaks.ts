@@ -96,3 +96,29 @@ export function selection(
     silent: (length - audible) / sampleRate,
   }
 }
+
+/** 起点标记的矩形：只占顶部和底部各一小段，中间留给选段高亮（极短的有声高亮也看得见） */
+export const START_MARK_WIDTH = 3
+export const START_MARK_HEIGHT = 8
+export function startMarkRects(x0: number, height: number, audioWidth: number) {
+  const x = Math.min(x0, audioWidth - START_MARK_WIDTH)
+  const h = Math.min(START_MARK_HEIGHT, height / 4)
+  return [
+    { x, y: 0, w: START_MARK_WIDTH, h },
+    { x, y: height - h, w: START_MARK_WIDTH, h },
+  ]
+}
+
+/**
+ * 预览播放头的横坐标。t 为循环内的秒数；preview 是按预览实际截样得到的选段。
+ * 有声部分按音频坐标走，只有预览确有补静音、且播放过了有声部分才进入右侧静音区。
+ */
+export function playheadX(
+  lay: ReturnType<typeof waveLayout>,
+  startSec: number,
+  t: number,
+  preview: { audioSeconds: number; silent: number },
+) {
+  if (preview.silent <= 0 || t < preview.audioSeconds) return lay.x(startSec + t)
+  return lay.silentX((t - preview.audioSeconds) / preview.silent)
+}

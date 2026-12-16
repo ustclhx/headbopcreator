@@ -3,9 +3,11 @@ import { exportAudioSeconds } from './export-length.ts'
 import {
   computePeaks,
   maxStart,
+  playheadX,
   pointerToStart,
   resamplePeaks,
   selection,
+  startMarkRects,
   waveLayout,
 } from './waveform-peaks.ts'
 
@@ -116,5 +118,44 @@ describe('waveLayout', () => {
 
   it('音频区宽度与选段无关，拖动时不变', () => {
     expect(waveLayout(330, 180).audioWidth).toBe(waveLayout(330, 6).audioWidth)
+  })
+})
+
+describe('起点标记与高亮', () => {
+  it('180 秒音频、179.5 秒起点、120 BPM 8 拍、330 像素画布：中间一行仍能看到有声高亮', () => {
+    const rate = 48000
+    const sel = selection(179.5, exportAudioSeconds(4), 180 * rate, rate)
+    const lay = waveLayout(330, 180)
+    const x0 = lay.x(179.5)
+    const x1 = lay.x(179.5 + sel.audioSeconds)
+    expect(x1).toBeGreaterThan(x0)
+    const height = 48
+    const middle = height / 2
+    const covered = startMarkRects(x0, height, lay.audioWidth).filter(
+      (r) => r.y <= middle && middle < r.y + r.h,
+    )
+    expect(covered).toEqual([])
+  })
+})
+
+describe('playheadX', () => {
+  const rate = 48000
+  it('83 BPM 8 拍、180 秒音频、起点 1 秒：选段在文件内，播放头始终在音频区', () => {
+    const seconds = (8 * 60) / 83
+    const preview = selection(1, seconds, 180 * rate, rate)
+    const lay = waveLayout(330, 180)
+    expect(preview.silent).toBe(0)
+    for (let t = 0; t < seconds; t += 0.01) {
+      expect(playheadX(lay, 1, t, preview)).toBeLessThan(lay.slotX)
+    }
+    // 循环末尾略超出时也不跳右槽
+    expect(playheadX(lay, 1, seconds + 0.01, preview)).toBeLessThan(lay.slotX)
+  })
+
+  it('预览确有补静音：播放过有声部分后进入右侧静音区', () => {
+    const preview = selection(52, 4, 55 * rate, rate)
+    const lay = waveLayout(330, 55)
+    expect(playheadX(lay, 52, 1, preview)).toBeLessThan(lay.slotX)
+    expect(playheadX(lay, 52, 3.5, preview)).toBeGreaterThanOrEqual(lay.slotX)
   })
 })

@@ -6,10 +6,12 @@ import type { selection } from './waveform-peaks.ts'
 
 type Selection = ReturnType<typeof selection>
 
-/** 静音时长的文字与复数依据：不足 0.1 秒的正数写「不到 0.1」，其余取到 0.1 秒 */
+/** 静音时长的文字与复数依据：按原始秒数判断：不足 0.1 秒的写「不到 0.1」，其余取到 0.1 秒 */
 export function silentAmount(silent: number, locale: Locale) {
-  const rounded = Math.round(silent * 10) / 10
-  if (rounded > 0) return { seconds: formatSeconds(rounded), count: rounded }
+  if (silent >= 0.1) {
+    const rounded = Math.round(silent * 10) / 10
+    return { seconds: formatSeconds(rounded), count: rounded }
+  }
   return { seconds: m.headbop_waveform_under_tenth({}, { locale }), count: 0.1 }
 }
 

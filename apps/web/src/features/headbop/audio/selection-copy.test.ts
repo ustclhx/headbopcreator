@@ -49,6 +49,14 @@ describe('silentAmount', () => {
     })
   })
 
+  it('边界：0.07 秒写「不到 0.1」，0.1 秒起显示 0.1', () => {
+    const under = { seconds: m.headbop_waveform_under_tenth({}, { locale: 'en' }), count: 0.1 }
+    expect(silentAmount(0.07, 'en')).toEqual(under)
+    expect(silentAmount(0.0999, 'en')).toEqual(under)
+    expect(silentAmount(0.1, 'en')).toEqual({ seconds: '0.1', count: 0.1 })
+    expect(silentAmount(0.12, 'en')).toEqual({ seconds: '0.1', count: 0.1 })
+  })
+
   it('其余取到 0.1 秒', () => {
     expect(silentAmount(5.5467, 'en')).toEqual({ seconds: '5.5', count: 5.5 })
     expect(silentAmount(1.0000001, 'en')).toEqual({ seconds: '1', count: 1 })

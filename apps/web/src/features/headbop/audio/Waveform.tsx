@@ -1,16 +1,17 @@
 // 本地音频的迷你波形：画出整首的峰值，高亮将要导出的片段，播放时画播放头。
 // 点击或拖动设置起点（与 Start at 滑杆双向同步）；键盘与读屏仍用滑杆，画布只作图片描述。
 import { type PointerEvent, useEffect, useMemo, useRef } from 'react'
-import { m } from '../../../paraglide/messages.js'
 import { usePageLocale } from '../../i18n/page-locale.ts'
 import { exportAudioSeconds } from './export-length.ts'
 import { selectionCopy } from './selection-copy.ts'
 import type { LocalAudio } from './use-sound.ts'
 import {
   computePeaks,
+  playheadX,
   pointerToStart,
   resamplePeaks,
   selection,
+  startMarkRects,
   waveLayout,
 } from './waveform-peaks.ts'
 
@@ -89,6 +90,8 @@ export function Waveform({
     file.buffer.length,
     file.buffer.sampleRate,
   )
+  // 预览按理论拍长截样（sliceSegment），播放头的有声/静音分界以它为准
+  const preview = selection(startSec, segmentSeconds, file.buffer.length, file.buffer.sampleRate)
 
   // 画一帧：只读最新的 props（经 ref），供尺寸、像素密度、主题变化与播放动画共用
   const drawRef = useRef(() => {})
@@ -150,18 +153,14 @@ export function Waveform({
     ctx.stroke()
     ctx.restore()
 
-    // 起点线：前景色 3px 实线；播放头：强调色 2px 细线，上下带圆点，窄选段里两者也分得清
+    // 起点标记：只在顶部和底部画短线，中间留给高亮；播放头：强调色 2px 细线，上下带圆点
     ctx.globalAlpha = 1
     ctx.fillStyle = colors.bar
-    ctx.fillRect(Math.min(x0, lay.audioWidth - 3), 0, 3, height)
+    for (const r of startMarkRects(x0, height, lay.audioWidth)) ctx.fillRect(r.x, r.y, r.w, r.h)
     const t = loopTime()
     if (t !== null) {
-      // 预览循环按理论拍长，导出按帧取整，差不到一帧；有声部分按音频坐标，之后进静音区
-      const loop = Math.max(segmentSeconds, sel.audioSeconds)
-      const xh =
-        t < sel.audioSeconds || loop <= sel.audioSeconds
-          ? lay.x(startSec + t)
-          : lay.silentX((t - sel.audioSeconds) / (loop - sel.audioSeconds))
+      // 预览循环按理论拍长，只有预览确有补静音时播放头才进入右侧静音区
+      const xh = playheadX(lay, startSec, t, preview)
       const xc = Math.max(1, Math.min(width - 1, xh))
       ctx.fillStyle = colors.head
       ctx.fillRect(xc - 1, 0, 2, height)
