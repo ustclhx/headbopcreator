@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react'
+import { Breadcrumb } from '@headbopcreator/ui'
+import { Fragment, type ReactNode } from 'react'
+import { m } from '../../paraglide/messages.js'
 import { MarketingShell } from '../marketing/marketing-shell.tsx'
 import { absoluteUrl } from '../seo/metadata.ts'
 import { articleData, breadcrumbListData, faqData } from '../seo/structured-data.ts'
@@ -9,11 +11,14 @@ import {
   type Faq,
   PAGES,
   type Section,
+  type SectionImage,
   SITE_NAME,
   SITE_URL,
   type SitePage,
   type Table,
 } from './content.ts'
+import { EXAMPLE_DEF_LIST } from './examples.defs.ts'
+import { EXAMPLE_FILES } from './examples.files.ts'
 import type { SiteHeadContext } from './head.ts'
 
 /** 站内页面的 JSON-LD：步骤页给 HowTo，有问答的给 FAQPage */
@@ -54,9 +59,12 @@ export function guideArticleData({ seo, title, appUrl }: SiteHeadContext) {
   )
 }
 
+/** 站内页的上级链：都是首页。BreadcrumbList 与页面上的可见面包屑都从这里取 */
+export const PAGE_TRAIL = [{ href: '/', label: SITE_NAME }] as const
+
 /** 首页 → 本页的面包屑（站内页的上级都是首页） */
 export function pageBreadcrumbData(page: SitePage, { appUrl }: SiteHeadContext) {
-  return breadcrumbListData([{ href: '/', label: SITE_NAME }], page.label, appUrl, 'en')
+  return breadcrumbListData(PAGE_TRAIL, page.label, appUrl, 'en')
 }
 
 /**
@@ -149,18 +157,33 @@ export function DataTable({ table }: { table: Table }) {
   )
 }
 
+/** 段落配图；{ example: id } 换成 /examples 示例的预览图，名字、替代文字与 BPM 与 /examples 同源 */
+export function sectionImages(section: Section): SectionImage[] {
+  return (section.images ?? []).map((image) => {
+    if (!('example' in image)) return image
+    const def = EXAMPLE_DEF_LIST.find((entry) => entry.id === image.example)
+    const file = EXAMPLE_FILES[image.example]
+    if (!def || !file) throw new Error(`Unknown example: ${image.example}`)
+    return {
+      src: `/examples/${def.id}.webp`,
+      alt: def.alt,
+      caption: `${def.name} (${file.settings.bpm} BPM)`,
+    }
+  })
+}
+
 export function ContentSection({ section }: { section: Section }) {
   return (
     <section className="grid gap-4">
       <h2 className="font-semibold text-title">{section.heading}</h2>
       {section.paragraphs?.map((text) => (
         <p key={text} className="text-muted-foreground">
-          {text}
+          <InlineLinks text={text} />
         </p>
       ))}
       {section.images && (
         <div className="grid grid-cols-2 gap-4">
-          {section.images.map((image) => (
+          {sectionImages(section).map((image) => (
             <figure key={image.src} className="grid gap-2">
               <img
                 src={image.src}
@@ -199,6 +222,34 @@ export function ContentSection({ section }: { section: Section }) {
       {section.table && <DataTable table={section.table} />}
     </section>
   )
+}
+
+/** 正文段落里的站内链接写成 [文字](/路径)：页面渲染成链接，llms-full.txt 原样输出为 Markdown 链接 */
+const INLINE_LINK = /\[([^\]]+)\]\((\/[^)\s]*)\)/g
+
+function InlineLinks({ text }: { text: string }) {
+  const parts: ReactNode[] = []
+  let last = 0
+  for (const match of text.matchAll(INLINE_LINK)) {
+    const [whole, label, href] = match
+    parts.push(text.slice(last, match.index))
+    parts.push(
+      <a
+        key={match.index}
+        href={href}
+        className="text-primary underline underline-offset-4 dark:text-foreground"
+      >
+        {label}
+      </a>,
+    )
+    last = match.index + whole.length
+  }
+  parts.push(text.slice(last))
+  return parts.map((part, index) => (
+    // 片段顺序固定，用位置作 key
+    // biome-ignore lint/suspicious/noArrayIndexKey: 同一段文字拆出的片段不会重排
+    <Fragment key={index}>{part}</Fragment>
+  ))
 }
 
 export function FaqList({ faq }: { faq: readonly Faq[] }) {
@@ -246,11 +297,27 @@ function GuideLinks({ current }: { current: string }) {
 }
 
 /** 指南、关于与法律页的通用版式：正文全部来自 content.ts，无需脚本即可阅读 */
-export function SitePageView({ page, children }: { page: SitePage; children?: ReactNode }) {
+export function SitePageView({
+  page,
+  breadcrumb = false,
+  children,
+}: {
+  page: SitePage
+  /** 正文上方显示可见面包屑（与 pageBreadcrumbData 同源） */
+  breadcrumb?: boolean
+  children?: ReactNode
+}) {
   return (
     <MarketingShell>
       <article className="mx-auto grid w-full max-w-3xl gap-12 px-4 py-8 md:px-8 md:py-12">
         <header className="grid gap-3">
+          {breadcrumb && (
+            <Breadcrumb
+              label={m.marketing_linking_breadcrumb()}
+              items={PAGE_TRAIL}
+              current={page.label}
+            />
+          )}
           <h1 className="font-semibold text-heading-lg">{page.title}</h1>
           {page.intro && <p className="text-muted-foreground text-subtitle">{page.intro}</p>}
         </header>

@@ -1,7 +1,7 @@
 import { buttonVariants } from '@headbopcreator/ui'
 import { createFileRoute } from '@tanstack/react-router'
 import { AI_MODES } from '../features/headbop/ai/models.ts'
-import { SIGNUP_BONUS_CREDITS, sitePage } from '../features/headbop/content.ts'
+import { sitePage } from '../features/headbop/content.ts'
 import { siteHead } from '../features/headbop/head.ts'
 import {
   faqData,
@@ -20,12 +20,8 @@ export const Route = createFileRoute('/ai-headbop-video')({
       webApplicationData(page, {
         url: absoluteUrl(context.appUrl, PATH),
         featureList: [AI_MODES.video.line, AI_MODES.avatar.line],
-        offers: {
-          '@type': 'Offer',
-          price: '0',
-          priceCurrency: 'USD',
-          description: `New accounts get ${SIGNUP_BONUS_CREDITS} free credits. ${AI_MODES.video.name} uses ${AI_MODES.video.credits} credits per run; ${AI_MODES.avatar.name} uses ${AI_MODES.avatar.credits}.`,
-        },
+        // AI 按次消耗积分、赠分有资格条件，不标无条件的零价报价
+        offers: undefined,
       }),
       faqData(page.faq ?? []),
       pageBreadcrumbData(page, context),
@@ -35,14 +31,14 @@ export const Route = createFileRoute('/ai-headbop-video')({
 
 function AiHeadbopVideoPage() {
   return (
-    <SitePageView page={sitePage(PATH)}>
+    <SitePageView page={sitePage(PATH)} breadcrumb>
       <div className="flex flex-wrap items-center gap-3">
         <a
           href="/create?mode=video"
           data-link-zone="action"
           className={buttonVariants({ size: 'lg' })}
         >
-          Make an AI headbop video
+          Make a headbop video
         </a>
         <a
           href="/"

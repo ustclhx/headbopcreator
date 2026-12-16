@@ -75,7 +75,9 @@ export function llmsTxt(): string {
 
 function sectionText(section: Section): string[] {
   const lines = [`### ${section.heading}`, '']
-  for (const text of section.paragraphs ?? []) lines.push(text, '')
+  // 正文里的站内链接 [文字](/路径) 换成绝对地址
+  for (const text of section.paragraphs ?? [])
+    lines.push(text.replaceAll('](/', `](${SITE_URL}/`), '')
   for (const [index, step] of (section.steps ?? []).entries())
     lines.push(`${index + 1}. ${step.name}: ${step.text}`)
   if (section.steps) lines.push('')

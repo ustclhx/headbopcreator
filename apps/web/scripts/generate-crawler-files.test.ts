@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { AI_PAGE_PUBLISHED, CONTENT_UPDATED, PAGES } from '../src/features/headbop/content.ts'
+import {
+  AI_PAGE_PUBLISHED,
+  CONTENT_UPDATED,
+  PAGES,
+  SITE_URL,
+} from '../src/features/headbop/content.ts'
 import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
-import { robotsTxt, sitemapXml } from './generate-crawler-files.ts'
+import { llmsFullTxt, llmsTxt, robotsTxt, sitemapXml } from './generate-crawler-files.ts'
 
 describe('robots.txt（public/ 静态文件）', () => {
   it('每个抓取器分组都禁止收录登录后页面、接口与购买跳转', () => {
@@ -24,14 +29,16 @@ describe('sitemap.xml（public/ 静态文件）', () => {
     expect(sitemapXml().match(/<url>/g)).toHaveLength(urls.length)
   })
 
-  it('页面写了 updated 时 lastmod 用它，其余用全站更新日期', () => {
+  it('/ai-headbop-video 可被发现：站点地图 lastmod 用页面自己的日期，llms.txt 有链接，llms-full.txt 有正文且站内链接为绝对地址', () => {
+    const page = `${SITE_URL}/ai-headbop-video`
     const xml = sitemapXml()
-    expect(xml).toContain(
-      `<loc>https://headbopcreator.com/ai-headbop-video</loc><lastmod>${AI_PAGE_PUBLISHED}</lastmod>`,
-    )
-    expect(xml).toContain(
-      `<loc>https://headbopcreator.com/presets</loc><lastmod>${CONTENT_UPDATED}</lastmod>`,
-    )
+    expect(xml).toContain(`<loc>${page}</loc><lastmod>${AI_PAGE_PUBLISHED}</lastmod>`)
+    expect(xml).toContain(`<loc>${SITE_URL}/presets</loc><lastmod>${CONTENT_UPDATED}</lastmod>`)
+    expect(llmsTxt()).toContain(`](${page}):`)
+    const full = llmsFullTxt()
+    expect(full).toContain(`URL: ${page}`)
+    expect(full).toContain(`](${SITE_URL}/pricing)`)
+    expect(full).not.toMatch(/\]\(\//)
   })
 })
 

@@ -69,14 +69,22 @@ export interface Table {
   rows: readonly (readonly string[])[]
   note?: string
 }
+export interface SectionImage {
+  src: string
+  alt: string
+  caption: string
+}
 export interface Section {
   heading: string
   paragraphs?: readonly string[]
   steps?: readonly { name: string; text: string }[]
   list?: readonly string[]
   table?: Table
-  /** 正文示例图：public 下的静态文件，统一 480 × 480，懒加载 */
-  images?: readonly { src: string; alt: string; caption: string }[]
+  /**
+   * 正文示例图：public 下的静态文件，统一 480 × 480，懒加载。
+   * 写 { example: id } 时用 /examples 的示例：名字、替代文字与 BPM 由页面从示例清单与生成记录取（site-page.tsx sectionImages）
+   */
+  images?: readonly (SectionImage | { example: string })[]
 }
 /** 正文示例图的固有尺寸，页面写进 width/height 防止版面跳动 */
 export const EXAMPLE_IMAGE_SIZE = 480
@@ -186,6 +194,8 @@ export const AI_PAGE_PUBLISHED = '2026-12-16'
 /** /ai-headbop-video 的真实 AI 2D Avatar 示例：输入是免费工作台导出的 Shiba 贴纸，输出是线上生成结果 */
 const AI_AVATAR_INPUT = '/examples/ai-avatar-input-shiba.webp'
 const AI_AVATAR_EXAMPLE = '/examples/ai-avatar-result-shiba.webp'
+/** 注册赠送积分的资格说明：只给符合条件的新账号（验邮后发放，封锁域名与重复领取除外），与首页导出卡同一句 */
+export const BONUS_LINE = `Eligible new accounts get ${SIGNUP_BONUS_CREDITS} free AI credits`
 /** 注册赠送积分够做几次 */
 const BONUS_VIDEOS = Math.floor(SIGNUP_BONUS_CREDITS / AI_CREDITS.video)
 const BONUS_AVATARS = Math.floor(SIGNUP_BONUS_CREDITS / AI_CREDITS.avatar)
@@ -331,171 +341,165 @@ export const PAGES: readonly SitePage[] = [
     label: 'AI Headbop Video',
     group: 'tool',
     updated: AI_PAGE_PUBLISHED,
-    description: `Turn one photo into a ${AI_VIDEO_SECONDS}-second AI headbop video or a flat 2D avatar. How it works, photo tips, photo rules, and credit costs.`,
-    intro: `Upload a photo of yourself or your pet. AI Headbop Video turns it into a ${AI_VIDEO_SECONDS}-second silent MP4 where the subject nods to a steady beat.`,
+    description: `Turn one photo into a silent ${AI_VIDEO_SECONDS}-second MP4 or a flat 2D avatar. See what each mode costs and which photos to use.`,
+    intro: `Make a silent ${AI_VIDEO_SECONDS}-second headbop video from a photo of yourself or your pet.`,
     sections: [
       {
-        heading: 'How to make an AI headbop video',
+        heading: 'How to make your video',
         steps: [
           {
-            name: 'Sign in to AI Studio',
-            text: `Open AI Studio and sign in with Google or an email code. New accounts get ${SIGNUP_BONUS_CREDITS} free credits, enough for ${countText(BONUS_VIDEOS, 'AI headbop video')} or ${countText(BONUS_AVATARS, '2D avatar')}.`,
+            name: 'Sign in',
+            text: `Use Google or an email code. ${BONUS_LINE} after email verification, enough for ${countText(BONUS_VIDEOS, 'video')} or ${countText(BONUS_AVATARS, 'avatar')}.`,
           },
           {
-            name: 'Pick a mode',
-            text: `Choose AI Headbop Video (${AI_CREDITS.video} credits) for a moving video clip, or AI 2D Avatar (${AI_CREDITS.avatar} credits) for a flat cartoon portrait.`,
+            name: 'Choose a mode',
+            text: `Choose AI Headbop Video (${AI_CREDITS.video} credits) for a short MP4 or AI 2D Avatar (${AI_CREDITS.avatar} credits) for a still cartoon portrait.`,
           },
           {
             name: 'Choose a photo',
-            text: 'Pick a PNG, JPG, or WebP photo of one person or pet facing the camera. Large photos are resized in your browser before upload.',
+            text: 'Pick a PNG, JPG, or WebP with one face turned toward the camera. Your browser converts the image to JPEG and shrinks it if needed before uploading.',
           },
           {
-            name: 'Confirm the photo rules',
-            text: 'Tick the box to confirm you are 18 or older and allowed to use the photo. The Generate button stays off until you do.',
+            name: 'Confirm you can use the photo',
+            text: 'Read the age and permission requirements in AI Studio and check the box before selecting Generate.',
           },
           {
             name: 'Generate',
-            text: 'We check the photo first. If it passes, the AI headbop video is ready in about a minute; a 2D avatar takes a few seconds.',
+            text: 'We check the photo first. If it passes, generation starts. A video often takes longer than an avatar, and wait times vary.',
           },
           {
-            name: 'Download or keep going',
-            text: 'Download the MP4 video or the avatar image. An avatar can also be animated in the free 2D studio or turned into an AI headbop video.',
+            name: 'Download your result',
+            text: 'Save your video or avatar. You can also open the avatar in the free 2D maker or use it to make a video.',
           },
         ],
       },
       {
-        heading: 'Two modes and what each is for',
+        heading: 'Video or avatar?',
         paragraphs: [
-          `AI Headbop Video animates your photo directly. It keeps the body mostly still, holds the camera steady, and leaves the background as it is, so the motion stays on the head: a relaxed, happy nod that repeats for ${AI_VIDEO_SECONDS} seconds. No text or extra people are added. Use an AI headbop video when you want your own face, or your pet, to move like a real clip.`,
-          'AI 2D Avatar redraws the photo as a flat cartoon: bold dark outlines, simple flat colors, head and shoulders, facing forward, on a plain light background. It keeps the hairstyle, face shape, glasses, and clothing colors recognizable. An avatar is a still image, so it is a good start for stickers, profile pictures, or a beat-synced headbop in the free maker.',
+          'Choose AI Headbop Video to animate the face in your photo. The model aims for a gentle, rhythmic nod with a steady camera. Movement and background details can vary from clip to clip, so two runs on the same photo will not look identical. The result is a silent MP4.',
+          'Choose AI 2D Avatar for a still cartoon portrait. It aims for bold outlines, flat colors and a simple background. Use the image as a sticker or profile picture, or animate it in the free 2D maker.',
+          'If you are not sure which one you want, start with the avatar. It costs less, and from the result you can still go on to make a video without uploading the photo again.',
         ],
         table: {
           caption: 'AI Headbop Video compared with AI 2D Avatar',
           head: ['', 'AI Headbop Video', 'AI 2D Avatar'],
           rows: [
-            ['Credits per run', `${AI_CREDITS.video} credits`, `${AI_CREDITS.avatar} credits`],
-            ['Result', `MP4 video, ${AI_VIDEO_SECONDS} seconds`, 'Flat 2D cartoon image'],
-            ['Sound', 'Silent', '—'],
-            ['Typical wait', 'About a minute', 'A few seconds'],
-            [
-              'Next step',
-              'Add music in your video editor',
-              'Animate in the free 2D studio or turn into AI video',
-            ],
+            ['Credits per run', `${AI_CREDITS.video} credits`, `${AI_CREDITS.avatar} credits`],
+            ['Result', `Silent MP4, about ${AI_VIDEO_SECONDS} seconds`, 'Still cartoon image'],
+            ['Wait', 'Usually longer', 'Usually shorter'],
+            ['After download', 'Add music in a video editor', 'Use it as a sticker or animate it'],
           ],
-          note: 'If generation fails, the credits for that run are refunded automatically.',
+          note: 'If generation fails, we return the credits reserved for that run.',
         },
       },
       {
-        heading: 'Example: from character sticker to 2D avatar',
+        heading: 'A Shiba sticker becomes an avatar',
         paragraphs: [
-          'Here is a real AI 2D Avatar run. We uploaded a sticker of our own Shiba character, exported from the free maker with its head tilted. The model turned the head to face forward, kept the bandana, colors, and face, and placed the character on a plain white background.',
-          'From that result, Animate in 2D studio loads the avatar into the free maker as a photo, where you can set the BPM, motion, and background. Turn into AI video sends the same avatar to AI Headbop Video without uploading again.',
+          'We exported our Shiba sticker from the free 2D maker and used it to generate this avatar. The result faces forward and keeps the red bandana.',
+          'In AI Studio, choose “Animate in 2D studio” to set the avatar’s tempo, motion and background. Choose “Turn into AI video” to reuse the same image, then select Generate again.',
         ],
         images: [
           {
             src: AI_AVATAR_INPUT,
-            alt: 'Shiba character sticker with a tilted head, exported from the free headbop maker and used as the AI input',
-            caption: 'Input: Shiba sticker from the free maker',
+            alt: 'Shiba sticker with a tilted head and a red bandana',
+            caption: 'Before: Shiba sticker from the free 2D maker',
           },
           {
             src: AI_AVATAR_EXAMPLE,
-            alt: 'AI 2D avatar of the Shiba character with bold outlines and flat colors on a white background',
-            caption: `AI 2D Avatar result (${AI_CREDITS.avatar} credits)`,
+            alt: 'Front-facing Shiba avatar on a white background',
+            caption: `After: AI 2D Avatar (${AI_CREDITS.avatar} credits)`,
           },
         ],
       },
       {
-        heading: 'Photo tips for a better AI headbop video',
+        heading: 'How to choose a photo',
         paragraphs: [
-          'The model can only animate what it can see. A clear, simple photo gives a cleaner nod in the finished video and fewer rejected uploads.',
+          'For an AI headbop video, start with a clear, front-facing photo in good light.',
         ],
         list: [
-          'One subject: a single person or pet, not a group. The AI headbop video adds no extra people, so crowded photos confuse it.',
-          'Face the camera: a front view with both eyes visible works best. Back views, masks, and heavy shadows can be rejected because the face is unclear.',
-          'Frame head and shoulders: leave a little space above the head so the nod is not cut off at the edge of the video.',
-          'Sharp and well lit: use daylight or a bright room and avoid blurry or tiny faces.',
-          'Plain background: the background stays still in the AI headbop video, so a busy scene draws the eye away from the nod.',
-          'Pets count: a dog or cat looking at the lens makes just as good a headbop video as a person.',
+          'Pick a photo of one person or one pet so there is a clear face to animate.',
+          'Choose a front view with both eyes visible. A masked or shadowed face may be rejected.',
+          'Frame the head and shoulders, with a little space above the head for movement.',
+          'Use daylight or a bright room, and make sure the face is in focus.',
+          'Use a simple background so the face stands out.',
+          'For a pet photo, try a dog or cat looking toward the camera.',
         ],
       },
       {
-        heading: 'Photo rules and safety checks',
+        heading: 'Which photos you can use',
         paragraphs: [
-          `Before each upload you confirm: “${AI_CONSENT}”`,
-          'Everyday photos of yourself, friends who agreed, family, and pets are fine. Photos of celebrities or public figures, and nudity, sexual, or violent content, are not allowed.',
-          'Every photo is checked automatically before generating. If it may show a public figure, sexual or violent content, or a face we cannot see clearly, it is rejected and no credits are used. If the check is briefly unavailable, try again in a few minutes. The generation provider’s own safety checker is always on as well.',
-          'The free headbop maker does not check or upload photos at all, because everything there stays on your device.',
+          'Before generating, confirm you meet the age and permission requirements in AI Studio. Read the full photo rules in our [Terms of Use](/terms).',
+          'Use a photo you have permission to upload. Everyday family and pet photos can be used if they meet the photo rules. Photos of public figures or with nudity, sexual content or graphic violence are rejected.',
+          'New uploads are checked before generation. If we can’t confirm a photo meets the rules, we stop before reserving any credits. If the check is unavailable, try again in a few minutes. Our generation provider also applies its safety filters.',
+          'Photos you choose in the free 2D maker stay on your device.',
         ],
       },
       {
         heading: 'What happens to your photo',
         paragraphs: [
-          'In AI modes, the photo you upload and the result are stored in your account. Before generating, the photo is checked using Cloudflare Workers AI and, if it passes, sent to our AI provider (fal.ai) to make the result. You can delete your account anytime in account settings.',
-          'An AI headbop video made from your own avatar is not checked a second time, because that avatar came from a photo that already passed. See the privacy policy for the full details.',
+          'Before anything leaves your device, your browser redraws the photo as a JPEG. That also drops the camera details stored in the original file, such as the date and location.',
+          'We store uploads and results in your account. Cloudflare Workers AI checks new uploads. If a photo passes, we send it to fal.ai for generation. You can delete your account in settings.',
+          'When you reuse your own avatar for video, we skip the second photo check. The generation provider still applies its safety filters. See our [privacy policy](/privacy).',
         ],
       },
       {
         heading: 'Credits and pricing',
         paragraphs: [
-          `Each AI headbop video costs ${AI_CREDITS.video} credits, and each AI 2D Avatar costs ${AI_CREDITS.avatar}. New accounts start with ${SIGNUP_BONUS_CREDITS} free credits. You see your balance at the top of AI Studio, and the Generate button shows the cost before you click.`,
-          `More credits come in one-time packs with no subscription. Pack credits last ${PACK_CREDIT_DAYS} days, and current prices are on the pricing page. Credits are only used when a run succeeds: rejected photos cost nothing, and failed runs are refunded automatically.`,
-          `Accounts that sign in with Google can also earn ${SHARE_EARN.share} credits the first time they share, plus ${SHARE_EARN.inviter} credits for each friend who creates an account with Google through their invite link, up to ${SHARE_EARN.maxInvites} friends.`,
+          `A video costs ${AI_CREDITS.video} credits and an avatar costs ${AI_CREDITS.avatar}. ${BONUS_LINE} after email verification. AI Studio shows your balance and the cost before you generate.`,
+          `Buy a one-time credit pack if you need more. Pack credits expire ${PACK_CREDIT_DAYS} days after purchase. See current prices on the [Pricing page](/pricing). A rejected upload costs 0 credits. If generation fails, we return the credits reserved for that run.`,
+          'See Share & Earn in the [Terms of Use](/terms) for referral credit eligibility.',
         ],
       },
       {
-        heading: 'AI headbop video or the free 2D maker?',
+        heading: 'Adding music to an AI headbop video',
         paragraphs: [
-          'The AI headbop video is the fastest way to make a real photo nod, but the motion is not locked to a set tempo and the video has no sound.',
-          `The free headbop maker is the better pick when timing matters. Every nod lands on the beat at any tempo from ${BPM_MIN} to ${BPM_MAX} BPM, you can add a built-in copyright-free beat or your own audio, and you can export a GIF, a WebM or MP4 headbop video with sound, or a transparent PNG with no account and no upload. Use it with one of our original characters, your own photo, or your avatar.`,
-          'A good workflow is to try both: make an AI headbop video for a lifelike clip, and animate the avatar in the free maker for beat-synced loops.',
+          'The AI clip has no audio track, which leaves the soundtrack up to you. Open the MP4 in any video editor, including the free editors that come with most phones and computers, and drop a song or sound under it.',
+          `Because the clip is about ${AI_VIDEO_SECONDS} seconds long, you can repeat it a few times on the timeline for a longer post. Try nudging the audio left or right until the nods feel right with the music, since the model sets its own pace. Only use music you have the rights to share.`,
         ],
-        images: [
-          {
-            src: '/examples/shiba-side-tilt.webp',
-            alt: 'Shiba character tilting its head against an orange sunburst in a beat-synced loop from the free 2D maker',
-            caption: 'Free 2D maker: Shiba Side-Tilt, 120 BPM',
-          },
-          {
-            src: '/examples/capybara-vibe.webp',
-            alt: 'Capybara with an orange on its head, swaying on a yellow background in a free 2D maker loop',
-            caption: 'Free 2D maker: Capybara Vibe, 90 BPM',
-          },
+      },
+      {
+        heading: 'When to use the free 2D maker',
+        paragraphs: [
+          'Choose an AI headbop video when you want to animate a face directly from a photo. The model sets the pace, and the clip is silent.',
+          `Use the free 2D maker if you want to pick the tempo, from ${BPM_MIN} to ${BPM_MAX} beats per minute. Add a built-in beat or your own audio and animate a character, photo or avatar. Save a GIF or transparent PNG, or export a video with audio if your browser supports it. You can use the maker without an account.`,
+          'What you can export depends on your browser. GIF and PNG work in current browsers. WebM and MP4 need video encoding support, and MP4 only appears where your browser can make it. If your browser can’t add sound, the maker saves the video without it and tells you.',
+          'To time a cartoon avatar to a specific song, make the avatar in AI Studio, then choose “Animate in 2D studio” and set the tempo there.',
         ],
+        images: [{ example: 'shiba-side-tilt' }, { example: 'capybara-vibe' }],
       },
     ],
     faq: [
       {
         q: 'What is an AI headbop video?',
-        a: `A ${AI_VIDEO_SECONDS}-second silent MP4 made from one photo, where the person or pet nods their head to a steady beat while the body, camera, and background stay still.`,
+        a: `It is a short, silent MP4 that animates a nod from one photo. The video lasts about ${AI_VIDEO_SECONDS} seconds.`,
       },
       {
-        q: 'Is the AI headbop video free?',
-        a: `Each run costs ${AI_CREDITS.video} credits. New accounts get ${SIGNUP_BONUS_CREDITS} free credits, enough for ${countText(BONUS_VIDEOS, 'AI headbop video')}. The 2D maker is always free.`,
+        q: 'How much does a video cost?',
+        a: `A video costs ${AI_CREDITS.video} credits. ${BONUS_LINE} after email verification, enough for ${countText(BONUS_VIDEOS, 'video')}. You can also use the free 2D maker.`,
       },
       {
-        q: 'Does the AI headbop video have music?',
-        a: 'No. The clip is silent. Add music in your video editor, or use the free headbop maker if you want a beat built into the export.',
+        q: 'Can I add music?',
+        a: 'The AI clip is silent. Add a soundtrack in a video editor, or use the free 2D maker to export with audio in a supported browser.',
       },
       {
-        q: 'Can I choose the BPM?',
-        a: `Not in AI modes: the model sets the pace of the nod. For an exact tempo from ${BPM_MIN} to ${BPM_MAX} BPM, animate your photo or avatar in the free headbop maker.`,
+        q: 'Can I set the tempo?',
+        a: `The AI video model sets the pace. To choose a tempo from ${BPM_MIN} to ${BPM_MAX} beats per minute, use the free 2D maker.`,
       },
       {
         q: 'Why was my photo rejected?',
-        a: 'The check rejects photos that may show a celebrity or public figure, nudity or sexual content, or violence, and photos where the face is not clear enough to check. Rejected photos use no credits.',
+        a: 'The check may flag a photo for content that breaks the rules, or because a face isn’t clear enough to review. Try a clear photo you have permission to use. Rejected uploads use no credits.',
       },
       {
         q: 'Can I use a photo of a friend?',
-        a: 'Only with their permission. You confirm you have the right to upload every photo, and photos of celebrities or unauthorized third parties are not allowed.',
+        a: 'Yes, with their permission and if the photo meets the upload rules.',
       },
       {
         q: 'What happens if generation fails?',
-        a: 'The credits for that run are refunded automatically, and you can try again.',
+        a: 'We automatically return the credits reserved for that run. You can try again.',
       },
       {
         q: 'Is there a watermark?',
-        a: 'No. AI headbop videos, AI avatars, and free 2D exports have no watermark.',
+        a: 'Headbop Creator adds no watermark to videos, avatars or free 2D exports.',
       },
     ],
   },

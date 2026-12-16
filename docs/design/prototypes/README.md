@@ -6,3 +6,4 @@
 | 页面 / 路由 | 画布链接 | 确认日期 | 确认者与依据 | 副本文件 | 所属 change |
 |---|---|---|---|---|---|
 | `/examples` | 无画布：看图验收（沿用 `/presets` 的 `SitePageView` 版式，PR #21 第 2 轮实页截图） | 2026-12-15 | 设计师（设计师 bot）：第 2 轮看图通过，确认此次看图即本页设计确认；依据：套用已上线 `/presets` 版式，只用现有 token 与组件，非视觉方向、首页或核心流程改版；第 1 轮退回（Keep reading 深色对比度、Play／Stop 位置与触屏点按区、卡片底部对齐、MP4 重做提示）已改 | `examples/examples-page-1280-light.png`、`examples/examples-card-1280-light.png` | 无（小任务，PR #21） |
+| `/ai-headbop-video` | 无画布：看图验收（沿用站内长文页 `SitePageView` 版式，PR #24 实页截图） | 2026-12-15 | 设计师：看图通过并确认此次看图即本页设计确认；依据：沿用站内长文页版式，只用现有 token 与组件（含 `@headbopcreator/ui` 的 `Breadcrumb`），非视觉方向、首页或核心流程改版 | `ai-headbop-video/ai-headbop-video-page-1280-light.png` | 无（事项 322-B，PR #24） |
