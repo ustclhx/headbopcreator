@@ -76,7 +76,7 @@ export const GIF_PAGE: SitePage = {
       heading: 'GIF loop length',
       paragraphs: [
         'The maker builds short loops of 2, 4, or 6 beats at about 25 frames per second, so the length changes with Tempo. At 90 BPM the loop spans two beats and lasts about 1.3 seconds. At 120 BPM it spans four beats and lasts two seconds.',
-        'For a longer clip or to keep sound, choose WebM or MP4 when your browser supports it. Under Video length, pick 8, 16, or 24 beats.',
+        'For a longer clip or to keep sound, choose WebM or MP4 when your browser supports it. Under Video length, pick 8, 16, or 24 beats. The [BPM to loop calculator](/bpm-to-loop-calculator) shows how long each choice lasts at your tempo.',
       ],
     },
     {

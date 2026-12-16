@@ -17,7 +17,12 @@ import { usePageLocale } from '../i18n/page-locale.ts'
 import { ShareEarn } from '../referral/share-earn.tsx'
 import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
-import { EXPORT_FPS, exportAudioSeconds, exportFrames } from './audio/export-length.ts'
+import {
+  beatsToSeconds,
+  EXPORT_FPS,
+  exportAudioSeconds,
+  exportFrames,
+} from './audio/export-length.ts'
 import { SoundPanel } from './audio/SoundPanel.tsx'
 import { useSound } from './audio/use-sound.ts'
 import {
@@ -51,7 +56,7 @@ import {
   STYLES,
   type StyleId,
 } from './engine.ts'
-import { encodeGif } from './gif.ts'
+import { encodeGif, gifDelayCs } from './gif.ts'
 import { startGoogleSignIn } from './google-sign-in.ts'
 import { PostExportCard } from './PostExportCard.tsx'
 import { CharacterFace } from './PresetThumb.tsx'
@@ -459,7 +464,7 @@ export default function HeadbopStudio() {
         {
           width: w,
           height: h,
-          delayCs: Math.max(2, Math.round((seconds * 100) / n)),
+          delayCs: gifDelayCs(seconds, n),
           transparent: sc.bg === 'transparent',
         },
         (r) => setStatus(`Creating GIF… ${Math.round(r * 100)}%`),
@@ -495,7 +500,7 @@ export default function HeadbopStudio() {
     const beats = exportBeats
     const FPS = EXPORT_FPS
     // 视频按帧取整；音轨取理论拍长与视频长的较短者（与波形选段共用 export-length.ts）
-    const loopSeconds = (beats * 60) / sc.bpm
+    const loopSeconds = beatsToSeconds(beats, sc.bpm)
     const { frames, seconds } = exportFrames(loopSeconds)
     const audioSeconds = exportAudioSeconds(loopSeconds)
     const whiteNote = base.bg === 'transparent' ? ' (white background)' : ''

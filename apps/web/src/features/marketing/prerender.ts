@@ -20,6 +20,7 @@ export const PRERENDERED_PREFIXES = [
   '/ai-headbop-video',
   '/photo-headbop-maker',
   '/headbop-gif-maker',
+  '/bpm-to-loop-calculator',
   '/about',
   '/privacy',
   '/terms',

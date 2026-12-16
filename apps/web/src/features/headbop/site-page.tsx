@@ -274,6 +274,7 @@ const KEEP_READING_EXCLUDED = new Set([
   '/ai-headbop-video',
   '/photo-headbop-maker',
   '/headbop-gif-maker',
+  '/bpm-to-loop-calculator',
 ])
 
 /** 指南页之间的互链 */
