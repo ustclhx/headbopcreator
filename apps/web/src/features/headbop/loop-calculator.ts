@@ -12,6 +12,7 @@ import {
   studioGif,
 } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
+import { roundWithFloor } from './round-with-floor.ts'
 
 /** 计算器接受的 BPM 比工作台宽；超出工作台范围时提示打开后会被限制 */
 export const CALC_BPM_MIN = 40
@@ -193,13 +194,13 @@ export function fixed(value: number, digits: number) {
 
 /**
  * 带正负号的毫秒数：0 写成「0 ms」，其余如「+16.7 ms」「−400 ms」（用真正的减号）。
- * 不为 0 但显示到 0.1 ms 会变成 0 的写成「under 0.1 ms」，免得和「准时」的提示互相抵触。
+ * 不为 0 但绝对值小于 0.1 ms 的写成「Less than 0.1 ms」（取整前判断），方向由旁边的 early / late 文字给出。
  */
 export function signedMs(ms: number) {
-  if (ms === 0) return '0 ms'
-  const rounded = Math.round(ms * 10) / 10
-  if (rounded === 0) return 'under 0.1 ms'
-  return `${rounded > 0 ? '+' : '−'}${fixed(Math.abs(rounded), 1)} ms`
+  const r = roundWithFloor(ms, 0.1)
+  if (r.kind === 'zero') return '0 ms'
+  if (r.kind === 'under') return 'Less than 0.1 ms'
+  return `${r.rounded > 0 ? '+' : '−'}${fixed(Math.abs(r.rounded), 1)} ms`
 }
 
 /** num / den 显示为 digits 位小数时正好是精确值用「=」，否则用「≈」（整数判断） */

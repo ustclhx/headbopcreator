@@ -119,8 +119,17 @@ describe('loopMath', () => {
     // 299.99 BPM × 1 拍 × 60 fps：12.0004 帧取 12，单轮 −0.0067 ms
     const tiny = loopMath({ bpm: 299.99, beats: 1, fps: 60 })!
     expect(tiny.videoOnTime).toBe(false)
-    expect(signedMs(tiny.driftMs)).toBe('under 0.1 ms')
-    expect(signedMs(tiny.repeatDriftMs)).toBe('−0.1 ms')
+    expect(signedMs(tiny.driftMs)).toBe('Less than 0.1 ms')
+    expect(signedMs(tiny.repeatDriftMs)).toBe('Less than 0.1 ms')
+    // 先比阈值再取整：120.01 / 2 拍 / 24 fps 单轮约 +0.083 ms，119.99 约 −0.083 ms
+    const up = loopMath({ bpm: 120.01, beats: 2, fps: 24 })!
+    const down = loopMath({ bpm: 119.99, beats: 2, fps: 24 })!
+    expect(up.driftMs).toBeGreaterThan(0)
+    expect(down.driftMs).toBeLessThan(0)
+    expect(signedMs(up.driftMs)).toBe('Less than 0.1 ms')
+    expect(signedMs(down.driftMs)).toBe('Less than 0.1 ms')
+    expect(signedMs(0.1)).toBe('+0.1 ms')
+    expect(signedMs(-0.1)).toBe('−0.1 ms')
     expect(signedMs(0)).toBe('0 ms')
   })
 

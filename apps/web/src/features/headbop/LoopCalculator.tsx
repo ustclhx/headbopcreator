@@ -102,7 +102,7 @@ export function LoopCalculator() {
             {bpmOk
               ? `${CALC_BPM_MIN}–${CALC_BPM_MAX} BPM`
               : bpmText.trim() !== '' && isBpmInRange(bpm)
-                ? 'Use up to two decimal places.'
+                ? 'Enter a tempo with up to two decimal places.'
                 : `Enter a tempo from ${CALC_BPM_MIN} to ${CALC_BPM_MAX} BPM.`}
           </p>
         </div>

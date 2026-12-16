@@ -64,7 +64,7 @@ export const BPM_PAGE: SitePage = {
       steps: [
         {
           name: 'Enter the tempo',
-          text: `Enter ${CALC_BPM_MIN}–${CALC_BPM_MAX} BPM. You can use up to two decimal places, such as 128.5. If you don’t know the BPM, upload the song in the maker to get an estimate.`,
+          text: `Enter ${CALC_BPM_MIN}–${CALC_BPM_MAX} BPM. You can use up to two decimal places, for example, 128.25 BPM. If you don’t know the BPM, upload the song in the maker to get an estimate.`,
         },
         {
           name: 'Choose the beat count',
