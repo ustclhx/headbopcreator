@@ -16,6 +16,7 @@ export const SMOKE_PATHS = [
   '/examples',
   '/ai-headbop-video',
   '/photo-headbop-maker',
+  '/headbop-gif-maker',
   '/how-to-make-headbop-animation',
   '/vector-headbop-guide',
   '/gif-export-tips',

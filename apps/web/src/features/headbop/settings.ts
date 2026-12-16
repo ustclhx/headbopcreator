@@ -25,6 +25,18 @@ export interface Settings {
   top: string
   bot: string
   fx: boolean
+  /** GIF 导出的长边像素：480 为原有尺寸，128 用于聊天表情 */
+  gif: GifSize
+}
+
+/** GIF 长边可选的像素数；第一个是默认（与加这个选项之前的导出逐字节一致） */
+export const GIF_SIZES = [480, 128] as const
+export type GifSize = (typeof GIF_SIZES)[number]
+
+/** 按长边缩放画布比例，保持宽高比 */
+export function gifDimensions(canvas: { w: number; h: number }, longEdge: GifSize) {
+  const scale = longEdge / Math.max(canvas.w, canvas.h)
+  return { w: Math.round(canvas.w * scale), h: Math.round(canvas.h * scale) }
 }
 
 export const DEFAULTS: Settings = {
@@ -38,6 +50,7 @@ export const DEFAULTS: Settings = {
   top: '',
   bot: '',
   fx: false,
+  gif: GIF_SIZES[0],
 }
 
 export function clamp(v: number, lo: number, hi: number) {
@@ -78,6 +91,7 @@ export function parseSettings(searchStr: string): Settings {
     top: (q.get('top') ?? '').slice(0, 40),
     bot: (q.get('bot') ?? '').slice(0, 40),
     fx: q.get('fx') === '1',
+    gif: GIF_SIZES.find((size) => String(size) === q.get('gif')) ?? DEFAULTS.gif,
   }
 }
 
@@ -93,6 +107,7 @@ export function toQuery(s: Settings) {
   if (s.top) q.set('top', s.top)
   if (s.bot) q.set('bot', s.bot)
   if (s.fx) q.set('fx', '1')
+  if (s.gif !== DEFAULTS.gif) q.set('gif', String(s.gif))
   return q.toString()
 }
 

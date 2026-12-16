@@ -53,6 +53,8 @@ import {
   BPM_MIN,
   clamp,
   DEFAULTS,
+  GIF_SIZES,
+  gifDimensions,
   isOwnQueryWrite,
   parseSettings,
   parseStartMode,
@@ -421,13 +423,14 @@ export default function HeadbopStudio() {
     setStatus('Creating GIF…')
     try {
       const sc = sceneRef.current!
-      const scale = 480 / Math.max(size.w, size.h)
-      const w = Math.round(size.w * scale)
-      const h = Math.round(size.h * scale)
+      // 按所选长边直接绘制矢量画面，不缩放位图：边缘清晰，透明 GIF 也不会混进黑边
+      const { w, h } = gifDimensions(size, settings.gif)
       const canvas = document.createElement('canvas')
       canvas.width = w
       canvas.height = h
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      // 缩到表情尺寸时照片按高质量缩小；默认尺寸不改，导出与以前逐字节一致
+      if (settings.gif !== DEFAULTS.gif) ctx.imageSmoothingQuality = 'high'
       const { seconds } = loopBeats(sc.bpm >= 120 ? 2 : 1.5, sc.bpm)
       const n = Math.max(2, Math.round(seconds * 25))
       const frames = []
@@ -448,7 +451,7 @@ export default function HeadbopStudio() {
       download(blob, `${baseName}.gif`)
       reportExport('gif', false)
       setStatus(
-        `GIF saved${sound.choice === 'mute' ? '' : ' (no sound)'} · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`,
+        `GIF saved${sound.choice === 'mute' ? '' : ' (no sound)'} · ${w}×${h} · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`,
       )
     } catch {
       setStatus('Couldn’t export GIF. Try again or use another browser.')
@@ -978,6 +981,18 @@ export default function HeadbopStudio() {
             >
               PNG sticker
             </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span id="hb-gif-size" className="text-body">
+              GIF size
+            </span>
+            <fieldset aria-labelledby="hb-gif-size" className="flex gap-2">
+              {GIF_SIZES.map((n) => (
+                <Chip key={n} active={settings.gif === n} onClick={() => set('gif', n)}>
+                  {n} px
+                </Chip>
+              ))}
+            </fieldset>
           </div>
           <div ref={videoExportRef} className="grid scroll-mt-36 gap-2">
             <div className="flex items-center justify-between gap-2 text-body">

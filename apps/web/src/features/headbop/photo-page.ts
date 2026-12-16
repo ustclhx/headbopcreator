@@ -172,8 +172,3 @@ export const PHOTO_PAGE: SitePage = {
     },
   ],
 }
-
-/** 抓取文件（llms-full.txt）用的完整页面清单：目录里正文另放的页面换成完整版 */
-export function fullPages(pages: readonly SitePage[]): SitePage[] {
-  return pages.map((page) => (page.path === PHOTO_PAGE.path ? PHOTO_PAGE : page))
-}

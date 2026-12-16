@@ -209,6 +209,10 @@ function countText(count: number, noun: string) {
 export const PHOTO_PAGE_PATH = '/photo-headbop-maker'
 export const PHOTO_PAGE_PUBLISHED = '2026-12-17'
 
+/** /headbop-gif-maker 的地址与发布日期（站点地图 lastmod） */
+export const GIF_PAGE_PATH = '/headbop-gif-maker'
+export const GIF_PAGE_PUBLISHED = '2026-12-18'
+
 const howToFaq: Faq[] = [
   {
     q: 'How long should a headbop loop be?',
@@ -325,7 +329,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'We exported every sample from a preset in the free maker. Each card shows the dimensions, file size, and, for animations, the length of that download.',
           'These examples use our original characters and built-in beats. You can use them in posts, streams, and commercial projects.',
-          'Open in Maker loads the character, motion, tempo, and background. Want to animate a photo of your pet? Try the [photo headbop maker](/photo-headbop-maker).',
+          'Open in Maker loads the character, motion, tempo, and background. Want to animate a photo of your pet? Try the [photo headbop maker](/photo-headbop-maker). Need a small emote? Use the [headbop GIF maker](/headbop-gif-maker).',
         ],
       },
       {
@@ -349,6 +353,18 @@ export const PAGES: readonly SitePage[] = [
     updated: PHOTO_PAGE_PUBLISHED,
     description:
       'Make your pet’s photo nod to a beat. Crop it, add a sticker outline, and save a GIF, video, or PNG. Free in your browser. Your photo stays on your device.',
+    sections: [],
+  },
+  {
+    // 目录只放地址、标题与摘要；正文在 gif-page.ts，由本页路由按需加载（不进首页包），抓取文件生成时合成
+    path: GIF_PAGE_PATH,
+    title: 'Headbop GIF Maker',
+    headTitle: 'Free Headbop GIF Maker, No Watermark',
+    label: 'Headbop GIF Maker',
+    group: 'tool',
+    updated: GIF_PAGE_PUBLISHED,
+    description:
+      'Make a looping headbop GIF in your browser. Free, no sign-up, no watermark. Save a transparent GIF, a 128 px emote, or a PNG sticker.',
     sections: [],
   },
   {
@@ -710,13 +726,13 @@ export const PAGES: readonly SitePage[] = [
           'Lower the frame rate first: 15 fps halves the size of a 30 fps GIF and a nod still reads clearly.',
           'Use a solid or transparent background—gradients add colors and increase file size.',
           'Loop exactly 4 beats instead of 8.',
-          'Resize emotes to 128 × 128 px in a GIF optimizer if a chat app rejects larger files.',
+          'For emotes, set GIF size to 128 px in the maker if a chat app rejects larger files.',
         ],
       },
       {
         heading: 'When to use WebM or MP4',
         paragraphs: [
-          'WebM is usually 5 to 10 times smaller than a GIF of the same clip and keeps smooth edges and full color. Use it for websites, video editors and anywhere a video file is accepted. Use GIF where only images are allowed, such as emoji slots, or when you need a transparent background.',
+          'WebM is usually 5 to 10 times smaller than a GIF of the same clip and keeps smooth edges and full color. Use it for websites, video editors and anywhere a video file is accepted. Use GIF where only images are allowed, such as emoji slots, or when you need a transparent background. To make one, start with the [headbop GIF maker](/headbop-gif-maker).',
           'Need sound? GIFs are always silent. WebM and MP4 exports (MP4 appears where your browser supports it) can include a built-in beat or your local audio for 8, 16, or 24 beats. Sound needs one of the browsers that support WebCodecs audio encoding; in other browsers the video is saved without sound and the maker tells you. Choose MP4 for phones and social apps that don’t accept WebM.',
         ],
       },
