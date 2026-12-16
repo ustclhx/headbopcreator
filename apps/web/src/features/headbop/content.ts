@@ -428,7 +428,7 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'Which photos you can use',
         paragraphs: [
-          'Before generating, confirm you meet the age and permission requirements in AI Studio. Read the full photo rules in our [Terms of Use](/terms).',
+          'Before generating, confirm you meet the age and permission requirements shown in AI Studio. Read the full photo rules in our [Terms of Use](/terms).',
           'Use a photo you have permission to upload. Everyday family and pet photos can be used if they meet the photo rules. Photos of public figures or with nudity, sexual content or graphic violence are rejected.',
           'New uploads are checked before generation. If we can’t confirm a photo meets the rules, we stop before reserving any credits. If the check is unavailable, try again in a few minutes. Our generation provider also applies its safety filters.',
           'Photos you choose in the free 2D maker stay on your device.',
