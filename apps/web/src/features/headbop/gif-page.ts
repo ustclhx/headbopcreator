@@ -90,7 +90,7 @@ export const GIF_PAGE: SitePage = {
     {
       heading: 'Which GIF size to pick',
       paragraphs: [
-        'GIF size sets the long side of the image, and the other side follows your aspect ratio. Built-in characters are drawn at the size you pick, while a photo is resized to fit. How sharp the GIF looks and how big the file gets depend on the image, aspect ratio, and background.',
+        'Choose a size for your headbop GIF. GIF size sets the long side of the image, and the other side follows your aspect ratio. Built-in characters are drawn at the size you pick, while a photo is resized to fit. How sharp the GIF looks and how big the file gets depend on the image, aspect ratio, and background.',
       ],
       list: [
         '128 px suits chat emotes. Choose 1:1 for a square image and check your app’s size and file limits before uploading. A simple character or a clear, close-up photo works best, since small details are harder to see.',
@@ -114,16 +114,16 @@ export const GIF_PAGE: SitePage = {
       ],
     },
     {
-      heading: 'Check the file before you upload',
+      heading: 'Check your headbop GIF before uploading',
       paragraphs: [
-        'After you download a GIF, the confirmation below the export buttons shows its width and height in pixels, frame count, and file size. For a video, it shows the beats and length, and notes when the file has no sound. Most file browsers show the dimensions and size in the file’s details too.',
-        'To check transparency, open the GIF on a light page and then a dark one. Any background you still see comes from the canvas setting or the photo crop. A GIF never carries audio, so play a video once with the volume up if it should have sound.',
+        'After you download a GIF, the confirmation below the export buttons shows its width and height in pixels, frame count, and file size. For video, the confirmation shows the beat count and duration. You can also check the file’s dimensions and size in its properties or info panel.',
+        'Check the GIF against light and dark backgrounds. If a color behind the character stays the same, check Transparent under Look. The background inside a photo crop stays visible. GIFs are silent. If you added sound to a video, play the downloaded file and listen once.',
       ],
       list: [
-        'If an upload fails, read the app’s message to see which rule the file broke.',
-        'Pixel size: switch GIF size or Aspect ratio, then download again.',
-        'File size: try 128 px or a Solid background, then compare the new size.',
-        'Format: use PNG sticker when the app wants a still image, or WebM or MP4 when it wants video.',
+        'If the app rejects the upload, check its message for the size or format it accepts.',
+        'Pixel dimensions — change GIF size or Aspect ratio, then export again.',
+        'File size — try 128 px or a Solid background. Export again and compare file sizes.',
+        'File format — choose PNG sticker if the app asks for a still image. If it asks for video, choose whichever of WebM or MP4 it accepts.',
       ],
     },
     {
