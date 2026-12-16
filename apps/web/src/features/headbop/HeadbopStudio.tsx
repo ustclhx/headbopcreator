@@ -17,13 +17,7 @@ import { usePageLocale } from '../i18n/page-locale.ts'
 import { ShareEarn } from '../referral/share-earn.tsx'
 import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
-import {
-  beatsToSeconds,
-  EXPORT_FPS,
-  exportAudioSeconds,
-  exportFrames,
-  studioGif,
-} from './audio/export-length.ts'
+import { EXPORT_FPS, exportAudioSeconds, exportFrames, studioGif } from './audio/export-length.ts'
 import { SoundPanel } from './audio/SoundPanel.tsx'
 import { useSound } from './audio/use-sound.ts'
 import {
@@ -229,7 +223,7 @@ export default function HeadbopStudio() {
 
   const sound = useSound({
     bpm: settings.bpm,
-    seconds: (exportBeats * 60) / settings.bpm,
+    beats: exportBeats,
     onTempo: (bpm, style) =>
       setSettings((s) => ({
         ...s,
@@ -499,9 +493,8 @@ export default function HeadbopStudio() {
     const beats = exportBeats
     const FPS = EXPORT_FPS
     // 视频按帧取整；音轨取理论拍长与视频长的较短者（与波形选段共用 export-length.ts）
-    const loopSeconds = beatsToSeconds(beats, sc.bpm)
-    const { frames, seconds } = exportFrames(loopSeconds)
-    const audioSeconds = exportAudioSeconds(loopSeconds)
+    const { frames, seconds } = exportFrames(beats, sc.bpm)
+    const audioSeconds = exportAudioSeconds(beats, sc.bpm)
     const whiteNote = base.bg === 'transparent' ? ' (white background)' : ''
     // 优先离线逐帧编码：帧数、帧间隔与时长固定，不受设备忙或切后台影响；声音一起写进去
     if (canEncodeOffline()) {

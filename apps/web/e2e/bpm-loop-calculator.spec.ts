@@ -47,6 +47,12 @@ test('改 BPM、拍数、帧率时结果更新并写回地址，分享链接打�
   await page.locator('section button[aria-label="25 fps"]').click()
   await expectLoop(page, { bpm: 200, beats: 17, fps: 25 }, '5.100 s', '128 frames')
 
+  // 1440 ÷ 261.82 = 5.49996… 帧：差一点到半帧，取 5
+  await page.locator(bpmInput).fill('261.82')
+  await page.locator(beatsInput).fill('1')
+  await page.locator('section button[aria-label="24 fps"]').click()
+  await expectLoop(page, { bpm: 261.82, beats: 1, fps: 24 }, '0.229 s', '5 frames')
+
   const shared = `${BPM_PAGE_PATH}?${toCalcQuery({ bpm: 174, beats: 32, fps: 24 })}`
   await page.goto(shared)
   await hydrated(page)
@@ -55,15 +61,20 @@ test('改 BPM、拍数、帧率时结果更新并写回地址，分享链接打�
   await expectLoop(page, { bpm: 174, beats: 32, fps: 24 }, '11.034 s', '265 frames')
 })
 
-for (const field of ['bpm', 'beats'] as const) {
-  test(`${field === 'bpm' ? 'BPM' : '拍数'}无效时整组禁用 Open in maker，点击不跳转，地址保留上一组合法值`, async ({
+// BPM 超出范围、BPM 超过两位小数、拍数不是整数
+for (const [field, value] of [
+  ['bpm', '500'],
+  ['bpm', '261.8182'],
+  ['beats', '2.5'],
+] as const) {
+  test(`${field === 'bpm' ? 'BPM' : '拍数'}为 ${value} 时整组禁用 Open in maker，点击不跳转，地址保留上一组合法值`, async ({
     page,
   }) => {
     await page.goto(`${BPM_PAGE_PATH}?bpm=128&beats=12&fps=60`)
     await hydrated(page)
     await expect(statValue(page, 'frames')).toHaveText('338 frames')
     const input = field === 'bpm' ? bpmInput : beatsInput
-    await page.locator(input).fill(field === 'bpm' ? '500' : '2.5')
+    await page.locator(input).fill(value)
     await expect(page.locator(input)).toHaveAttribute('aria-invalid', 'true')
     await expect(page.locator(openInMaker)).toHaveCount(0)
     await expect(page.locator(disabledMaker)).toBeDisabled()

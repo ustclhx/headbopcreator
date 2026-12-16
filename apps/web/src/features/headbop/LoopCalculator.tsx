@@ -5,7 +5,6 @@ import { type ReactNode, useEffect, useId, useState } from 'react'
 import { EXPORT_FPS } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
 import {
-  approxSign,
   BEAT_CHOICES,
   CALC_BEATS_MAX,
   CALC_BEATS_MIN,
@@ -16,6 +15,7 @@ import {
   FPS_CHOICES,
   type Fps,
   fixed,
+  isBpmInRange,
   isValidBeats,
   isValidBpm,
   LOOP_REPEATS,
@@ -101,7 +101,9 @@ export function LoopCalculator() {
           >
             {bpmOk
               ? `${CALC_BPM_MIN}–${CALC_BPM_MAX} BPM`
-              : `Enter a tempo from ${CALC_BPM_MIN} to ${CALC_BPM_MAX} BPM.`}
+              : bpmText.trim() !== '' && isBpmInRange(bpm)
+                ? 'Use up to two decimal places.'
+                : `Enter a tempo from ${CALC_BPM_MIN} to ${CALC_BPM_MAX} BPM.`}
           </p>
         </div>
 
@@ -191,7 +193,7 @@ export function LoopCalculator() {
                 stat="exact"
                 label="Frames before rounding"
                 value={`${fixed(result.exactFrames, 2)} frames`}
-                note={`${approxSign(result.framesPerBeat, 2) === '=' ? '' : 'About '}${fixed(result.framesPerBeat, 2)} frames per beat`}
+                note={`${result.signs.framesPerBeat === '=' ? '' : 'About '}${fixed(result.framesPerBeat, 2)} frames per beat`}
               />
               <Stat
                 stat="drift"
@@ -214,13 +216,12 @@ export function LoopCalculator() {
                   : 'Rounding shifts the video loop. Try a different beat count or one of the frame-aligned tempos below.'}
             </p>
             <p className="rounded-xl bg-muted p-3 font-mono text-caption text-muted-foreground">
-              60 ÷ {fixed(input.bpm, 3)} {approxSign(result.beatMs / 1000, 4)}{' '}
-              {fixed(result.beatMs / 1000, 4)} s per beat
-              <br />({input.beats} × 60) ÷ {fixed(input.bpm, 3)} {approxSign(result.loopSeconds, 3)}{' '}
+              60 ÷ {fixed(input.bpm, 2)} {result.signs.beatSeconds} {fixed(result.beatMs / 1000, 4)}{' '}
+              s per beat
+              <br />({input.beats} × 60) ÷ {fixed(input.bpm, 2)} {result.signs.loopSeconds}{' '}
               {seconds3(result.loopSeconds)}
-              <br />({input.beats} × 60 × {input.fps}) ÷ {fixed(input.bpm, 3)}{' '}
-              {approxSign(result.exactFrames, 2)} {fixed(result.exactFrames, 2)} frames →{' '}
-              {result.frames}
+              <br />({input.beats} × 60 × {input.fps}) ÷ {fixed(input.bpm, 2)}{' '}
+              {result.signs.exactFrames} {fixed(result.exactFrames, 2)} frames → {result.frames}
             </p>
           </>
         ) : (
@@ -250,7 +251,7 @@ function driftDirection(driftMs: number, onTime: boolean) {
 /** 工作台 GIF：几拍、实际时长与整段和每帧的误差（带方向） */
 function gifNote(gif: MakerGif) {
   const played = `Plays ${gif.beats} beats in ${seconds3(gif.gifSeconds)}`
-  if (Math.round(gif.errorMs * 10) === 0) return `${played}, exactly on the beat.`
+  if (gif.onBeat) return `${played}, exactly on the beat.`
   return `${played}: ${signedMs(gif.errorMs)} in total (${signedMs(gif.frameErrorMs)} per frame), so it runs ${gif.errorMs > 0 ? 'long' : 'short'}.`
 }
 

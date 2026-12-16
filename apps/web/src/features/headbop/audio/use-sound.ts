@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { StyleId } from '../engine.ts'
 import { BEATS, type BeatId } from './beats.ts'
 import { detectBpm } from './bpm-detect.ts'
+import { beatsToSeconds, exportAudioSeconds } from './export-length.ts'
 import { animTime, LivePlayer, renderSound, sliceSegment } from './sound.ts'
 
 export type SoundChoice = 'mute' | BeatId | 'file'
@@ -57,15 +58,16 @@ function probeDuration(file: File): Promise<number | null> {
 
 export function useSound({
   bpm,
-  seconds,
+  beats,
   onTempo,
 }: {
   bpm: number
-  /** 导出与预览循环的时长（整拍） */
-  seconds: number
+  /** 导出与预览循环的拍数 */
+  beats: number
   /** 选节拍或测出速度时同步工作台的 BPM 与推荐动作 */
   onTempo: (bpm: number, style?: StyleId) => void
 }) {
+  const seconds = beatsToSeconds(beats, bpm)
   const [choice, setChoice] = useState<SoundChoice>('mute')
   const [file, setFile] = useState<LocalAudio | null>(null)
   const [startSec, setStartSec] = useState(0)
@@ -260,6 +262,8 @@ export function useSound({
     exportTime,
     /** 导出与预览循环的时长（秒），波形上高亮这么长的片段 */
     segmentSeconds: seconds,
+    /** 导出的音轨时长（与视频按帧取整后的较短者），波形选段与导出都用它 */
+    exportSeconds: exportAudioSeconds(beats, bpm),
     /** 本地音频正在播放时，听到的位置在片段里的秒数；没在播返回 null */
     loopTime: () => playerRef.current?.loopTime() ?? null,
     /** 正在播放时预览动画应使用的拍相位 */

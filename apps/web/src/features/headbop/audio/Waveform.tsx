@@ -2,7 +2,6 @@
 // 点击或拖动设置起点（与 Start at 滑杆双向同步）；键盘与读屏仍用滑杆，画布只作图片描述。
 import { type PointerEvent, useEffect, useMemo, useRef } from 'react'
 import { usePageLocale } from '../../i18n/page-locale.ts'
-import { exportAudioSeconds } from './export-length.ts'
 import { selectionCopy } from './selection-copy.ts'
 import type { LocalAudio } from './use-sound.ts'
 import {
@@ -67,6 +66,7 @@ export function Waveform({
   file,
   startSec,
   segmentSeconds,
+  exportSeconds,
   onStart,
   loopTime,
   playing,
@@ -74,6 +74,8 @@ export function Waveform({
   file: LocalAudio
   startSec: number
   segmentSeconds: number
+  /** 导出的音轨时长（exportAudioSeconds） */
+  exportSeconds: number
   onStart: (sec: number) => void
   loopTime: () => number | null
   playing: boolean
@@ -84,12 +86,7 @@ export function Waveform({
   const peaks = useMemo(() => peaksOf(file.buffer), [file.buffer])
   const duration = file.buffer.duration
   // 选段与导出同一规则：导出的音轨时长、按采样截取，静音不舍入
-  const sel = selection(
-    startSec,
-    exportAudioSeconds(segmentSeconds),
-    file.buffer.length,
-    file.buffer.sampleRate,
-  )
+  const sel = selection(startSec, exportSeconds, file.buffer.length, file.buffer.sampleRate)
   // 预览按理论拍长截样（sliceSegment），播放头的有声/静音分界以它为准
   const preview = selection(startSec, segmentSeconds, file.buffer.length, file.buffer.sampleRate)
 

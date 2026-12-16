@@ -1,7 +1,16 @@
 // /bpm-to-loop-calculator 的计算：BPM、拍数、帧率 → 循环时长、帧数、取整漂移与 GIF 帧延时。
 // 取整与工作台视频导出同一函数（export-length.ts 的 framesAt / exportFrames），GIF 结果就是工作台 GIF 导出用的同一函数（同文件的 studioGif）。
+// BPM 最多两位小数，所有「是否整帧／是否准时／显示值是否精确」都按整数分子分母判断，不用浮点容差。
 // 只由本页路由与本页正文使用，不要从首页或共享组件导入。
-import { beatsToSeconds, EXPORT_FPS, framesAt, studioGif } from './audio/export-length.ts'
+import {
+  BPM_DECIMALS,
+  beatsToSeconds,
+  bpmCenti,
+  EXPORT_FPS,
+  framesAt,
+  hasBpmPrecision,
+  studioGif,
+} from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
 
 /** 计算器接受的 BPM 比工作台宽；超出工作台范围时提示打开后会被限制 */
@@ -37,12 +46,16 @@ export interface LoopMath {
   driftMs: number
   /** 循环 LOOP_REPEATS 次后的累计漂移（毫秒） */
   repeatDriftMs: number
-  /** 整段视频是否没有漂移（按界面显示的 0.1 ms 精度）；每拍不在整帧上时整段仍可能正好整帧 */
+  /** 整段视频的漂移是否正好为 0（精确判断）；每拍不在整帧上时整段仍可能正好整帧 */
   videoOnTime: boolean
   /** 每一拍是否都正好落在整帧上（此时整段一定没有漂移） */
   wholeFramesPerBeat: boolean
   framesPerBeat: number
+  /** 各显示值按界面位数显示时是否就是精确值：「=」或「≈」 */
+  signs: { beatSeconds: Sign; loopSeconds: Sign; exactFrames: Sign; framesPerBeat: Sign }
 }
+
+export type Sign = '=' | '≈'
 
 /** 工作台导出的 GIF（只随工作台实际使用的 BPM 变） */
 export interface MakerGif {
@@ -59,9 +72,16 @@ export interface MakerGif {
   frameErrorMs: number
   /** 整段误差：GIF 时长 − 理论时长（毫秒） */
   errorMs: number
+  /** GIF 时长是否正好等于理论拍长（精确判断） */
+  onBeat: boolean
 }
 
+/** BPM 在范围内且最多 BPM_DECIMALS 位小数 */
 export function isValidBpm(bpm: number) {
+  return isBpmInRange(bpm) && hasBpmPrecision(bpm)
+}
+
+export function isBpmInRange(bpm: number) {
   return Number.isFinite(bpm) && bpm >= CALC_BPM_MIN && bpm <= CALC_BPM_MAX
 }
 
@@ -76,21 +96,32 @@ export function isFps(fps: number): fps is Fps {
 /** 输入不合法时返回 null，由界面显示错误提示 */
 export function loopMath({ bpm, beats, fps }: CalcInput): LoopMath | null {
   if (!isValidBpm(bpm) || !isValidBeats(beats) || !isFps(fps)) return null
+  // 都是整数：一拍 = 6000 / den 秒，den 为百分之一 BPM
+  const den = bpmCenti(bpm)
+  const beatNum = 60 * 10 ** BPM_DECIMALS
+  const frameNum = beats * beatNum * fps
   const loopSeconds = beatsToSeconds(beats, bpm)
-  const { frames, seconds: frameSeconds } = framesAt(loopSeconds, fps)
-  const driftMs = (frameSeconds - loopSeconds) * 1000
-  const framesPerBeat = (60 / bpm) * fps
+  const { frames, seconds: frameSeconds } = framesAt(beats, bpm, fps)
+  // 漂移 = 帧数 / fps − 拍数 × 6000 / den = (帧数 × den − frameNum) / (fps × den) 秒
+  const driftNum = frames * den - frameNum
+  const driftMs = (driftNum * 1000) / (fps * den)
   return {
-    beatMs: 60000 / bpm,
+    beatMs: (beatNum * 1000) / den,
     loopSeconds,
-    exactFrames: loopSeconds * fps,
+    exactFrames: frameNum / den,
     frames,
     frameSeconds,
     driftMs,
-    repeatDriftMs: driftMs * LOOP_REPEATS,
-    videoOnTime: Math.round(driftMs * 10) === 0,
-    wholeFramesPerBeat: Math.abs(framesPerBeat - Math.round(framesPerBeat)) < 1e-9,
-    framesPerBeat,
+    repeatDriftMs: (driftNum * 1000 * LOOP_REPEATS) / (fps * den),
+    videoOnTime: driftNum === 0,
+    wholeFramesPerBeat: (beatNum * fps) % den === 0,
+    framesPerBeat: (beatNum * fps) / den,
+    signs: {
+      beatSeconds: sign(beatNum, den, 4),
+      loopSeconds: sign(beats * beatNum, den, 3),
+      exactFrames: sign(frameNum, den, 2),
+      framesPerBeat: sign(beatNum * fps, den, 2),
+    },
   }
 }
 
@@ -99,7 +130,11 @@ export function makerGif(bpm: number): MakerGif {
   const opened = makerBpm(bpm)
   const gif = studioGif(opened)
   const frameMs = gif.delayCs * 10
+  // 工作台 BPM 是整数：GIF 时长 帧数 × 延时 / 100 秒，拍长 拍数 × 60 / BPM 秒。
+  // 误差的分子 = 帧数 × 延时 × 10 × BPM − 拍数 × 60000（毫秒 × BPM），是整数，准不准按它是否为 0 判断
+  const errorNum = gif.frames * frameMs * opened - gif.beats * 60000
   return {
+    onBeat: errorNum === 0,
     bpm: opened,
     beats: gif.beats,
     beatSeconds: gif.seconds,
@@ -107,8 +142,8 @@ export function makerGif(bpm: number): MakerGif {
     frames: gif.frames,
     delayCs: gif.delayCs,
     frameMs,
-    frameErrorMs: frameMs - (gif.seconds * 1000) / gif.frames,
-    errorMs: (gif.gifSeconds - gif.seconds) * 1000,
+    frameErrorMs: errorNum / (gif.frames * opened),
+    errorMs: errorNum / opened,
   }
 }
 
@@ -156,16 +191,20 @@ export function fixed(value: number, digits: number) {
   return text.includes('.') ? text.replace(/\.?0+$/, '') : text
 }
 
-/** 带正负号的毫秒数：0 写成「0 ms」，其余如「+16.7 ms」「−400 ms」（用真正的减号） */
+/**
+ * 带正负号的毫秒数：0 写成「0 ms」，其余如「+16.7 ms」「−400 ms」（用真正的减号）。
+ * 不为 0 但显示到 0.1 ms 会变成 0 的写成「under 0.1 ms」，免得和「准时」的提示互相抵触。
+ */
 export function signedMs(ms: number) {
+  if (ms === 0) return '0 ms'
   const rounded = Math.round(ms * 10) / 10
-  if (rounded === 0) return '0 ms'
+  if (rounded === 0) return 'under 0.1 ms'
   return `${rounded > 0 ? '+' : '−'}${fixed(Math.abs(rounded), 1)} ms`
 }
 
-/** 显示为 digits 位小数时，显示值与真实值相等用「=」，否则用「≈」 */
-export function approxSign(value: number, digits: number) {
-  return Math.abs(Number(value.toFixed(digits)) - value) < 1e-9 ? '=' : '≈'
+/** num / den 显示为 digits 位小数时正好是精确值用「=」，否则用「≈」（整数判断） */
+function sign(num: number, den: number, digits: number): Sign {
+  return (num * 10 ** digits) % den === 0 ? '=' : '≈'
 }
 
 /** 循环时长固定 3 位小数 */

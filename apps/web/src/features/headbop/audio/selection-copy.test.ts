@@ -10,7 +10,7 @@ const sel = (start: number, seconds: number, duration: number) =>
 
 describe('selectionCopy', () => {
   it('静音 1 秒用单数：55 秒音频从 52 秒起、120 BPM 8 拍', () => {
-    const copy = selectionCopy(sel(52, exportAudioSeconds(4), 55), 'en')
+    const copy = selectionCopy(sel(52, exportAudioSeconds(8, 120), 55), 'en')
     const times = { start: '0:52.0', end: '0:56.0' }
     expect(copy.label).toBe(
       m.headbop_waveform_label_silent({ ...times, seconds: '1', count: 1 }, { locale: 'en' }),
@@ -24,7 +24,7 @@ describe('selectionCopy', () => {
   })
 
   it('静音按导出时长：55.02 秒音频从 54 秒起、73 BPM 8 拍，结束 1:00.6、静音 5.5 秒', () => {
-    const copy = selectionCopy(sel(54, exportAudioSeconds((8 * 60) / 73), 55.02), 'en')
+    const copy = selectionCopy(sel(54, exportAudioSeconds(8, 73), 55.02), 'en')
     expect(copy.text).toBe(
       m.headbop_waveform_selected_silent(
         { start: '0:54.0', end: '1:00.6', seconds: '5.5' },

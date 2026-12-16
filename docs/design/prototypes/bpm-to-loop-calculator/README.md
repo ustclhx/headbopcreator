@@ -10,7 +10,7 @@
 | Mobile-Light / Mobile-Dark | 390 | 浅 / 深 | 正常态，分享链接 ?bpm=128&beats=8&fps=30（有取整漂移） |
 | Mobile-Clamped-Light | 390 | 浅 | 补充态：260 BPM 超出工作台 70–190，按钮写「Open in maker at 190 BPM」并提示可用半速 130 BPM |
 | Mobile-Error-Light | 390 | 浅 | 错误态：BPM 清空 |
-| Mobile-Error-Dark | 390 | 深 | 错误态：BPM 500（超出 40–300），结果区换成提示，按钮禁用 |
+| Mobile-Error-Dark | 390 | 深 | 错误态：BPM 500（超出 40–300），结果区换成提示，按钮禁用；超过两位小数（如 261.8182）同一位置换成「Use up to two decimal places.」，其余相同 |
 
 不适用：加载态、空态——本页不取数据，计算在浏览器里即时完成；输入清空即错误态。
 390 宽画板按触屏取图（粗指针，输入框与拍数预设高 44，五个预设整组另起一行）；768 与 1440 按鼠标取图（同高 36）。

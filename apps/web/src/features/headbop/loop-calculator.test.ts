@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  beatsToSeconds,
   EXPORT_FPS,
+  exportAudioSeconds,
   exportFrames,
-  framesAt,
-  roundFrames,
+  frameCount,
+  hasBpmPrecision,
   studioGif,
 } from './audio/export-length.ts'
 import { BPM_MAX, BPM_MIN } from './content.ts'
@@ -18,6 +18,7 @@ import {
   makerGif,
   makerLink,
   parseCalcQuery,
+  signedMs,
   toCalcQuery,
   withCalcQuery,
 } from './loop-calculator.ts'
@@ -28,7 +29,7 @@ describe('loopMath', () => {
     for (let bpm = BPM_MIN; bpm <= BPM_MAX; bpm++) {
       for (const beats of [8, 16, 24]) {
         const r = loopMath({ bpm, beats, fps: EXPORT_FPS })!
-        const exported = exportFrames(beatsToSeconds(beats, bpm))
+        const exported = exportFrames(beats, bpm)
         expect(r.frames).toBe(exported.frames)
         expect(r.frameSeconds).toBe(exported.seconds)
       }
@@ -71,6 +72,8 @@ describe('loopMath', () => {
       // 数学上正好半帧，浮点会落在 .5 下方：必须进位
       [200, 17, 25, 128, 5.12, 20],
       [144, 79, 30, 988, 32.933333, 16.667],
+      // 1440 ÷ 261.82 = 5.49996… 帧，低于半帧取 5（审查给的 261.8182 超过两位小数，现在不接受）
+      [261.82, 1, 24, 5, 0.208333, -20.832],
     ] as const
     for (const [bpm, beats, fps, frames, seconds, drift] of cases) {
       const r = loopMath({ bpm, beats, fps })!
@@ -81,15 +84,61 @@ describe('loopMath', () => {
     }
   })
 
-  it('半帧取整：正好半帧进位，半帧附近按原样四舍五入', () => {
-    expect(framesAt(beatsToSeconds(17, 200), 25).frames).toBe(128)
-    expect(framesAt(beatsToSeconds(79, 144), 30).frames).toBe(988)
-    expect(roundFrames(127.5)).toBe(128)
-    expect(roundFrames(127.49999999999999)).toBe(128)
-    expect(roundFrames(127.4999)).toBe(127)
-    expect(roundFrames(127.49999)).toBe(127)
-    expect(roundFrames(127.5001)).toBe(128)
-    expect(roundFrames(112.49999)).toBe(112)
+  it('半帧取整按整数精确判断：正好半帧进位，差一点点也不进位', () => {
+    // 数学上正好 127.5、987.5，浮点会算成略低于 .5
+    expect(frameCount(17, 200, 25)).toBe(128)
+    expect(frameCount(79, 144, 30)).toBe(988)
+    expect(frameCount(8, 128, 30)).toBe(113)
+    // 1440 ÷ 261.82 = 5.499961…：低于半帧
+    expect(frameCount(1, 261.82, 24)).toBe(5)
+    // 1440 ÷ 261.81 = 5.500171…：高于半帧
+    expect(frameCount(1, 261.81, 24)).toBe(6)
+    // 128 × 6000 × 60 ÷ 12801 = 3599.71…；128 × 6000 × 60 ÷ 30001 = 1535.94…
+    expect(frameCount(128, 128.01, 60)).toBe(3600)
+    expect(frameCount(128, 300.01, 60)).toBe(1536)
+  })
+
+  it('BPM 最多两位小数', () => {
+    expect(hasBpmPrecision(128.5)).toBe(true)
+    expect(hasBpmPrecision(261.82)).toBe(true)
+    expect(hasBpmPrecision(128.35)).toBe(true)
+    expect(hasBpmPrecision(261.8182)).toBe(false)
+    expect(hasBpmPrecision(120.001)).toBe(false)
+    expect(loopMath({ ...CALC_DEFAULTS, bpm: 261.8182 })).toBeNull()
+    expect(parseCalcQuery('?bpm=120.001').bpm).toBe(CALC_DEFAULTS.bpm)
+    expect(parseCalcQuery('?bpm=120.01').bpm).toBe(120.01)
+  })
+
+  it('准时与漂移用同一判据：只有漂移正好为 0 才算准时，很小的漂移不显示成 0', () => {
+    // 120.01 BPM × 8 拍 × 30 fps：119.99 帧取 120，单轮 +0.33 ms
+    const r = loopMath({ bpm: 120.01, beats: 8, fps: 30 })!
+    expect(r.frames).toBe(120)
+    expect(r.videoOnTime).toBe(false)
+    expect(signedMs(r.driftMs)).toBe('+0.3 ms')
+    expect(signedMs(r.repeatDriftMs)).toBe('+3.3 ms')
+    // 299.99 BPM × 1 拍 × 60 fps：12.0004 帧取 12，单轮 −0.0067 ms
+    const tiny = loopMath({ bpm: 299.99, beats: 1, fps: 60 })!
+    expect(tiny.videoOnTime).toBe(false)
+    expect(signedMs(tiny.driftMs)).toBe('under 0.1 ms')
+    expect(signedMs(tiny.repeatDriftMs)).toBe('−0.1 ms')
+    expect(signedMs(0)).toBe('0 ms')
+  })
+
+  it('显示值是否精确按整数判断', () => {
+    const r = loopMath({ bpm: 128, beats: 8, fps: 30 })!
+    // 60 ÷ 128 = 0.46875：4 位小数显示 0.4688 不精确；3.75 s、112.5 帧精确
+    expect(r.signs).toEqual({
+      beatSeconds: '≈',
+      loopSeconds: '=',
+      exactFrames: '=',
+      framesPerBeat: '≈',
+    })
+    expect(loopMath({ bpm: 120, beats: 8, fps: 30 })!.signs).toEqual({
+      beatSeconds: '=',
+      loopSeconds: '=',
+      exactFrames: '=',
+      framesPerBeat: '=',
+    })
   })
 
   it('128 BPM × 16 拍 × 30 fps：每拍不在整帧上，但整段正好 225 帧、没有漂移', () => {
@@ -117,6 +166,8 @@ describe('loopMath', () => {
 describe('工作台导出不变', () => {
   // 修改前工作台的写法（照抄旧代码，不调用共用函数）
   const oldVideoFrames = (beats: number, bpm: number) => Math.round(((beats * 60) / bpm) * 30)
+  const oldAudioSeconds = (beats: number, bpm: number) =>
+    Math.min((beats * 60) / bpm, oldVideoFrames(beats, bpm) / 30)
   const oldGif = (bpm: number) => {
     const target = bpm >= 120 ? 2 : 1.5
     const beats = Math.max(2, Math.round((target * bpm) / 60 / 2) * 2)
@@ -125,12 +176,13 @@ describe('工作台导出不变', () => {
     return { seconds, n, delayCs: Math.max(2, Math.round((seconds * 100) / n)) }
   }
 
-  it('70–190 整数 BPM × 8/16/24 拍 × 30 fps：视频帧数与修改前全同', () => {
+  it('70–190 整数 BPM × 8/16/24 拍 × 30 fps：视频帧数、时长与音轨时长与修改前全同', () => {
     for (let bpm = BPM_MIN; bpm <= BPM_MAX; bpm++)
-      for (const beats of [8, 16, 24])
-        expect(exportFrames(beatsToSeconds(beats, bpm)).frames, `${bpm}/${beats}`).toBe(
-          oldVideoFrames(beats, bpm),
-        )
+      for (const beats of [8, 16, 24]) {
+        expect(exportFrames(beats, bpm).frames, `${bpm}/${beats}`).toBe(oldVideoFrames(beats, bpm))
+        expect(exportFrames(beats, bpm).seconds).toBe(oldVideoFrames(beats, bpm) / 30)
+        expect(exportAudioSeconds(beats, bpm)).toBe(oldAudioSeconds(beats, bpm))
+      }
   })
 
   it('70–190 整数 BPM：GIF 的拍长、帧数与延时与修改前全同，拍数只有 2、4、6', () => {
@@ -151,13 +203,15 @@ describe('工作台 GIF', () => {
     expect(gif).toMatchObject({ bpm: 128, beats: 4, frames: 47, delayCs: 4, frameMs: 40 })
     expect(gif.beatSeconds).toBeCloseTo(1.875, 9)
     expect(gif.gifSeconds).toBeCloseTo(1.88, 9)
-    expect(gif.errorMs).toBeCloseTo(5, 6)
-    expect(gif.frameErrorMs).toBeCloseTo(40 - 1875 / 47, 6)
+    expect(gif.errorMs).toBe(5)
+    expect(gif.frameErrorMs).toBeCloseTo(40 - 1875 / 47, 9)
+    expect(gif.onBeat).toBe(false)
   })
 
   it('120 BPM 正好 50 帧 × 40 ms；90 BPM 2 拍偏短；超出范围与小数按工作台实际打开的 BPM', () => {
     expect(makerGif(120)).toMatchObject({ beats: 4, frames: 50, frameMs: 40 })
-    expect(makerGif(120).errorMs).toBeCloseTo(0, 9)
+    expect(makerGif(120).errorMs).toBe(0)
+    expect(makerGif(120).onBeat).toBe(true)
     // 90 BPM：2 拍 1.333 s，33 帧 × 40 ms = 1.320 s
     expect(makerGif(90)).toMatchObject({ beats: 2, frames: 33, frameMs: 40 })
     expect(makerGif(90).errorMs).toBeCloseTo(-13.333, 3)
