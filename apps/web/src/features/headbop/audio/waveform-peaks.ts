@@ -49,16 +49,50 @@ export function maxStart(duration: number) {
   return Math.max(0, Math.floor(duration * 10) / 10)
 }
 
-/** 指针在波形上的横坐标 → 起点秒数：取 0.1 秒精度，限制在 0 到 maxStart */
+/** 画布右端预留给静音尾部的区域宽度与它和音频区之间的间隔（CSS 像素）。始终预留，拖动时音频区宽度不变 */
+export const SILENT_SLOT = 14
+export const SILENT_GAP = 3
+
+/** 波形的横向布局：音频区占左边，静音区固定在右端，二者不重叠。所有绘制与指针换算都经这里 */
+export function waveLayout(width: number, duration: number) {
+  const audioWidth = Math.max(0, width - SILENT_SLOT - SILENT_GAP)
+  const slotX = width - SILENT_SLOT
+  return {
+    audioWidth,
+    slotX,
+    /** 音频内的时间 → 横坐标（只落在音频区里） */
+    x: (sec: number) =>
+      duration > 0 ? (Math.min(Math.max(sec, 0), duration) / duration) * audioWidth : 0,
+    /** 静音尾部里的进度（0–1）→ 横坐标 */
+    silentX: (fraction: number) => slotX + Math.min(1, Math.max(0, fraction)) * SILENT_SLOT,
+  }
+}
+
+/** 指针在波形上的横坐标 → 起点秒数：按音频区换算，取 0.1 秒精度，限制在 0 到 maxStart（点在静音区算拖到最右） */
 export function pointerToStart(x: number, width: number, duration: number) {
-  if (width <= 0 || duration <= 0) return 0
-  const sec = Math.round((x / width) * duration * 10) / 10
+  const { audioWidth } = waveLayout(width, duration)
+  if (audioWidth <= 0 || duration <= 0) return 0
+  const sec = Math.round((x / audioWidth) * duration * 10) / 10
   return Math.min(maxStart(duration), Math.max(0, sec))
 }
 
-/** 将要导出的选段：从 start 起、长 seconds 秒；超出音频末尾的部分导出时补静音，silent 为补静音的秒数（取到 0.1 秒） */
-export function selection(start: number, seconds: number, duration: number) {
-  const end = start + seconds
-  const silent = Math.max(0, Math.round((end - duration) * 10) / 10)
-  return { start, end, audioEnd: Math.min(duration, end), silent }
+/**
+ * 将要导出的选段：与导出截取同一规则（sliceSegment 按采样取整，从 start 起截 seconds 秒，不足补静音）。
+ * seconds 用导出的音轨时长（exportAudioSeconds）；audioSeconds 是有声部分，silent 是补静音的秒数，都不舍入，只在显示文字时舍入。
+ */
+export function selection(
+  start: number,
+  seconds: number,
+  bufferLength: number,
+  sampleRate: number,
+) {
+  const from = Math.max(0, Math.round(start * sampleRate))
+  const length = Math.max(1, Math.round(seconds * sampleRate))
+  const audible = Math.min(length, Math.max(0, bufferLength - from))
+  return {
+    start,
+    end: start + seconds,
+    audioSeconds: audible / sampleRate,
+    silent: (length - audible) / sampleRate,
+  }
 }

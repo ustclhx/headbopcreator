@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { exportAudioSeconds } from './export-length.ts'
 import {
   computePeaks,
   maxStart,
   pointerToStart,
   resamplePeaks,
   selection,
+  waveLayout,
 } from './waveform-peaks.ts'
 
 describe('computePeaks', () => {
@@ -43,14 +45,17 @@ describe('resamplePeaks', () => {
 })
 
 describe('pointerToStart', () => {
-  it('按横坐标比例换算，取 0.1 秒精度', () => {
-    expect(pointerToStart(50, 200, 180)).toBe(45)
-    expect(pointerToStart(1, 300, 180)).toBe(0.6)
+  it('按音频区宽度比例换算，取 0.1 秒精度', () => {
+    const { audioWidth } = waveLayout(200, 180)
+    expect(pointerToStart(audioWidth / 4, 200, 180)).toBe(45)
+    expect(pointerToStart(audioWidth / 2, 200, 6)).toBe(3)
+    expect(pointerToStart((audioWidth * 3) / 4, 200, 6)).toBe(4.5)
   })
 
-  it('限制在 0 到滑杆最大值之间', () => {
+  it('限制在 0 到滑杆最大值之间，点在静音区算拖到最右', () => {
     expect(pointerToStart(-20, 200, 180)).toBe(0)
     expect(pointerToStart(260, 200, 12.37)).toBe(maxStart(12.37))
+    expect(pointerToStart(waveLayout(200, 12.37).slotX + 2, 200, 12.37)).toBe(maxStart(12.37))
     expect(maxStart(12.37)).toBe(12.3)
   })
 
@@ -60,20 +65,56 @@ describe('pointerToStart', () => {
   })
 })
 
+const RATE = 48000
+const sel = (start: number, seconds: number, duration: number) =>
+  selection(start, seconds, Math.round(duration * RATE), RATE)
+
 describe('selection', () => {
-  it('起点 179.5 秒、180 秒音频、120 BPM 导出 8 拍（4 秒）：选段到 183.5 秒，末尾 3.5 秒静音', () => {
-    const seconds = (8 * 60) / 120
+  it('起点 179.5 秒、180 秒音频、120 BPM 导出 8 拍（4 秒）：选段到 183.5 秒，有声 0.5 秒、末尾 3.5 秒静音', () => {
+    const seconds = exportAudioSeconds((8 * 60) / 120)
     expect(maxStart(180)).toBe(180)
-    expect(selection(179.5, seconds, 180)).toEqual({
+    expect(sel(179.5, seconds, 180)).toEqual({
       start: 179.5,
       end: 183.5,
-      audioEnd: 180,
+      audioSeconds: 0.5,
       silent: 3.5,
     })
   })
 
   it('选段落在音频内时没有静音', () => {
-    expect(selection(54, 4, 180).silent).toBe(0)
-    expect(selection(176, 4, 180).silent).toBe(0)
+    expect(sel(54, 4, 180).silent).toBe(0)
+    expect(sel(176, 4, 180).silent).toBe(0)
+  })
+
+  it('不足 0.1 秒的静音也算静音，不提前舍入', () => {
+    const s = sel(54, 4, 57.97)
+    expect(s.silent).toBeGreaterThan(0)
+    expect(s.silent).toBeCloseTo(0.03, 5)
+  })
+
+  it('静音按导出的帧时长计算：55.02 秒音频从 54 秒起、73 BPM 8 拍', () => {
+    const seconds = exportAudioSeconds((8 * 60) / 73)
+    expect(seconds).toBeCloseTo(197 / 30, 9)
+    expect(sel(54, seconds, 55.02).silent).toBeCloseTo(197 / 30 - 1.02, 4)
+  })
+})
+
+describe('waveLayout', () => {
+  it('390 宽手机（画布 330）、180 秒音频从 179.5 秒起：有声高亮与静音区不重叠，起点在接缝前', () => {
+    const width = 330
+    const lay = waveLayout(width, 180)
+    const s = sel(179.5, exportAudioSeconds(4), 180)
+    const x0 = lay.x(s.start)
+    const x1 = lay.x(s.start + s.audioSeconds)
+    expect(x1).toBeGreaterThan(x0)
+    expect(x1).toBeLessThanOrEqual(lay.audioWidth)
+    expect(lay.audioWidth).toBeLessThan(lay.slotX)
+    expect(x0).toBeLessThan(lay.slotX)
+    expect(lay.silentX(0)).toBe(lay.slotX)
+    expect(lay.silentX(1)).toBe(width)
+  })
+
+  it('音频区宽度与选段无关，拖动时不变', () => {
+    expect(waveLayout(330, 180).audioWidth).toBe(waveLayout(330, 6).audioWidth)
   })
 })

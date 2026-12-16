@@ -1,7 +1,23 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "headbop_waveform_label": "Audio waveform. The selected part starts at {start} and ends at {end}.",
-  "headbop_waveform_label_silent": "Audio waveform. The selected part starts at {start} and ends at {end}. The last {seconds} seconds of your video will be silent.",
+  "headbop_waveform_label_silent": [
+    {
+      "declarations": [
+        "input start",
+        "input end",
+        "input seconds",
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Audio waveform. The selected part starts at {start} and ends at {end}. The selected clip ends with {seconds} second of silence.",
+        "countPlural=other": "Audio waveform. The selected part starts at {start} and ends at {end}. The selected clip ends with {seconds} seconds of silence."
+      }
+    }
+  ],
   "headbop_waveform_selected": "Selected {start}–{end}",
-  "headbop_waveform_selected_silent": "Selected {start}–{end} · last {seconds} s silent"
+  "headbop_waveform_selected_silent": "Selected {start}–{end} · last {seconds} s silent",
+  "headbop_waveform_under_tenth": "under 0.1"
 }

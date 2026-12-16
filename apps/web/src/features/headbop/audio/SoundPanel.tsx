@@ -1,11 +1,12 @@
 // 「Sound」控件区：静音／四套内置节拍／本地音频，播放开关、起点、拍偏移与音量。
 import { Button } from '@headbopcreator/ui'
 import type { ChangeEvent } from 'react'
-import { m } from '../../../paraglide/messages.js'
 import { usePageLocale } from '../../i18n/page-locale.ts'
 import { Chip, Range } from '../controls.tsx'
 import { BEATS } from './beats.ts'
-import { formatSeconds, formatTime } from './format-time.ts'
+import { exportAudioSeconds } from './export-length.ts'
+import { formatTime } from './format-time.ts'
+import { selectionCopy } from './selection-copy.ts'
 import type { SoundState } from './use-sound.ts'
 import { Waveform } from './Waveform.tsx'
 import { maxStart, selection } from './waveform-peaks.ts'
@@ -13,7 +14,14 @@ import { maxStart, selection } from './waveform-peaks.ts'
 export function SoundPanel({ sound }: { sound: SoundState }) {
   const { choice, file } = sound
   const locale = usePageLocale()
-  const sel = file ? selection(sound.startSec, sound.segmentSeconds, file.buffer.duration) : null
+  const sel = file
+    ? selection(
+        sound.startSec,
+        exportAudioSeconds(sound.segmentSeconds),
+        file.buffer.length,
+        file.buffer.sampleRate,
+      )
+    : null
 
   function onAudioFile(e: ChangeEvent<HTMLInputElement>) {
     const input = e.target.files?.[0]
@@ -72,19 +80,7 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
           </p>
           {sel && (
             <p data-testid="audio-selection" className="text-caption tabular-nums">
-              {sel.silent > 0
-                ? m.headbop_waveform_selected_silent(
-                    {
-                      start: formatTime(sel.start),
-                      end: formatTime(sel.end),
-                      seconds: formatSeconds(sel.silent),
-                    },
-                    { locale },
-                  )
-                : m.headbop_waveform_selected(
-                    { start: formatTime(sel.start), end: formatTime(sel.end) },
-                    { locale },
-                  )}
+              {selectionCopy(sel, locale).text}
             </p>
           )}
           <Waveform

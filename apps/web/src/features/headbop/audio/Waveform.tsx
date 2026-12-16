@@ -3,9 +3,16 @@
 import { type PointerEvent, useEffect, useMemo, useRef } from 'react'
 import { m } from '../../../paraglide/messages.js'
 import { usePageLocale } from '../../i18n/page-locale.ts'
-import { formatSeconds, formatTime } from './format-time.ts'
+import { exportAudioSeconds } from './export-length.ts'
+import { selectionCopy } from './selection-copy.ts'
 import type { LocalAudio } from './use-sound.ts'
-import { computePeaks, pointerToStart, resamplePeaks, selection } from './waveform-peaks.ts'
+import {
+  computePeaks,
+  pointerToStart,
+  resamplePeaks,
+  selection,
+  waveLayout,
+} from './waveform-peaks.ts'
 
 /** 同一段音频只扫一次；换宽度、重新挂载都复用 */
 const peakCache = new WeakMap<AudioBuffer, Float32Array>()
@@ -55,9 +62,6 @@ function readColors(anchor: HTMLElement): Colors {
   return colors
 }
 
-/** 选段超出音频末尾时，画布右端画出的静音区宽度（CSS 像素）：整首坐标固定不变，静音另画在末尾 */
-const SILENT_CAP = 12
-
 export function Waveform({
   file,
   startSec,
@@ -78,7 +82,13 @@ export function Waveform({
   const colorsRef = useRef<Colors | null>(null)
   const peaks = useMemo(() => peaksOf(file.buffer), [file.buffer])
   const duration = file.buffer.duration
-  const sel = selection(startSec, segmentSeconds, duration)
+  // 选段与导出同一规则：导出的音轨时长、按采样截取，静音不舍入
+  const sel = selection(
+    startSec,
+    exportAudioSeconds(segmentSeconds),
+    file.buffer.length,
+    file.buffer.sampleRate,
+  )
 
   // 画一帧：只读最新的 props（经 ref），供尺寸、像素密度、主题变化与播放动画共用
   const drawRef = useRef(() => {})
@@ -100,16 +110,18 @@ export function Waveform({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, width, height)
 
+    // 音频区在左、静音区固定在右端，波形柱、高亮、起点、播放头与指针换算都用同一个布局
+    const lay = waveLayout(width, duration)
     const silent = sel.silent > 0
-    const x0 = Math.min(width, (startSec / duration) * width)
-    const x1 = silent ? width : (sel.audioEnd / duration) * width
+    const x0 = lay.x(startSec)
+    const x1 = lay.x(startSec + sel.audioSeconds)
     ctx.globalAlpha = 0.5
     ctx.fillStyle = colors.band
-    ctx.fillRect(x0, 0, Math.max(1, x1 - x0), height)
+    if (x1 > x0) ctx.fillRect(x0, 0, x1 - x0, height)
 
-    const columns = Math.max(1, Math.floor(width / (BAR + GAP)))
+    const columns = Math.max(1, Math.floor(lay.audioWidth / (BAR + GAP)))
     const cols = resamplePeaks(peaks, columns)
-    const step = width / columns
+    const step = lay.audioWidth / columns
     const mid = height / 2
     for (let c = 0; c < columns; c++) {
       const x = c * step + (step - BAR) / 2
@@ -120,47 +132,42 @@ export function Waveform({
       ctx.fillRect(x, mid - bar / 2, BAR, bar)
     }
 
-    // 静音尾部：右端单独画一块斜纹区，表示导出时这几秒补静音
-    const capX = width - SILENT_CAP
-    if (silent) {
-      ctx.globalAlpha = 1
-      ctx.fillStyle = colors.empty
-      ctx.fillRect(capX, 0, SILENT_CAP, height)
-      ctx.save()
-      ctx.beginPath()
-      ctx.rect(capX, 0, SILENT_CAP, height)
-      ctx.clip()
-      ctx.strokeStyle = colors.band
-      ctx.lineWidth = 1.5
-      ctx.globalAlpha = 0.7
-      for (let x = capX - height; x < width; x += 5) {
-        ctx.moveTo(x, height)
-        ctx.lineTo(x + height, 0)
-      }
-      ctx.stroke()
-      ctx.restore()
+    // 静音区：音频结束之后的位置。选段带静音时用高亮色斜纹，否则淡淡画出空位
+    ctx.globalAlpha = 1
+    ctx.fillStyle = colors.empty
+    ctx.fillRect(lay.slotX, 0, width - lay.slotX, height)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(lay.slotX, 0, width - lay.slotX, height)
+    ctx.clip()
+    ctx.strokeStyle = silent ? colors.band : colors.rest
+    ctx.lineWidth = 1.5
+    ctx.globalAlpha = silent ? 0.8 : 0.25
+    for (let x = lay.slotX - height; x < width; x += 5) {
+      ctx.moveTo(x, height)
+      ctx.lineTo(x + height, 0)
     }
+    ctx.stroke()
+    ctx.restore()
 
     // 起点线：前景色 3px 实线；播放头：强调色 2px 细线，上下带圆点，窄选段里两者也分得清
     ctx.globalAlpha = 1
     ctx.fillStyle = colors.bar
-    ctx.fillRect(Math.min(x0, width - 3), 0, 3, height)
+    ctx.fillRect(Math.min(x0, lay.audioWidth - 3), 0, 3, height)
     const t = loopTime()
     if (t !== null) {
-      const audioPart = sel.audioEnd - startSec
-      let xh: number
-      if (silent && t >= audioPart) {
-        xh = capX + ((t - audioPart) / sel.silent) * SILENT_CAP
-      } else {
-        xh = ((startSec + t) / duration) * width
-        if (silent) xh = Math.min(xh, capX)
-      }
-      xh = Math.max(1, Math.min(width - 1, xh))
+      // 预览循环按理论拍长，导出按帧取整，差不到一帧；有声部分按音频坐标，之后进静音区
+      const loop = Math.max(segmentSeconds, sel.audioSeconds)
+      const xh =
+        t < sel.audioSeconds || loop <= sel.audioSeconds
+          ? lay.x(startSec + t)
+          : lay.silentX((t - sel.audioSeconds) / (loop - sel.audioSeconds))
+      const xc = Math.max(1, Math.min(width - 1, xh))
       ctx.fillStyle = colors.head
-      ctx.fillRect(xh - 1, 0, 2, height)
+      ctx.fillRect(xc - 1, 0, 2, height)
       ctx.beginPath()
-      ctx.arc(xh, 3, 3, 0, Math.PI * 2)
-      ctx.arc(xh, height - 3, 3, 0, Math.PI * 2)
+      ctx.arc(xc, 3, 3, 0, Math.PI * 2)
+      ctx.arc(xc, height - 3, 3, 0, Math.PI * 2)
       ctx.fill()
     }
   }
@@ -168,7 +175,7 @@ export function Waveform({
   // biome-ignore lint/correctness/useExhaustiveDependencies: 这些值变了就重画一帧，画法本身从 drawRef 读最新值
   useEffect(() => {
     drawRef.current()
-  }, [peaks, startSec, sel.end, sel.silent])
+  }, [peaks, startSec, sel.end, sel.audioSeconds])
 
   // 像素密度变化（拖到另一块屏幕、缩放）但 CSS 尺寸不变时也要重画：监听当前密度的媒体查询，变了按新密度重新订阅
   useEffect(() => {
@@ -230,21 +237,7 @@ export function Waveform({
     <canvas
       ref={canvasRef}
       role="img"
-      aria-label={
-        sel.silent > 0
-          ? m.headbop_waveform_label_silent(
-              {
-                start: formatTime(sel.start),
-                end: formatTime(sel.end),
-                seconds: formatSeconds(sel.silent),
-              },
-              { locale },
-            )
-          : m.headbop_waveform_label(
-              { start: formatTime(sel.start), end: formatTime(sel.end) },
-              { locale },
-            )
-      }
+      aria-label={selectionCopy(sel, locale).label}
       data-testid="audio-waveform"
       className="block h-12 w-full cursor-pointer touch-none rounded-lg bg-muted"
       onPointerDown={(e) => {

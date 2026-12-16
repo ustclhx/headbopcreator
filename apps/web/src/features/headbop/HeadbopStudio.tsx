@@ -10,6 +10,7 @@ import { usePageLocale } from '../i18n/page-locale.ts'
 import { ShareEarn } from '../referral/share-earn.tsx'
 import { AI_MODES, AI_OPEN, AI_PHOTO_KEY, type AiMode, creditsText } from './ai/models.ts'
 import { SELECTED_TILE, STAGE_FRAME, STUDIO_THEME } from './art-colors.ts'
+import { EXPORT_FPS, exportAudioSeconds, exportFrames } from './audio/export-length.ts'
 import { SoundPanel } from './audio/SoundPanel.tsx'
 import { useSound } from './audio/use-sound.ts'
 import {
@@ -468,12 +469,11 @@ export default function HeadbopStudio() {
     const sc: Scene =
       base.bg === 'transparent' ? { ...base, bg: 'solid', solid: SOLID_COLORS[5] } : base
     const beats = exportBeats
-    const FPS = 30
-    // 视频按帧取整；音轨取理论拍长与视频长的较短者，编码器末尾的补齐（Opus 约 20ms）也落在一帧以内
+    const FPS = EXPORT_FPS
+    // 视频按帧取整；音轨取理论拍长与视频长的较短者（与波形选段共用 export-length.ts）
     const loopSeconds = (beats * 60) / sc.bpm
-    const frames = Math.round(loopSeconds * FPS)
-    const seconds = frames / FPS
-    const audioSeconds = Math.min(loopSeconds, seconds)
+    const { frames, seconds } = exportFrames(loopSeconds)
+    const audioSeconds = exportAudioSeconds(loopSeconds)
     const whiteNote = base.bg === 'transparent' ? ' (white background)' : ''
     // 优先离线逐帧编码：帧数、帧间隔与时长固定，不受设备忙或切后台影响；声音一起写进去
     if (canEncodeOffline()) {
