@@ -1,8 +1,15 @@
 // Headbop 工作台：Canvas 预览 + 控制面板 + 导出（GIF / WebM / PNG / 分享链接）。
 // SSR 安全：首渲染只读路由里的查询串，不碰 window/document；Canvas 在 effect 里启动。
 import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
-import { useLocation } from '@tanstack/react-router'
-import { type ChangeEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { ScriptOnce, useLocation } from '@tanstack/react-router'
+import {
+  type ChangeEvent,
+  type PointerEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { m } from '../../paraglide/messages.js'
 import { templateConfig } from '../../server/template-config.ts'
 import { trackPvuvEvent } from '../analytics/track.ts'
@@ -56,8 +63,10 @@ import {
   GIF_SIZES,
   gifDimensions,
   isOwnQueryWrite,
+  PRESET_PENDING_ATTR,
   parseSettings,
   parseStartMode,
+  presetPendingScript,
   type Settings,
   toQuery,
 } from './settings.ts'
@@ -107,7 +116,7 @@ export default function HeadbopStudio() {
   const locale = usePageLocale()
   const searchStr = useLocation({ select: (l) => l.searchStr })
   // 首轮渲染用默认值，与预渲染的 HTML 一致；挂载后再读查询串（避免水合不一致）。
-  // 预渲染 HTML 不知道地址参数，所以读到参数（applied）之前各选项一律不显示选中，免得先亮默认档再跳到参数档
+  // 地址带工作台参数时，受预设影响的控件在应用参数之前由首帧标记隐藏（presetPendingScript）
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
   const [applied, setApplied] = useState(false)
   const [mode, setMode] = useState<'character' | 'photo'>('character')
@@ -146,7 +155,8 @@ export default function HeadbopStudio() {
 
   // 挂载后应用查询串；之后站内跳转（如点预设）改变查询串时重新读取。
   // 本页自己写回的参数会被路由回报一次，跳过它，否则载入的照片会被切回内置角色。
-  useEffect(() => {
+  // 用 layout effect：站内跳转进来时在绘制前就换成参数档，不先画一帧默认档
+  useLayoutEffect(() => {
     if (searchStr === lastSearch.current) return
     const first = lastSearch.current === null
     lastSearch.current = searchStr
@@ -163,6 +173,11 @@ export default function HeadbopStudio() {
     } else if (!first) setMode('character')
     setApplied(true)
   }, [searchStr])
+
+  // 参数已应用的这次提交里、绘制之前移除首帧标记，控件第一次可见时就是参数档
+  useLayoutEffect(() => {
+    if (applied) document.documentElement.removeAttribute(PRESET_PENDING_ATTR)
+  }, [applied])
 
   // 参数写回地址栏（不产生历史记录）；查询串应用之前不回写
   useEffect(() => {
@@ -670,6 +685,8 @@ export default function HeadbopStudio() {
 
   return (
     <div ref={rootRef} className="grid w-full gap-4 lg:grid-cols-5" style={STUDIO_THEME}>
+      {/* 仅服务端输出、执行后自删：首帧前给带工作台参数的地址打标记，水合时不留节点 */}
+      <ScriptOnce>{presetPendingScript()}</ScriptOnce>
       {/* 手机：预览滚出屏幕时固定在顶部的缩小预览 */}
       <div
         aria-hidden="true"
@@ -713,7 +730,7 @@ export default function HeadbopStudio() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-baseline gap-1">
+          <div className="flex items-baseline gap-1 preset-pending:invisible">
             <span
               className={cn(
                 'font-black text-heading-lg tabular-nums transition-transform duration-100',
@@ -751,11 +768,11 @@ export default function HeadbopStudio() {
             </Button>
           )}
         </div>
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0">
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 preset-pending:invisible lg:mx-0 lg:px-0">
           {TEMPO_PRESETS.map((t) => (
             <Chip
               key={t.label}
-              active={applied && settings.bpm === t.bpm && (!t.style || settings.s === t.style)}
+              active={settings.bpm === t.bpm && (!t.style || settings.s === t.style)}
               onClick={() =>
                 setSettings((s) => ({ ...s, bpm: t.bpm, ...(t.style && { s: t.style }) }))
               }
@@ -768,7 +785,7 @@ export default function HeadbopStudio() {
 
       {/* 控制面板 */}
       <div className="grid min-w-0 content-start gap-3 lg:col-span-2">
-        <Group title="Character">
+        <Group title="Character" preset>
           <Tabs
             aria-label="Head source"
             idPrefix="hb-mode"
@@ -791,7 +808,7 @@ export default function HeadbopStudio() {
                 {CATEGORIES.map((c) => (
                   <Chip
                     key={c.id}
-                    active={applied && c.id === category}
+                    active={c.id === category}
                     onClick={() => setPickedCategory(c.id)}
                     label={c.name}
                   >
@@ -804,14 +821,14 @@ export default function HeadbopStudio() {
                   <button
                     key={ch.id}
                     type="button"
-                    aria-pressed={applied && settings.c === ch.id}
+                    aria-pressed={settings.c === ch.id}
                     aria-label={ch.name}
                     title={ch.name}
                     onClick={() => set('c', ch.id)}
                     className={cn(
                       'grid aspect-square size-16 shrink-0 place-items-center rounded-xl bg-background p-1 transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--focus-ring) sm:size-auto',
                     )}
-                    style={applied && settings.c === ch.id ? SELECTED_TILE : undefined}
+                    style={settings.c === ch.id ? SELECTED_TILE : undefined}
                   >
                     <CharacterFace id={ch.id} className="size-full" />
                   </button>
@@ -869,14 +886,10 @@ export default function HeadbopStudio() {
           )}
         </Group>
 
-        <Group title="Motion">
+        <Group title="Motion" preset>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {STYLES.map((st) => (
-              <Chip
-                key={st.id}
-                active={applied && settings.s === st.id}
-                onClick={() => set('s', st.id)}
-              >
+              <Chip key={st.id} active={settings.s === st.id} onClick={() => set('s', st.id)}>
                 {st.name}
               </Chip>
             ))}
@@ -905,7 +918,7 @@ export default function HeadbopStudio() {
           <SoundPanel sound={sound} />
         </Group>
 
-        <Group title="Look">
+        <Group title="Look" preset>
           <Tabs
             aria-label="Aspect ratio"
             idPrefix="hb-ratio"
@@ -918,11 +931,7 @@ export default function HeadbopStudio() {
           </Tabs>
           <div className="flex flex-wrap gap-2">
             {BACKGROUNDS.map((b) => (
-              <Chip
-                key={b.id}
-                active={applied && settings.bg === b.id}
-                onClick={() => set('bg', b.id)}
-              >
+              <Chip key={b.id} active={settings.bg === b.id} onClick={() => set('bg', b.id)}>
                 {b.name}
               </Chip>
             ))}
@@ -995,9 +1004,9 @@ export default function HeadbopStudio() {
             <span id="hb-gif-size" className="text-body">
               GIF size
             </span>
-            <fieldset aria-labelledby="hb-gif-size" className="flex gap-2">
+            <fieldset aria-labelledby="hb-gif-size" className="flex gap-2 preset-pending:invisible">
               {GIF_SIZES.map((n) => (
-                <Chip key={n} active={applied && settings.gif === n} onClick={() => set('gif', n)}>
+                <Chip key={n} active={settings.gif === n} onClick={() => set('gif', n)}>
                   {n} px
                 </Chip>
               ))}
@@ -1006,7 +1015,7 @@ export default function HeadbopStudio() {
           <div ref={videoExportRef} className="grid scroll-mt-36 gap-2">
             <div className="flex items-center justify-between gap-2 text-body">
               <span>Video length</span>
-              <span className="font-semibold tabular-nums">
+              <span className="font-semibold tabular-nums preset-pending:invisible">
                 {((exportBeats * 60) / settings.bpm).toFixed(1)}s
               </span>
             </div>

@@ -7,6 +7,10 @@
 
 @source "../";
 
+/* 首页工作台：地址带工作台参数时，首帧前的内联脚本给 <html> 打 data-studio-preset-pending（settings.ts），
+   受预设影响的控件先 invisible（不可见、不可聚焦、保留占位），工作台应用参数后移除标记 */
+@custom-variant preset-pending (html[data-studio-preset-pending] &);
+
 /* 对话页（features/ai/chat-page.tsx）：消息列至少占满内容面板的可视高度，短对话与空态时输入区也贴在底部
    （设计稿 chat-components/Main.dc.html）。8.5rem 为侧边栏布局的面板外边距、顶部条与正文上下内边距之和 */
 @utility min-h-chat-page {

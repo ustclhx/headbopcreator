@@ -5,8 +5,12 @@ import {
   GIF_SIZES,
   gifDimensions,
   isOwnQueryWrite,
+  PHOTO_START_HREF,
+  PRESET_PENDING_ATTR,
   parseSettings,
   parseStartMode,
+  presetPendingScript,
+  STUDIO_QUERY_KEYS,
   toQuery,
 } from './settings.ts'
 
@@ -81,5 +85,41 @@ describe('GIF 尺寸', () => {
     expect(new URLSearchParams(toQuery(small)).get('gif')).toBe('128')
     expect(parseSettings(toQuery(small))).toEqual(small)
     expect(isOwnQueryWrite(`?${toQuery(small)}`, toQuery(small))).toBe(true)
+  })
+})
+
+describe('首帧标记脚本（presetPendingScript）', () => {
+  /** 在给定查询串下执行内联脚本，返回 <html> 是否被打上标记 */
+  function marks(search: string) {
+    const attrs = new Set<string>()
+    const run = new Function('location', 'document', presetPendingScript())
+    run({ search }, { documentElement: { setAttribute: (name: string) => attrs.add(name) } })
+    return attrs.has(PRESET_PENDING_ATTR)
+  }
+
+  it('判断名单覆盖工作台会读、会写的全部参数', () => {
+    const written = new URLSearchParams(
+      toQuery({
+        ...DEFAULTS,
+        amp: 1.5,
+        bg: 'solid',
+        r: '9:16',
+        top: 'a',
+        bot: 'b',
+        fx: true,
+        gif: 128,
+      }),
+    )
+    for (const key of written.keys()) expect(STUDIO_QUERY_KEYS).toContain(key)
+    for (const key of new URLSearchParams(PHOTO_START_HREF.split('?')[1]).keys())
+      expect(STUDIO_QUERY_KEYS).toContain(key)
+  })
+
+  it('裸地址与只带来源参数不打标记，带任一工作台参数（含乱写的值）打标记', () => {
+    expect(marks('')).toBe(false)
+    expect(marks('?utm_source=x&utm_medium=email&ref=y')).toBe(false)
+    expect(marks('?gif=128')).toBe(true)
+    expect(marks('?utm_source=x&mode=photo')).toBe(true)
+    expect(marks('?bg=nonsense')).toBe(true)
   })
 })

@@ -115,10 +115,25 @@ export function toQuery(s: Settings) {
  * 入口参数 mode=photo：打开工作台时直接切到「Your photo」（不弹文件选择框）。
  * 只在进入时读一次，不属于 Settings，也不写进分享链接与回写的地址。
  */
-export const PHOTO_START_HREF = '/?mode=photo'
+const START_MODE_KEY = 'mode'
+export const PHOTO_START_HREF = `/?${START_MODE_KEY}=photo`
 
 export function parseStartMode(searchStr: string): 'character' | 'photo' {
-  return new URLSearchParams(searchStr).get('mode') === 'photo' ? 'photo' : 'character'
+  return new URLSearchParams(searchStr).get(START_MODE_KEY) === 'photo' ? 'photo' : 'character'
+}
+
+/** 工作台会读取的全部地址参数：设置的各键加入口参数 mode；utm_* 等只记来源的参数不在其中 */
+export const STUDIO_QUERY_KEYS: readonly string[] = [...Object.keys(DEFAULTS), START_MODE_KEY]
+
+/**
+ * 首页是预渲染的，HTML 按默认设置输出。地址带工作台参数时，首帧前由内联脚本给 <html> 打上这个标记，
+ * 受预设影响的控件先隐藏（app.css 的 preset-pending 变体），工作台应用参数的同一次提交里移除。
+ */
+export const PRESET_PENDING_ATTR = 'data-studio-preset-pending'
+
+/** 内联脚本：只判断地址里有没有工作台参数，不解析取值（取值仍由 parseSettings 解释） */
+export function presetPendingScript() {
+  return `(function(k){var q=new URLSearchParams(location.search);for(var i=0;i<k.length;i++)if(q.has(k[i])){document.documentElement.setAttribute(${JSON.stringify(PRESET_PENDING_ATTR)},'');return}})(${JSON.stringify(STUDIO_QUERY_KEYS)})`
 }
 
 /**

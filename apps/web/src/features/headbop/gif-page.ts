@@ -114,6 +114,19 @@ export const GIF_PAGE: SitePage = {
       ],
     },
     {
+      heading: 'Check the file before you upload',
+      paragraphs: [
+        'After you download a GIF, the confirmation below the export buttons shows its width and height in pixels, frame count, and file size. For a video, it shows the beats and length, and notes when the file has no sound. Most file browsers show the dimensions and size in the file’s details too.',
+        'To check transparency, open the GIF on a light page and then a dark one. Any background you still see comes from the canvas setting or the photo crop. A GIF never carries audio, so play a video once with the volume up if it should have sound.',
+      ],
+      list: [
+        'If an upload fails, read the app’s message to see which rule the file broke.',
+        'Pixel size: switch GIF size or Aspect ratio, then download again.',
+        'File size: try 128 px or a Solid background, then compare the new size.',
+        'Format: use PNG sticker when the app wants a still image, or WebM or MP4 when it wants video.',
+      ],
+    },
+    {
       heading: 'Free, no sign-up, no watermark',
       paragraphs: [
         'Make and download a GIF without an account. We add no watermark. The photo you choose and the file you download stay on your device.',

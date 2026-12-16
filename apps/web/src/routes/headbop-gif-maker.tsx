@@ -121,7 +121,6 @@ function GifSample({
       />
       <Button
         type="button"
-        aria-pressed={playing}
         aria-label={`${playing ? 'Stop' : 'Play'} ${name} preview`}
         onClick={() => setPlaying(!playing)}
         className="absolute top-2 left-2"
