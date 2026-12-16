@@ -376,7 +376,7 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'Video or avatar?',
         paragraphs: [
-          'Choose AI Headbop Video to animate the face in your photo. The model aims for a gentle, rhythmic nod with a steady camera. Movement and background details can vary from clip to clip, so two runs on the same photo will not look identical. The result is a silent MP4.',
+          'Choose AI Headbop Video to animate the face in your photo. The model aims for a gentle, rhythmic nod with a steady camera. Movement and background details can vary from clip to clip. The result is a silent MP4.',
           'Choose AI 2D Avatar for a still cartoon portrait. It aims for bold outlines, flat colors and a simple background. Use the image as a sticker or profile picture, or animate it in the free 2D maker.',
           'If you are not sure which one you want, start with the avatar. It costs less, and from the result you can still go on to make a video without uploading the photo again.',
         ],
@@ -453,7 +453,7 @@ export const PAGES: readonly SitePage[] = [
       {
         heading: 'Adding music to an AI headbop video',
         paragraphs: [
-          'The AI clip has no audio track, which leaves the soundtrack up to you. Open the MP4 in any video editor, including the free editors that come with most phones and computers, and drop a song or sound under it.',
+          'The AI clip has no audio track, which leaves the soundtrack up to you. Open the clip in a video editor that supports MP4 and add a soundtrack.',
           `Because the clip is about ${AI_VIDEO_SECONDS} seconds long, you can repeat it a few times on the timeline for a longer post. Try nudging the audio left or right until the nods feel right with the music, since the model sets its own pace. Only use music you have the rights to share.`,
         ],
       },
@@ -462,7 +462,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'Choose an AI headbop video when you want to animate a face directly from a photo. The model sets the pace, and the clip is silent.',
           `Use the free 2D maker if you want to pick the tempo, from ${BPM_MIN} to ${BPM_MAX} beats per minute. Add a built-in beat or your own audio and animate a character, photo or avatar. Save a GIF or transparent PNG, or export a video with audio if your browser supports it. You can use the maker without an account.`,
-          'What you can export depends on your browser. GIF and PNG work in current browsers. WebM and MP4 need video encoding support, and MP4 only appears where your browser can make it. If your browser can’t add sound, the maker saves the video without it and tells you.',
+          'What you can export depends on your browser. GIF and PNG work in current browsers. WebM and MP4 need video encoding support, and MP4 only appears where your browser can make it. If your browser can export video but can’t add sound, the maker can save a silent clip and will let you know. If video export is unavailable, save a GIF.',
           'To time a cartoon avatar to a specific song, make the avatar in AI Studio, then choose “Animate in 2D studio” and set the tempo there.',
         ],
         images: [{ example: 'shiba-side-tilt' }, { example: 'capybara-vibe' }],
