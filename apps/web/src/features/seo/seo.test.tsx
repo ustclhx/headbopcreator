@@ -14,6 +14,7 @@ import {
   sameSiteLocales,
 } from './metadata.ts'
 import { publicPages } from './pages.ts'
+import { isNoindexPath, PRIVATE_PATHS, ROBOTS_DISALLOW_PATHS } from './private-paths.ts'
 import {
   articleData,
   faqData,
@@ -273,8 +274,39 @@ describe('公开页面 SEO（4.1–4.3）', () => {
     for (const prefix of ['/docs', '/blog', '/newsletter', '/waitlist'])
       expect(sitemap(disabled, origin)).not.toContain(prefix)
     expect(robots(origin)).toContain(`Sitemap: ${origin}/sitemap.xml`)
-    for (const path of ['/app', '/admin', '/api', '/buy'])
-      expect(robots(origin)).toContain(`Disallow: ${path}`)
+  })
+
+  it('只有 /create 和 /login 暂时允许抓取，两个页面仍然禁止索引', () => {
+    const exceptions = ['/create', '/login']
+    expect(ROBOTS_DISALLOW_PATHS).toEqual(
+      PRIVATE_PATHS.filter((path) => !exceptions.includes(path)),
+    )
+    for (const path of exceptions) {
+      expect(isNoindexPath(path)).toBe(true)
+      expect(privateMeta(path)).toContainEqual({ name: 'robots', content: 'noindex, nofollow' })
+    }
+  })
+
+  it.each([false, true])('动态 robots 对所有语言前缀应用相同的抓取规则（多语言 %s）', (enabled) => {
+    const i18n = templateConfig.i18n as { enabled: boolean }
+    const original = i18n.enabled
+    try {
+      i18n.enabled = enabled
+      const lines = robots(origin).split('\n')
+      expect(lines.filter((line) => line.startsWith('User-agent:'))).toEqual(['User-agent: *'])
+      const prefixes = [
+        '',
+        ...(enabled ? config.i18n.locales.map((locale) => `/${locale.toLowerCase()}`) : []),
+      ]
+      for (const prefix of prefixes) {
+        for (const path of ROBOTS_DISALLOW_PATHS)
+          expect(lines).toContain(`Disallow: ${prefix}${path}`)
+        for (const path of ['/create', '/login'])
+          expect(lines).not.toContain(`Disallow: ${prefix}${path}`)
+      }
+    } finally {
+      i18n.enabled = original
+    }
   })
 
   it('robots 逐行列出主站点地图和传入的插件站点地图，重复地址只出现一次', () => {

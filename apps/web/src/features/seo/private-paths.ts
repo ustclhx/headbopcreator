@@ -1,4 +1,4 @@
-/** 不给搜索与 AI 抓取器收录的路径：登录后页面、后台、接口、购买跳转与需要登录才有内容的页面。robots 的两处生成都读这一份。 */
+/** 不给搜索与 AI 抓取器收录的路径：登录后页面、后台、接口、购买跳转与需要登录才有内容的页面。 */
 export const PRIVATE_PATHS = [
   '/app',
   '/account',
@@ -13,6 +13,14 @@ export const PRIVATE_PATHS = [
   '/verify-email',
   '/accept-invitation',
 ] as const
+
+// 这两个路径曾被收录，暂时允许抓取，让搜索引擎读到 noindex 后退库。
+// GSC 确认退库后，从这里移除对应路径即可恢复 Disallow。
+export const ROBOTS_CRAWLABLE_NOINDEX_PATHS = ['/create', '/login'] as const
+
+export const ROBOTS_DISALLOW_PATHS = PRIVATE_PATHS.filter(
+  (path) => !ROBOTS_CRAWLABLE_NOINDEX_PATHS.some((entry) => entry === path),
+)
 
 /** 页面 meta 与响应头都输出 noindex 的路径（含子路径）；页面头由根路由统一输出，不在各路由重复写 */
 export function isNoindexPath(pathname: string): boolean {
