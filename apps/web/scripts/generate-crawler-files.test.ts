@@ -7,17 +7,20 @@ import {
   SITE_URL,
 } from '../src/features/headbop/content.ts'
 import { PHOTO_PAGE } from '../src/features/headbop/photo-page.ts'
-import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
+import { ROBOTS_DISALLOW_PATHS } from '../src/features/seo/private-paths.ts'
 import { llmsFullTxt, llmsTxt, robotsTxt, sitemapXml } from './generate-crawler-files.ts'
 
 describe('robots.txt（public/ 静态文件）', () => {
-  it('每个抓取器分组都禁止收录登录后页面、接口与购买跳转', () => {
+  it('每个抓取器分组都暂时放行 /create 和 /login，继续禁止抓取其余私有路径', () => {
     const groups = robotsTxt()
-      .split('\n\n')
-      .filter((group) => group.startsWith('User-agent:'))
+      .split(/^User-agent: /m)
+      .slice(1)
     expect(groups.length).toBeGreaterThan(1)
-    for (const group of groups)
-      for (const path of PRIVATE_PATHS) expect(group).toContain(`Disallow: ${path}\n`)
+    for (const group of groups) {
+      const lines = group.split('\n')
+      for (const path of ROBOTS_DISALLOW_PATHS) expect(lines).toContain(`Disallow: ${path}`)
+      for (const path of ['/create', '/login']) expect(lines).not.toContain(`Disallow: ${path}`)
+    }
   })
 })
 
@@ -57,13 +60,5 @@ describe('/photo-headbop-maker 可被发现', () => {
     for (const section of PHOTO_PAGE.sections) expect(photo).toContain(`### ${section.heading}`)
     for (const item of PHOTO_PAGE.faq ?? []) expect(photo).toContain(`Q: ${item.q}`)
     expect(sectionOf(`${SITE_URL}/examples`)).toContain(`](${page})`)
-  })
-})
-
-describe('robots.txt 排除需要登录的页面', () => {
-  it('Disallow 含 /create 与登录相关页', () => {
-    const body = robotsTxt()
-    for (const path of ['/create', '/login', '/account', '/app'])
-      expect(body).toContain(`Disallow: ${path}\n`)
   })
 })
