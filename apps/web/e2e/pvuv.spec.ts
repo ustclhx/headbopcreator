@@ -13,11 +13,13 @@ import { expect, type Page, test } from '@playwright/test'
  * - 反向对照：把 pvuv-loader.ts 中传给 installPvuvTransportGuard 的改写函数换成原样放行，本用例应失败（上报正文含令牌）。
  */
 
+// 本站首页会把编辑器参数写回地址栏。用地址稳定的公开页验证跳转，避免改写覆盖待验证的查询串。
+const PUBLIC_PAGE = '/examples'
 const TOKEN = 'PVUV-E2E-TOKEN-0001'
 const INVITE = '00000000-0000-7000-8000-00000000e2e0'
 const PERSONAL = 'pvuv-e2e-person@example.com'
 const SECRETS = [TOKEN, INVITE, PERSONAL, encodeURIComponent(PERSONAL)]
-/** f.js 事件里的地址字段（与 pvuv-rewrite.ts 的 PVUV_URL_FIELDS 对应） */
+/** f.js 事件里的地址字段（与 pvuv-rewrite.ts 的 PVUV_URL_FIELDS、PVUV_PATH_FIELDS 对应） */
 const URL_FIELDS = ['u', 'r', 'ft.r', 'p.referrer', 'p.href', 'p.url', 'p.landing_path']
 
 function field(event: Record<string, unknown>, path: string): unknown {
@@ -68,7 +70,7 @@ async function interceptPvuv(page: Page) {
   )
   // f.js 会攒批发送。只认本次导航或操作之后的新事件，避免上一页的 page_leave 提前结束等待。
   let checked = 0
-  async function waitForReport(name: string, path?: string) {
+  async function waitForReport(name: string, path?: string, { allowDrops = false } = {}) {
     await expect
       .poll(
         () => {
@@ -84,7 +86,7 @@ async function interceptPvuv(page: Page) {
       )
       .toBe(true)
     checked = reports.length
-    await expectNoDrops(page)
+    if (!allowDrops) await expectNoDrops(page)
   }
   return { reports, scripts: () => scriptRequests, waitForReport }
 }
@@ -167,25 +169,28 @@ test('敏感页不输出配置、不加载 f.js；跳到普通公开页后，上
     await page.goto(path)
     await expect(pvuvConfig(page)).toHaveCount(0)
     await expectPvuvScriptsAfterInit(page, 0)
-    await navigateClient(page, '/')
+    await navigateClient(page, PUBLIC_PAGE)
     await expect(pvuvScript(page)).toHaveCount(1, { timeout: 60_000 })
-    await waitForReport('pageview', '/')
+    await waitForReport('pageview', PUBLIC_PAGE)
   }
 
   // 3. 普通公开页带着外部传入的个人数据与 hash：页面照常统计，上报地址只剩路径与 utm_source
   await page.goto(`/pricing?utm_source=e2e&email=${encodeURIComponent(PERSONAL)}#r=${TOKEN}`)
   await expect(pvuvScript(page)).toHaveCount(1, { timeout: 60_000 })
   await waitForReport('pageview', '/pricing?utm_source=e2e')
-  await navigateClient(page, '/')
-  await waitForReport('pageview', '/')
+  await navigateClient(page, PUBLIC_PAGE)
+  await waitForReport('pageview', PUBLIC_PAGE)
 
   // 4. f.js 已在运行时客户端跳进敏感页，再跳出（被排除页的地址会成为下一页的 referrer）
-  await page.goto('/')
+  await page.goto(PUBLIC_PAGE)
   await expect(pvuvScript(page)).toHaveCount(1, { timeout: 60_000 })
-  await waitForReport('pageview', '/')
+  await waitForReport('pageview', PUBLIC_PAGE)
   await navigateClient(page, `/reset-password?token=${TOKEN}`)
   await navigateClient(page, '/pricing')
   await waitForReport('pageview', '/pricing')
+  await navigateClient(page, `/s/sample/${TOKEN}`)
+  await navigateClient(page, PUBLIC_PAGE)
+  await waitForReport('pageview', PUBLIC_PAGE)
 
   // 5. 离开页面触发 page_leave（sendBeacon）
   await page.goto('about:blank')
@@ -195,6 +200,42 @@ test('敏感页不输出配置、不加载 f.js；跳到普通公开页后，上
   // 正向：带 utm 的公开页只剩 origin + 路径 + utm_source
   const pages = events.filter((event) => event.e === 'pageview').map((event) => event.u)
   expect(pages.map(reportPath)).toContain('/pricing?utm_source=e2e')
+  const lastPage = events.findLast((event) => event.e === 'pageview')
+  expect(reportPath(lastPage?.r)).toBe('/s/:token')
+})
+
+test('f.js 已在运行时客户端跳进带语言前缀或大小写变体的应用区：该页事件整条丢弃，下一页来源只留前缀', async ({
+  page,
+}) => {
+  test.setTimeout(180_000)
+  const { reports, waitForReport } = await interceptPvuv(page)
+  await page.goto(PUBLIC_PAGE)
+  await expect(pvuvScript(page)).toHaveCount(1, { timeout: 60_000 })
+  await waitForReport('pageview', PUBLIC_PAGE)
+  // data-exclude 只认小写、未编码、无语言前缀的 /app：这些地址 f.js 照常发出页面浏览，由改写阶段丢弃。
+  // 模板路由器会去掉语言前缀、应用区要登录，所以直接 pushState（f.js 监听的正是 history 变化）模拟单页应用跳进去
+  for (const path of ['/zh/app/pvuv-e2e-space', '/APP/pvuv-e2e-space', '/%61pp/pvuv-e2e-space']) {
+    await page.evaluate((target) => history.pushState(null, '', target), path)
+    await navigateClient(page, '/pricing')
+    await waitForReport('pageview', '/pricing', { allowDrops: true })
+    await navigateClient(page, PUBLIC_PAGE)
+    await waitForReport('pageview', PUBLIC_PAGE, { allowDrops: true })
+  }
+  // 丢弃的只有应用区那几页的事件，没有字段级删除与整请求丢弃以外的意外
+  const counts = await page.evaluate(
+    () => (window as unknown as { __pvuvDropped?: Record<string, number> }).__pvuvDropped ?? {},
+  )
+  expect(counts.events ?? 0, '应用区事件应被丢弃').toBeGreaterThan(0)
+  expect(counts.fields ?? 0).toBe(0)
+  await page.goto('about:blank')
+  const events = parseReports(reports)
+  expect(JSON.stringify(events)).not.toContain('pvuv-e2e-space')
+  for (const event of events)
+    expect(reportPath(event.u), String(event.e)).not.toMatch(/^\/(?:zh\/)?app\b/i)
+  const referrers = events
+    .filter((event) => event.e === 'pageview' && reportPath(event.u) === '/pricing')
+    .map((event) => reportPath(event.r))
+  expect(referrers).toContain('/app')
 })
 
 test('自定义事件、外链点击与 not_found：属性与来源里的地址同样改写，不含令牌与个人数据', async ({
@@ -236,7 +277,7 @@ test('自定义事件、外链点击与 not_found：属性与来源里的地址�
   await waitForReport('outbound_click')
 
   // not_found：来源（p.referrer）是上一个完整地址，带外部传入的邮箱；当前地址带令牌
-  await navigateClient(page, `/?email=${encodeURIComponent(PERSONAL)}`)
+  await navigateClient(page, `${PUBLIC_PAGE}?email=${encodeURIComponent(PERSONAL)}`)
   await navigateClient(page, `/no-such-page-e2e?token=${TOKEN}`)
   await page.evaluate(() => (window as unknown as { pvuv: (name: string) => void }).pvuv('404'))
   await waitForReport('not_found')

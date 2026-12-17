@@ -5,7 +5,7 @@ import { pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
 import { templateConfig } from '../../server/template-config.ts'
 import { APP_AREA_PREFIXES } from '../i18n/app-area.ts'
 import { PVUV_TOKEN_PATHS, rewritePvuvPath } from './pvuv-rewrite.ts'
-import { isPvuvAppAreaPath, isPvuvShareCardPath } from './pvuv-route.ts'
+import { isPvuvAppAreaPath, isPvuvShareCardPath, pvuvRoute, routeHasPrefix } from './pvuv-route.ts'
 
 export const PVUV_CRAWLER_HITS_ORIGIN = 'https://api.pvuv.ai'
 
@@ -43,11 +43,14 @@ export function crawlerHit(
   if (request.method !== 'GET' && request.method !== 'HEAD') return null
   const ua = request.headers.get('user-agent') ?? ''
   if (!CRAWLERS.test(ua)) return null
-  const pathname = new URL(request.url).pathname
+  let pathname = new URL(request.url).pathname
   if (pathname.startsWith('/api/') || pathname.startsWith('/_') || ASSET.test(pathname)) return null
   // 与浏览器端上报同一套判定与改写：应用区、分享卡片图片与畸形编码路径不报（路由段按解码后小写判断）；
   // 分享页等敏感页浏览器端不加载脚本，爬虫能抓到它们，所以只折叠令牌、仍上报
   const locales = templateConfig.i18n.locales
+  // 爬虫仍按分享页归类缺类型等地址。只有 /s 会把后续路径整段折叠，可在判断前合并连续斜杠。
+  if (pathname.includes('//') && routeHasPrefix(pvuvRoute(pathname, locales), '/s'))
+    pathname = pathname.replace(/\/{2,}/g, '/')
   if (
     isPvuvAppAreaPath(pathname, locales, APP_AREA_PREFIXES) ||
     isPvuvShareCardPath(pathname, locales)
