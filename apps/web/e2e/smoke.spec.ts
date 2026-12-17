@@ -161,11 +161,20 @@ test('private pages are noindex and guide pages ship JSON-LD in the served HTML'
       aiVideo.some((item) => item['@type'] === type),
       type,
     ).toBe(true)
-  // 首页带预设参数时 canonical 仍是不带参数的首页
-  const preset = await request.get('/?c=shiba&s=classic&bpm=120&bg=radial')
-  const canonical = (await preset.text()).match(/<link rel="canonical" href="([^"]+)"/)?.[1]
-  expect(canonical && new URL(canonical).pathname).toBe('/')
-  expect(canonical && new URL(canonical).search).toBe('')
+  // /photo-headbop-maker：预渲染 HTML 直出 WebApplication、HowTo、FAQPage 与面包屑
+  const photoMaker = await jsonLd('/photo-headbop-maker')
+  for (const type of ['WebApplication', 'HowTo', 'FAQPage', 'BreadcrumbList'])
+    expect(
+      photoMaker.some((item) => item['@type'] === type),
+      type,
+    ).toBe(true)
+  // 首页带预设参数或照片入口参数时 canonical 仍是不带参数的首页
+  for (const path of ['/?c=shiba&s=classic&bpm=120&bg=radial', '/?mode=photo']) {
+    const html = await (await request.get(path)).text()
+    const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1]
+    expect(canonical && new URL(canonical).pathname, path).toBe('/')
+    expect(canonical && new URL(canonical).search, path).toBe('')
+  }
   for (const path of ['/vector-headbop-guide', '/gif-export-tips']) {
     const data = await jsonLd(path)
     const article = data.find((item) => item['@type'] === 'Article')

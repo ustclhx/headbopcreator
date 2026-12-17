@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULTS, isOwnQueryWrite, parseSettings, toQuery } from './settings.ts'
+import { DEFAULTS, isOwnQueryWrite, parseSettings, parseStartMode, toQuery } from './settings.ts'
 
 // 首页把参数写回地址栏后，路由会把这次回写当作地址变化通知页面；
 // 若被当成站内跳转，就会把刚从 AI 页载入的头像（照片模式）切回内置角色。
@@ -19,5 +19,24 @@ describe('isOwnQueryWrite', () => {
     expect(other).not.toBe(written)
     expect(isOwnQueryWrite(`?${other}`, written)).toBe(false)
     expect(isOwnQueryWrite(`?${written}`, null)).toBe(false)
+  })
+})
+
+// /photo-headbop-maker 的主按钮带 mode=photo 进工作台；这个参数只决定进入时的模式，不进分享链接
+describe('parseStartMode', () => {
+  it('mode=photo 进照片模式，没有或其他值都是内置角色', () => {
+    expect(parseStartMode('?mode=photo')).toBe('photo')
+    expect(parseStartMode('mode=photo&c=cat&bpm=128')).toBe('photo')
+    expect(parseStartMode('')).toBe('character')
+    expect(parseStartMode('?mode=video')).toBe('character')
+    expect(parseStartMode('?mode=PHOTO')).toBe('character')
+  })
+
+  it('不影响其他设置，也不写进分享链接与回写的地址', () => {
+    expect(parseSettings('?mode=photo')).toEqual(DEFAULTS)
+    const settings = parseSettings('?mode=photo&c=cat&s=snappy&bpm=128')
+    expect(toQuery(settings)).not.toContain('mode')
+    // 回写后路由回报的地址不带 mode，仍认作本页自己的回写
+    expect(isOwnQueryWrite(`?${toQuery(settings)}`, toQuery(settings))).toBe(true)
   })
 })

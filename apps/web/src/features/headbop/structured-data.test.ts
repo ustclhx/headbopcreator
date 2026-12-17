@@ -5,6 +5,7 @@ import { Route as AiVideoRoute } from '../../routes/ai-headbop-video.tsx'
 import { Route as ExamplesRoute } from '../../routes/examples.tsx'
 import { Route as GifRoute } from '../../routes/gif-export-tips.tsx'
 import { Route as HomeRoute } from '../../routes/index.tsx'
+import { Route as PhotoMakerRoute } from '../../routes/photo-headbop-maker.tsx'
 import { Route as PresetsRoute } from '../../routes/presets.tsx'
 import { Route as VectorRoute } from '../../routes/vector-headbop-guide.tsx'
 import { templateConfig } from '../../server/template-config.ts'
@@ -12,6 +13,7 @@ import { isNoindexPath } from '../seo/private-paths.ts'
 import { AI_MODES } from './ai/models.ts'
 import { prepareHeadbopParams } from './ai/submit.server.ts'
 import {
+  AI_CREDITS,
   AI_VIDEO_SECONDS,
   BONUS_LINE,
   PACK_CREDIT_DAYS,
@@ -19,20 +21,22 @@ import {
   sitePage,
 } from './content.ts'
 import { EXAMPLES } from './examples-list.ts'
+import { PHOTO_MODE_SHOTS, PHOTO_PAGE } from './photo-page.ts'
 import { PRESETS } from './presets.ts'
+import { PHOTO_START_HREF, parseStartMode } from './settings.ts'
 import { PAGE_TRAIL, sectionImages } from './site-page.tsx'
 
 const appUrl = 'https://preview.example'
 const matches = [{ routeId: '__root__', loaderData: { appUrl } }]
 
 /** 经路由真实的 head 输出取 JSON-LD 与 <title>，路由里删掉注入就会失败 */
-function headOf(route: { options: { head?: unknown } }) {
-  const head = route.options.head as (ctx: { matches: unknown }) => {
+function headOf(route: { options: { head?: unknown } }, loaderData?: unknown) {
+  const head = route.options.head as (ctx: { matches: unknown; loaderData?: unknown }) => {
     meta: { title?: string; name?: string; content?: string }[]
     links?: { rel: string; href: string }[]
     scripts: { type: string; children: string }[]
   }
-  const result = head({ matches })
+  const result = head({ matches, loaderData })
   return {
     title: result.meta.find((meta) => meta.title)?.title,
     description: result.meta.find((meta) => meta.name === 'description')?.content,
@@ -186,5 +190,98 @@ describe('/ai-headbop-video', () => {
     expect(AI_MODES.video.line).toContain(`${AI_VIDEO_SECONDS}-second`)
     expect(SIGNUP_BONUS_CREDITS).toBe(templateConfig.billing.signupBonusCredits)
     for (const pack of CREDIT_PACKS) expect(pack.creditExpiryDays).toBe(PACK_CREDIT_DAYS)
+  })
+})
+
+describe('/photo-headbop-maker', () => {
+  const page = PHOTO_PAGE
+  const texts = [
+    page.intro ?? '',
+    ...page.sections.flatMap((section) => [
+      ...(section.paragraphs ?? []),
+      ...(section.list ?? []),
+      ...(section.steps ?? []).map((step) => step.text),
+      ...(section.table?.rows.flat() ?? []),
+    ]),
+    ...(page.faq ?? []).map((item) => item.a),
+  ]
+
+  it('正文按路由 loader 取得；首页等共用的目录只有标题与摘要，不带本页正文', async () => {
+    const loader = PhotoMakerRoute.options.loader as () => Promise<unknown>
+    expect(await loader()).toBe(PHOTO_PAGE)
+    expect(sitePage(page.path).sections).toEqual([])
+    expect(sitePage(page.path).description).toBe(page.description)
+  })
+
+  it('标题含主词且不超长；WebApplication 指向本页，HowTo 与 FAQPage 与页面逐条相同，面包屑为首页 → 本页', () => {
+    const { title, description, canonical, data } = headOf(PhotoMakerRoute, PHOTO_PAGE)
+    expect(title?.length).toBeLessThanOrEqual(60)
+    expect(title).toContain('Photo Headbop Maker')
+    expect(description?.length).toBeLessThanOrEqual(160)
+    expect(canonical).toBe(`${appUrl}/photo-headbop-maker`)
+    const app = data.find((item) => item['@type'] === 'WebApplication')
+    expect(app.url).toBe(`${appUrl}/photo-headbop-maker`)
+    const howTo = data.find((item) => item['@type'] === 'HowTo')
+    const steps = page.sections.flatMap((section) => section.steps ?? [])
+    expect(steps.length).toBeGreaterThan(0)
+    expect(
+      howTo.step.map((step: { name: string; text: string }) => [step.name, step.text]),
+    ).toEqual(steps.map((step) => [step.name, step.text]))
+    const faq = data.find((item) => item['@type'] === 'FAQPage')
+    expect(
+      faq.mainEntity.map((item: { name: string; acceptedAnswer: { text: string } }) => [
+        item.name,
+        item.acceptedAnswer.text,
+      ]),
+    ).toEqual(page.faq?.map((item) => [item.q, item.a]))
+    const crumbs = data.find((item) => item['@type'] === 'BreadcrumbList')
+    expect(crumbs.itemListElement).toEqual([
+      { '@type': 'ListItem', position: 1, name: PAGE_TRAIL[0].label, item: `${appUrl}/` },
+      { '@type': 'ListItem', position: 2, name: page.label },
+    ])
+  })
+
+  it('主按钮地址带 mode=photo，进工作台即为照片模式', () => {
+    expect(parseStartMode(new URL(PHOTO_START_HREF, appUrl).search)).toBe('photo')
+    expect(new URL(PHOTO_START_HREF, appUrl).pathname).toBe('/')
+    // 宠物向的次要入口用的预设必须存在
+    expect(PRESETS.some((preset) => preset.id === 'cat-snappy')).toBe(true)
+  })
+
+  it('AI 部分的数字取常量，赠分写明资格，正文与首页问答不逐字重复', () => {
+    const joined = texts.join(' ')
+    expect(joined).toContain(`${AI_CREDITS.avatar}\u00a0credits`)
+    expect(joined).toContain(`${AI_CREDITS.video}\u00a0credits`)
+    expect(joined).toContain(`about ${AI_VIDEO_SECONDS} seconds`)
+    // 赠分与 /ai-headbop-video 用同一整句（含资格与验邮条件），删掉或改写都会失败
+    expect(joined).toContain(`${BONUS_LINE} after email verification.`)
+    const homeAnswers = new Set((sitePage('/').faq ?? []).flatMap((item) => [item.q, item.a]))
+    for (const item of page.faq ?? []) {
+      expect(homeAnswers.has(item.q), item.q).toBe(false)
+      expect(homeAnswers.has(item.a), item.q).toBe(false)
+    }
+  })
+
+  it('不写超出实现的承诺：隐私只承诺照片与导出留在本机，不保证每次对拍、视频更小或原样保留照片', () => {
+    const all = [page.description, page.headTitle ?? '', ...texts].join(' ')
+    for (const claim of [
+      /nothing is uploaded/i,
+      /never reaches/i,
+      /exactly as it is/i,
+      /every time/i,
+      /smaller than/i,
+      /every nod lands/i,
+      /without a jump/i,
+    ])
+      expect(all, `改成只承诺照片、音频与导出留在本机，或按实现写：${claim}`).not.toMatch(claim)
+  })
+
+  it('正文与首图都是 public 下真实存在的文件', () => {
+    const images = [
+      ...page.sections.flatMap(sectionImages).map((image) => image.src),
+      ...Object.values(PHOTO_MODE_SHOTS),
+    ]
+    for (const src of images)
+      expect(existsSync(new URL(`../../../public${src}`, import.meta.url)), src).toBe(true)
   })
 })

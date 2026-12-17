@@ -55,6 +55,7 @@ import {
   DEFAULTS,
   isOwnQueryWrite,
   parseSettings,
+  parseStartMode,
   type Settings,
   toQuery,
 } from './settings.ts'
@@ -152,7 +153,11 @@ export default function HeadbopStudio() {
     }
     setSettings(parseSettings(searchStr))
     setPickedCategory(null)
-    if (!first) setMode('character')
+    // 带 mode=photo 进入时直接切到照片模式（如 /photo-headbop-maker 的主按钮），其余站内跳转回到内置角色
+    if (parseStartMode(searchStr) === 'photo') {
+      setMode('photo')
+      setAiTab(false)
+    } else if (!first) setMode('character')
     setApplied(true)
   }, [searchStr])
 

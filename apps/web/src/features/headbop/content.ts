@@ -205,6 +205,10 @@ function countText(count: number, noun: string) {
   return `${words[count] ?? count} ${count === 1 ? noun : `${noun}s`}`
 }
 
+/** /photo-headbop-maker 的地址与发布日期（站点地图 lastmod） */
+export const PHOTO_PAGE_PATH = '/photo-headbop-maker'
+export const PHOTO_PAGE_PUBLISHED = '2026-12-17'
+
 const howToFaq: Faq[] = [
   {
     q: 'How long should a headbop loop be?',
@@ -321,7 +325,7 @@ export const PAGES: readonly SitePage[] = [
         paragraphs: [
           'We exported every sample from a preset in the free maker. Each card shows the dimensions, file size, and, for animations, the length of that download.',
           'These examples use our original characters and built-in beats. You can use them in posts, streams, and commercial projects.',
-          'Open in Maker loads the character, motion, tempo, and background.',
+          'Open in Maker loads the character, motion, tempo, and background. Want to animate a photo of your pet? Try the [photo headbop maker](/photo-headbop-maker).',
         ],
       },
       {
@@ -334,6 +338,18 @@ export const PAGES: readonly SitePage[] = [
         ],
       },
     ],
+  },
+  {
+    // 目录只放地址、标题与摘要；正文在 photo-page.ts，由本页路由按需加载（不进首页包），抓取文件生成时合成
+    path: PHOTO_PAGE_PATH,
+    title: 'Photo Headbop Maker',
+    headTitle: 'Free Photo Headbop Maker',
+    label: 'Photo Headbop Maker',
+    group: 'tool',
+    updated: PHOTO_PAGE_PUBLISHED,
+    description:
+      'Make your pet’s photo nod to a beat. Crop it, add a sticker outline, and save a GIF, video, or PNG. Free in your browser. Your photo stays on your device.',
+    sections: [],
   },
   {
     path: '/ai-headbop-video',
