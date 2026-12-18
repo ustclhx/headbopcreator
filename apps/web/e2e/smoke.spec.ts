@@ -174,8 +174,19 @@ test('private pages are noindex and guide pages ship JSON-LD in the served HTML'
       photoMaker.some((item) => item['@type'] === type),
       type,
     ).toBe(true)
+  // /headbop-gif-maker：预渲染 HTML 直出 WebApplication、HowTo、FAQPage 与面包屑
+  const gifMaker = await jsonLd('/headbop-gif-maker')
+  for (const type of ['WebApplication', 'HowTo', 'FAQPage', 'BreadcrumbList'])
+    expect(
+      gifMaker.some((item) => item['@type'] === type),
+      type,
+    ).toBe(true)
   // 首页带预设参数或照片入口参数时 canonical 仍是不带参数的首页
-  for (const path of ['/?c=shiba&s=classic&bpm=120&bg=radial', '/?mode=photo']) {
+  for (const path of [
+    '/?c=shiba&s=classic&bpm=120&bg=radial',
+    '/?mode=photo',
+    '/?bg=transparent&gif=128',
+  ]) {
     const html = await (await request.get(path)).text()
     const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1]
     expect(canonical && new URL(canonical).pathname, path).toBe('/')

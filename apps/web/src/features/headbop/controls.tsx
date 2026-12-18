@@ -8,10 +8,13 @@ export function Group({
   title,
   children,
   aside,
+  preset,
 }: {
   title: string
   children: ReactNode
   aside?: ReactNode
+  /** 内容受地址预设影响：应用参数之前隐藏内容（标题照常显示，见 settings.ts 的 PRESET_PENDING_ATTR） */
+  preset?: boolean
 }) {
   return (
     <section className="grid gap-3 rounded-2xl border-2 bg-card p-3 sm:p-4">
@@ -22,7 +25,7 @@ export function Group({
         </h2>
         {aside}
       </div>
-      {children}
+      {preset ? <div className="grid gap-3 preset-pending:invisible">{children}</div> : children}
     </section>
   )
 }

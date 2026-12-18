@@ -119,7 +119,6 @@ function ExampleCard({ example, eager }: { example: Example; eager: boolean }) {
         {animated && (
           <Button
             type="button"
-            aria-pressed={playing}
             aria-label={`${playing ? 'Stop' : 'Play'} ${example.name} preview`}
             onClick={() => setPlaying(!playing)}
             className="absolute top-2 left-2"

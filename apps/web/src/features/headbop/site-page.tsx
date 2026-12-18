@@ -269,7 +269,12 @@ export function FaqList({ faq }: { faq: readonly Faq[] }) {
 }
 
 /** 只经页脚（/examples 另有 /presets 正文）进入、不进其他页 Keep reading 的页面 */
-const KEEP_READING_EXCLUDED = new Set(['/examples', '/ai-headbop-video', '/photo-headbop-maker'])
+const KEEP_READING_EXCLUDED = new Set([
+  '/examples',
+  '/ai-headbop-video',
+  '/photo-headbop-maker',
+  '/headbop-gif-maker',
+])
 
 /** 指南页之间的互链 */
 function GuideLinks({ current }: { current: string }) {

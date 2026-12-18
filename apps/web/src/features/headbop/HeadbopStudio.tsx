@@ -1,8 +1,15 @@
 // Headbop 工作台：Canvas 预览 + 控制面板 + 导出（GIF / WebM / PNG / 分享链接）。
 // SSR 安全：首渲染只读路由里的查询串，不碰 window/document；Canvas 在 effect 里启动。
 import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
-import { useLocation } from '@tanstack/react-router'
-import { type ChangeEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { ScriptOnce, useLocation } from '@tanstack/react-router'
+import {
+  type ChangeEvent,
+  type PointerEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { m } from '../../paraglide/messages.js'
 import { templateConfig } from '../../server/template-config.ts'
 import { trackPvuvEvent } from '../analytics/track.ts'
@@ -53,9 +60,13 @@ import {
   BPM_MIN,
   clamp,
   DEFAULTS,
+  GIF_SIZES,
+  gifDimensions,
   isOwnQueryWrite,
+  PRESET_PENDING_ATTR,
   parseSettings,
   parseStartMode,
+  presetPendingScript,
   type Settings,
   toQuery,
 } from './settings.ts'
@@ -104,7 +115,8 @@ function pickVideoMime() {
 export default function HeadbopStudio() {
   const locale = usePageLocale()
   const searchStr = useLocation({ select: (l) => l.searchStr })
-  // 首轮渲染用默认值，与预渲染的 HTML 一致；挂载后再读查询串（避免水合不一致）
+  // 首轮渲染用默认值，与预渲染的 HTML 一致；挂载后再读查询串（避免水合不一致）。
+  // 地址带工作台参数时，受预设影响的控件在应用参数之前由首帧标记隐藏（presetPendingScript）
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
   const [applied, setApplied] = useState(false)
   const [mode, setMode] = useState<'character' | 'photo'>('character')
@@ -143,7 +155,8 @@ export default function HeadbopStudio() {
 
   // 挂载后应用查询串；之后站内跳转（如点预设）改变查询串时重新读取。
   // 本页自己写回的参数会被路由回报一次，跳过它，否则载入的照片会被切回内置角色。
-  useEffect(() => {
+  // 用 layout effect：站内跳转进来时在绘制前就换成参数档，不先画一帧默认档
+  useLayoutEffect(() => {
     if (searchStr === lastSearch.current) return
     const first = lastSearch.current === null
     lastSearch.current = searchStr
@@ -160,6 +173,11 @@ export default function HeadbopStudio() {
     } else if (!first) setMode('character')
     setApplied(true)
   }, [searchStr])
+
+  // 参数已应用的这次提交里、绘制之前移除首帧标记，控件第一次可见时就是参数档
+  useLayoutEffect(() => {
+    if (applied) document.documentElement.removeAttribute(PRESET_PENDING_ATTR)
+  }, [applied])
 
   // 参数写回地址栏（不产生历史记录）；查询串应用之前不回写
   useEffect(() => {
@@ -421,13 +439,14 @@ export default function HeadbopStudio() {
     setStatus('Creating GIF…')
     try {
       const sc = sceneRef.current!
-      const scale = 480 / Math.max(size.w, size.h)
-      const w = Math.round(size.w * scale)
-      const h = Math.round(size.h * scale)
+      // 按所选长边直接绘制矢量画面，不缩放位图：边缘清晰，透明 GIF 也不会混进黑边
+      const { w, h } = gifDimensions(size, settings.gif)
       const canvas = document.createElement('canvas')
       canvas.width = w
       canvas.height = h
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      // 缩到表情尺寸时照片按高质量缩小；默认尺寸不改，导出与以前逐字节一致
+      if (settings.gif !== DEFAULTS.gif) ctx.imageSmoothingQuality = 'high'
       const { seconds } = loopBeats(sc.bpm >= 120 ? 2 : 1.5, sc.bpm)
       const n = Math.max(2, Math.round(seconds * 25))
       const frames = []
@@ -448,7 +467,7 @@ export default function HeadbopStudio() {
       download(blob, `${baseName}.gif`)
       reportExport('gif', false)
       setStatus(
-        `GIF saved${sound.choice === 'mute' ? '' : ' (no sound)'} · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB`,
+        `GIF saved · ${w} × ${h} px · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB${sound.choice === 'mute' ? '' : ' · no sound'}`,
       )
     } catch {
       setStatus('Couldn’t export GIF. Try again or use another browser.')
@@ -666,6 +685,8 @@ export default function HeadbopStudio() {
 
   return (
     <div ref={rootRef} className="grid w-full gap-4 lg:grid-cols-5" style={STUDIO_THEME}>
+      {/* 仅服务端输出、执行后自删：首帧前给带工作台参数的地址打标记，水合时不留节点 */}
+      <ScriptOnce>{presetPendingScript()}</ScriptOnce>
       {/* 手机：预览滚出屏幕时固定在顶部的缩小预览 */}
       <div
         aria-hidden="true"
@@ -709,7 +730,7 @@ export default function HeadbopStudio() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-baseline gap-1">
+          <div className="flex items-baseline gap-1 preset-pending:invisible">
             <span
               className={cn(
                 'font-black text-heading-lg tabular-nums transition-transform duration-100',
@@ -747,7 +768,7 @@ export default function HeadbopStudio() {
             </Button>
           )}
         </div>
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0">
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 preset-pending:invisible lg:mx-0 lg:px-0">
           {TEMPO_PRESETS.map((t) => (
             <Chip
               key={t.label}
@@ -764,7 +785,7 @@ export default function HeadbopStudio() {
 
       {/* 控制面板 */}
       <div className="grid min-w-0 content-start gap-3 lg:col-span-2">
-        <Group title="Character">
+        <Group title="Character" preset>
           <Tabs
             aria-label="Head source"
             idPrefix="hb-mode"
@@ -865,7 +886,7 @@ export default function HeadbopStudio() {
           )}
         </Group>
 
-        <Group title="Motion">
+        <Group title="Motion" preset>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {STYLES.map((st) => (
               <Chip key={st.id} active={settings.s === st.id} onClick={() => set('s', st.id)}>
@@ -897,7 +918,7 @@ export default function HeadbopStudio() {
           <SoundPanel sound={sound} />
         </Group>
 
-        <Group title="Look">
+        <Group title="Look" preset>
           <Tabs
             aria-label="Aspect ratio"
             idPrefix="hb-ratio"
@@ -979,10 +1000,22 @@ export default function HeadbopStudio() {
               PNG sticker
             </Button>
           </div>
+          <div className="flex items-center justify-between gap-2">
+            <span id="hb-gif-size" className="text-body">
+              GIF size
+            </span>
+            <fieldset aria-labelledby="hb-gif-size" className="flex gap-2 preset-pending:invisible">
+              {GIF_SIZES.map((n) => (
+                <Chip key={n} active={settings.gif === n} onClick={() => set('gif', n)}>
+                  {n} px
+                </Chip>
+              ))}
+            </fieldset>
+          </div>
           <div ref={videoExportRef} className="grid scroll-mt-36 gap-2">
             <div className="flex items-center justify-between gap-2 text-body">
               <span>Video length</span>
-              <span className="font-semibold tabular-nums">
+              <span className="font-semibold tabular-nums preset-pending:invisible">
                 {((exportBeats * 60) / settings.bpm).toFixed(1)}s
               </span>
             </div>

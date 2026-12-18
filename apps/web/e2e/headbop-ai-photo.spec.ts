@@ -25,7 +25,20 @@ test('AI 头像载入首页后保持照片模式', async ({ page }) => {
 // 从 /photo-headbop-maker 点真实主按钮进首页：直接停在「Your photo」，不弹文件选择框，
 // 参数写回地址栏后不带 mode，并且不会被切回内置角色。选一张照片、再选一个内置节拍后复制分享链接，
 // 链接只带工作台设置（settings.ts 的 toQuery），不带 mode、照片与声音。
-const SHARE_KEYS = new Set(['c', 's', 'bpm', 'amp', 'bg', 'bc', 'r', 'top', 'bot', 'fx', 'ref'])
+const SHARE_KEYS = new Set([
+  'c',
+  's',
+  'bpm',
+  'amp',
+  'bg',
+  'bc',
+  'r',
+  'top',
+  'bot',
+  'fx',
+  'gif',
+  'ref',
+])
 
 test('从照片页主按钮进入照片模式，分享链接不带 mode、照片与声音', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])

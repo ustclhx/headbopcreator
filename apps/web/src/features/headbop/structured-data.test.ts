@@ -1,9 +1,10 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { CREDIT_PACKS } from '@headbopcreator/billing'
 import { describe, expect, it } from 'vitest'
 import { Route as AiVideoRoute } from '../../routes/ai-headbop-video.tsx'
 import { Route as ExamplesRoute } from '../../routes/examples.tsx'
 import { Route as GifRoute } from '../../routes/gif-export-tips.tsx'
+import { Route as GifMakerRoute } from '../../routes/headbop-gif-maker.tsx'
 import { Route as HomeRoute } from '../../routes/index.tsx'
 import { Route as PhotoMakerRoute } from '../../routes/photo-headbop-maker.tsx'
 import { Route as PresetsRoute } from '../../routes/presets.tsx'
@@ -21,9 +22,10 @@ import {
   sitePage,
 } from './content.ts'
 import { EXAMPLES } from './examples-list.ts'
+import { EMOTE_START_HREF, GIF_PAGE, GIF_PAGE_IMAGES, GIF_START_HREF } from './gif-page.ts'
 import { PHOTO_MODE_SHOTS, PHOTO_PAGE } from './photo-page.ts'
 import { PRESETS } from './presets.ts'
-import { PHOTO_START_HREF, parseStartMode } from './settings.ts'
+import { DEFAULTS, PHOTO_START_HREF, parseSettings, parseStartMode } from './settings.ts'
 import { PAGE_TRAIL, sectionImages } from './site-page.tsx'
 
 const appUrl = 'https://preview.example'
@@ -283,5 +285,132 @@ describe('/photo-headbop-maker', () => {
     ]
     for (const src of images)
       expect(existsSync(new URL(`../../../public${src}`, import.meta.url)), src).toBe(true)
+  })
+})
+
+describe('/headbop-gif-maker', () => {
+  const page = GIF_PAGE
+  const texts = [
+    page.intro ?? '',
+    ...page.sections.flatMap((section) => [
+      ...(section.paragraphs ?? []),
+      ...(section.list ?? []),
+      ...(section.steps ?? []).map((step) => step.text),
+      ...(section.table?.rows.flat() ?? []),
+    ]),
+    ...(page.faq ?? []).map((item) => item.a),
+  ]
+
+  it('正文按路由 loader 取得；首页等共用的目录只有标题与摘要，不带本页正文', async () => {
+    const loader = GifMakerRoute.options.loader as () => Promise<unknown>
+    expect(await loader()).toBe(GIF_PAGE)
+    expect(sitePage(page.path).sections).toEqual([])
+    expect(sitePage(page.path).faq).toBeUndefined()
+    expect(sitePage(page.path).description).toBe(page.description)
+  })
+
+  it('标题含主词且不超长；WebApplication 指向本页，HowTo 与 FAQPage 与页面逐条相同，面包屑为首页 → 本页', () => {
+    const { title, description, canonical, data } = headOf(GifMakerRoute, GIF_PAGE)
+    expect(title?.length).toBeLessThanOrEqual(60)
+    expect(title).toContain('Headbop GIF Maker')
+    expect(description?.length).toBeLessThanOrEqual(160)
+    expect(canonical).toBe(`${appUrl}/headbop-gif-maker`)
+    const app = data.find((item) => item['@type'] === 'WebApplication')
+    expect(app.url).toBe(`${appUrl}/headbop-gif-maker`)
+    const howTo = data.find((item) => item['@type'] === 'HowTo')
+    const steps = page.sections.flatMap((section) => section.steps ?? [])
+    expect(steps.length).toBeGreaterThan(0)
+    expect(
+      howTo.step.map((step: { name: string; text: string }) => [step.name, step.text]),
+    ).toEqual(steps.map((step) => [step.name, step.text]))
+    const faq = data.find((item) => item['@type'] === 'FAQPage')
+    expect(
+      faq.mainEntity.map((item: { name: string; acceptedAnswer: { text: string } }) => [
+        item.name,
+        item.acceptedAnswer.text,
+      ]),
+    ).toEqual(page.faq?.map((item) => [item.q, item.a]))
+    expect(page.faq?.length).toBeGreaterThanOrEqual(5)
+    expect(page.faq?.length).toBeLessThanOrEqual(7)
+    const crumbs = data.find((item) => item['@type'] === 'BreadcrumbList')
+    expect(crumbs.itemListElement).toEqual([
+      { '@type': 'ListItem', position: 1, name: PAGE_TRAIL[0].label, item: `${appUrl}/` },
+      { '@type': 'ListItem', position: 2, name: page.label },
+    ])
+  })
+
+  it('主按钮打开透明背景、默认 480 的工作台，次按钮在同样设置上选 128', () => {
+    const main = parseSettings(new URL(GIF_START_HREF, appUrl).search)
+    expect(new URL(GIF_START_HREF, appUrl).pathname).toBe('/')
+    expect(main.bg).toBe('transparent')
+    expect(main.gif).toBe(DEFAULTS.gif)
+    const emote = parseSettings(new URL(EMOTE_START_HREF, appUrl).search)
+    expect(emote).toEqual({ ...main, gif: 128 })
+  })
+
+  it('问答不与首页、/gif-export-tips 逐字重复；/gif-export-tips 正文段落不被照抄', () => {
+    const others = [sitePage('/'), sitePage('/gif-export-tips')]
+    const seen = new Set(
+      others.flatMap((other) => [
+        ...(other.faq ?? []).flatMap((item) => [item.q, item.a]),
+        ...other.sections.flatMap((section) => [
+          ...(section.paragraphs ?? []),
+          ...(section.list ?? []),
+        ]),
+      ]),
+    )
+    for (const item of page.faq ?? []) {
+      expect(seen.has(item.q), item.q).toBe(false)
+      expect(seen.has(item.a), item.q).toBe(false)
+    }
+    for (const text of texts) expect(seen.has(text), text).toBe(false)
+  })
+
+  it('不写超出实现的承诺，不写死第三方平台的数值上限', () => {
+    const all = [page.description, page.headTitle ?? '', ...texts].join(' ')
+    for (const claim of [
+      /nothing is uploaded/i,
+      /never reaches/i,
+      /every time/i,
+      // 「视频不一定更小」可以写，「视频更小」不行
+      /(?<!n’t always )smaller than/i,
+      /without a jump/i,
+      /\b\d+\s?(KB|MB)\b/,
+      /discord|slack|twitch|tiktok|google/i,
+    ])
+      expect(all, `按实现改写或去掉：${claim}`).not.toMatch(claim)
+  })
+
+  it('配图是 public 下真实存在、单张小于 300 KB 的 GIF，宽高与文件头一致', () => {
+    for (const image of Object.values(GIF_PAGE_IMAGES)) {
+      const file = new URL(`../../../public${image.src}`, import.meta.url)
+      expect(existsSync(file), image.src).toBe(true)
+      const bytes = new Uint8Array(readFileSync(file))
+      expect(bytes.length, image.src).toBeLessThan(300_000)
+      expect(String.fromCharCode(...bytes.subarray(0, 6))).toBe('GIF89a')
+      const view = new DataView(bytes.buffer)
+      expect([view.getUint16(6, true), view.getUint16(8, true)]).toEqual([
+        image.width,
+        image.height,
+      ])
+    }
+  })
+
+  it('配图默认显示的静图是同尺寸的 WebP（GIF 第一帧），点 Play 才播放 GIF', () => {
+    for (const image of Object.values(GIF_PAGE_IMAGES)) {
+      const file = new URL(`../../../public${image.still}`, import.meta.url)
+      expect(existsSync(file), image.still).toBe(true)
+      const bytes = new Uint8Array(readFileSync(file))
+      const tag = (at: number, n: number) => String.fromCharCode(...bytes.subarray(at, at + n))
+      expect([tag(0, 4), tag(8, 4)]).toEqual(['RIFF', 'WEBP'])
+      const view = new DataView(bytes.buffer)
+      const u24 = (at: number) => view.getUint16(at, true) + (bytes[at + 2]! << 16)
+      // 有透明通道时是 VP8X 扩展头（画布宽高减一，各 24 位），否则是有损 VP8 帧头（各 14 位）
+      const size =
+        tag(12, 4) === 'VP8X'
+          ? [u24(24) + 1, u24(27) + 1]
+          : [view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff]
+      expect(size, image.still).toEqual([image.width, image.height])
+    }
   })
 })

@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   AI_PAGE_PUBLISHED,
   CONTENT_UPDATED,
+  GIF_PAGE_PUBLISHED,
   PAGES,
   PHOTO_PAGE_PUBLISHED,
   SITE_URL,
 } from '../src/features/headbop/content.ts'
+import { GIF_PAGE } from '../src/features/headbop/gif-page.ts'
 import { PHOTO_PAGE } from '../src/features/headbop/photo-page.ts'
 import { ROBOTS_DISALLOW_PATHS } from '../src/features/seo/private-paths.ts'
 import { llmsFullTxt, llmsTxt, robotsTxt, sitemapXml } from './generate-crawler-files.ts'
@@ -60,5 +62,22 @@ describe('/photo-headbop-maker 可被发现', () => {
     for (const section of PHOTO_PAGE.sections) expect(photo).toContain(`### ${section.heading}`)
     for (const item of PHOTO_PAGE.faq ?? []) expect(photo).toContain(`Q: ${item.q}`)
     expect(sectionOf(`${SITE_URL}/examples`)).toContain(`](${page})`)
+  })
+})
+
+describe('/headbop-gif-maker 可被发现', () => {
+  it('站点地图 lastmod 用页面自己的日期，llms.txt 有链接，llms-full.txt 合成了完整正文；/examples 与 /gif-export-tips 正文链到本页', () => {
+    const page = `${SITE_URL}/headbop-gif-maker`
+    expect(sitemapXml()).toContain(`<loc>${page}</loc><lastmod>${GIF_PAGE_PUBLISHED}</lastmod>`)
+    expect(llmsTxt()).toContain(`](${page}):`)
+    const full = llmsFullTxt()
+    const sectionOf = (url: string) =>
+      full.split(/^## /m).find((chunk) => chunk.includes(`\nURL: ${url}\n`)) ?? ''
+    const gif = sectionOf(page)
+    for (const section of GIF_PAGE.sections) expect(gif).toContain(`### ${section.heading}`)
+    for (const item of GIF_PAGE.faq ?? []) expect(gif).toContain(`Q: ${item.q}`)
+    expect(gif).toContain(`](${SITE_URL}/gif-export-tips)`)
+    expect(sectionOf(`${SITE_URL}/examples`)).toContain(`](${page})`)
+    expect(sectionOf(`${SITE_URL}/gif-export-tips`)).toContain(`](${page})`)
   })
 })
