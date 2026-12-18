@@ -4,7 +4,6 @@ import type { ChangeEvent } from 'react'
 import { usePageLocale } from '../../i18n/page-locale.ts'
 import { Chip, Range } from '../controls.tsx'
 import { BEATS } from './beats.ts'
-import { exportAudioSeconds } from './export-length.ts'
 import { formatTime } from './format-time.ts'
 import { selectionCopy } from './selection-copy.ts'
 import type { SoundState } from './use-sound.ts'
@@ -15,12 +14,7 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
   const { choice, file } = sound
   const locale = usePageLocale()
   const sel = file
-    ? selection(
-        sound.startSec,
-        exportAudioSeconds(sound.segmentSeconds),
-        file.buffer.length,
-        file.buffer.sampleRate,
-      )
+    ? selection(sound.startSec, sound.exportSeconds, file.buffer.length, file.buffer.sampleRate)
     : null
 
   function onAudioFile(e: ChangeEvent<HTMLInputElement>) {
@@ -87,6 +81,7 @@ export function SoundPanel({ sound }: { sound: SoundState }) {
             file={file}
             startSec={sound.startSec}
             segmentSeconds={sound.segmentSeconds}
+            exportSeconds={sound.exportSeconds}
             onStart={sound.setStartSec}
             loopTime={sound.loopTime}
             playing={sound.playing}

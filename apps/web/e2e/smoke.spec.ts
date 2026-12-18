@@ -181,6 +181,13 @@ test('private pages are noindex and guide pages ship JSON-LD in the served HTML'
       gifMaker.some((item) => item['@type'] === type),
       type,
     ).toBe(true)
+  // /bpm-to-loop-calculator：预渲染 HTML 直出 WebApplication、HowTo、FAQPage 与面包屑
+  const bpmCalculator = await jsonLd('/bpm-to-loop-calculator')
+  for (const type of ['WebApplication', 'HowTo', 'FAQPage', 'BreadcrumbList'])
+    expect(
+      bpmCalculator.some((item) => item['@type'] === type),
+      type,
+    ).toBe(true)
   // 首页带预设参数或照片入口参数时 canonical 仍是不带参数的首页
   for (const path of [
     '/?c=shiba&s=classic&bpm=120&bg=radial',

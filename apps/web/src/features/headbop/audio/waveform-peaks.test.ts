@@ -73,7 +73,7 @@ const sel = (start: number, seconds: number, duration: number) =>
 
 describe('selection', () => {
   it('起点 179.5 秒、180 秒音频、120 BPM 导出 8 拍（4 秒）：选段到 183.5 秒，有声 0.5 秒、末尾 3.5 秒静音', () => {
-    const seconds = exportAudioSeconds((8 * 60) / 120)
+    const seconds = exportAudioSeconds(8, 120)
     expect(maxStart(180)).toBe(180)
     expect(sel(179.5, seconds, 180)).toEqual({
       start: 179.5,
@@ -95,7 +95,7 @@ describe('selection', () => {
   })
 
   it('静音按导出的帧时长计算：55.02 秒音频从 54 秒起、73 BPM 8 拍', () => {
-    const seconds = exportAudioSeconds((8 * 60) / 73)
+    const seconds = exportAudioSeconds(8, 73)
     expect(seconds).toBeCloseTo(197 / 30, 9)
     expect(sel(54, seconds, 55.02).silent).toBeCloseTo(197 / 30 - 1.02, 4)
   })
@@ -105,7 +105,7 @@ describe('waveLayout', () => {
   it('390 宽手机（画布 330）、180 秒音频从 179.5 秒起：有声高亮与静音区不重叠，起点在接缝前', () => {
     const width = 330
     const lay = waveLayout(width, 180)
-    const s = sel(179.5, exportAudioSeconds(4), 180)
+    const s = sel(179.5, exportAudioSeconds(8, 120), 180)
     const x0 = lay.x(s.start)
     const x1 = lay.x(s.start + s.audioSeconds)
     expect(x1).toBeGreaterThan(x0)
@@ -124,7 +124,7 @@ describe('waveLayout', () => {
 describe('起点标记与高亮', () => {
   it('180 秒音频、179.5 秒起点、120 BPM 8 拍、330 像素画布：中间一行仍能看到有声高亮', () => {
     const rate = 48000
-    const sel = selection(179.5, exportAudioSeconds(4), 180 * rate, rate)
+    const sel = selection(179.5, exportAudioSeconds(8, 120), 180 * rate, rate)
     const lay = waveLayout(330, 180)
     const x0 = lay.x(179.5)
     const x1 = lay.x(179.5 + sel.audioSeconds)

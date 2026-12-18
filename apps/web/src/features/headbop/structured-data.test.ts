@@ -3,6 +3,7 @@ import { CREDIT_PACKS } from '@headbopcreator/billing'
 import { FIRST_TOUCH_COOKIE, FIRST_TOUCH_MAX_AGE_SECONDS } from '@headbopcreator/shared/analytics'
 import { describe, expect, it } from 'vitest'
 import { Route as AiVideoRoute } from '../../routes/ai-headbop-video.tsx'
+import { Route as BpmCalculatorRoute } from '../../routes/bpm-to-loop-calculator.tsx'
 import { Route as ExamplesRoute } from '../../routes/examples.tsx'
 import { Route as GifRoute } from '../../routes/gif-export-tips.tsx'
 import { Route as GifMakerRoute } from '../../routes/headbop-gif-maker.tsx'
@@ -14,6 +15,7 @@ import { templateConfig } from '../../server/template-config.ts'
 import { isNoindexPath } from '../seo/private-paths.ts'
 import { AI_MODES } from './ai/models.ts'
 import { prepareHeadbopParams } from './ai/submit.server.ts'
+import { BPM_PAGE, TABLE_BPMS } from './bpm-page.ts'
 import {
   AI_CREDITS,
   AI_VIDEO_SECONDS,
@@ -422,5 +424,49 @@ describe('/headbop-gif-maker', () => {
           : [view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff]
       expect(size, image.still).toEqual([image.width, image.height])
     }
+  })
+})
+
+describe('/bpm-to-loop-calculator', () => {
+  const page = BPM_PAGE
+
+  it('正文按路由 loader 取得；首页等共用的目录只有标题与摘要，不带本页正文', async () => {
+    const loader = BpmCalculatorRoute.options.loader as () => Promise<unknown>
+    expect(await loader()).toBe(BPM_PAGE)
+    expect(sitePage(page.path).sections).toEqual([])
+    expect(sitePage(page.path).faq).toBeUndefined()
+  })
+
+  it('标题含主词且不超长；canonical 不带参数；WebApplication 指向本页，HowTo、FAQPage 与页面逐条相同，面包屑为首页 → 本页', () => {
+    const { title, description, canonical, data } = headOf(BpmCalculatorRoute, BPM_PAGE)
+    expect(title?.length).toBeLessThanOrEqual(60)
+    expect(title).toContain('BPM to Loop')
+    expect(description?.length).toBeLessThanOrEqual(160)
+    expect(canonical).toBe(`${appUrl}/bpm-to-loop-calculator`)
+    const app = data.find((item) => item['@type'] === 'WebApplication')
+    expect(app.url).toBe(`${appUrl}/bpm-to-loop-calculator`)
+    expect(app.applicationCategory).toBe('MultimediaApplication')
+    const howTo = data.find((item) => item['@type'] === 'HowTo')
+    const steps = page.sections.flatMap((section) => section.steps ?? [])
+    expect(howTo.step.map((step: { name: string }) => step.name)).toEqual(
+      steps.map((step) => step.name),
+    )
+    const faq = data.find((item) => item['@type'] === 'FAQPage')
+    expect(faq.mainEntity.map((item: { name: string }) => item.name)).toEqual(
+      page.faq?.map((item) => item.q),
+    )
+    expect(page.faq?.length).toBeGreaterThanOrEqual(5)
+    expect(page.faq?.length).toBeLessThanOrEqual(7)
+    const crumbs = data.find((item) => item['@type'] === 'BreadcrumbList')
+    expect(crumbs.itemListElement.at(-1)).toEqual({
+      '@type': 'ListItem',
+      position: 2,
+      name: page.label,
+    })
+  })
+
+  it('对照表每个 BPM 一行，数字由计算器函数生成', () => {
+    const table = page.sections.find((section) => section.table)?.table
+    expect(table?.rows.map((row) => row[0])).toEqual(TABLE_BPMS.map(String))
   })
 })

@@ -214,6 +214,10 @@ export const PHOTO_PAGE_PUBLISHED = '2026-12-17'
 export const GIF_PAGE_PATH = '/headbop-gif-maker'
 export const GIF_PAGE_PUBLISHED = '2026-12-18'
 
+/** /bpm-to-loop-calculator 的地址与发布日期（站点地图 lastmod） */
+export const BPM_PAGE_PATH = '/bpm-to-loop-calculator'
+export const BPM_PAGE_PUBLISHED = '2026-12-19'
+
 const howToFaq: Faq[] = [
   {
     q: 'How long should a headbop loop be?',
@@ -366,6 +370,17 @@ export const PAGES: readonly SitePage[] = [
     updated: GIF_PAGE_PUBLISHED,
     description:
       'Make a looping headbop GIF from a character or photo. Save a transparent GIF, a 128 px emote, or a PNG sticker. Free, with no watermark.',
+    sections: [],
+  },
+  {
+    // 目录只放地址、标题与摘要；正文与计算器在 bpm-page.ts / loop-calculator.ts，由本页路由按需加载，抓取文件生成时合成
+    path: BPM_PAGE_PATH,
+    title: 'BPM to Loop Length Calculator',
+    label: 'BPM Loop Calculator',
+    group: 'tool',
+    updated: BPM_PAGE_PUBLISHED,
+    description:
+      'Convert BPM to seconds and frames. Enter a tempo, beat count, and frame rate to see the loop length, video drift, and the maker’s GIF timing.',
     sections: [],
   },
   {
@@ -571,7 +586,13 @@ export const PAGES: readonly SitePage[] = [
           },
         ],
       },
-      { heading: 'BPM to loop length', table: bpmTable },
+      {
+        heading: 'BPM to loop length',
+        paragraphs: [
+          'For a tempo, beat count, or frame rate that isn’t in the table, use the [BPM to loop calculator](/bpm-to-loop-calculator).',
+        ],
+        table: bpmTable,
+      },
       {
         heading: 'Vertical video sizes',
         table: {
