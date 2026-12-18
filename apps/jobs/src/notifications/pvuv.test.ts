@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deliverPvuv, PVUV_MAX_ATTEMPTS } from './pvuv.ts'
 
 beforeEach(() => {
-  vi.spyOn(console, 'info').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 afterEach(() => vi.restoreAllMocks())
@@ -42,6 +42,42 @@ describe('deliverPvuv（事件队列消费者）', () => {
       expect(m.ack).toHaveBeenCalledOnce()
       expect(m.retry).not.toHaveBeenCalled()
     }
+  })
+
+  it('保留日志动作与事件名，不记录访客、令牌、队列标识或拒收原文', async () => {
+    for (const [name, status] of [
+      ['sign_up', 200],
+      ['checkout_start', 401],
+      ['share_credit_granted', 503],
+    ] as const) {
+      const m = message(1)
+      await deliverPvuv(
+        m as unknown as QueueMessage<unknown>,
+        { ...delivery, event: { ...delivery.event, name } },
+        'private',
+        undefined,
+        reply(status, { rejected: [{ error: 'private' }] }),
+      )
+      const line = JSON.parse(vi.mocked(console.warn).mock.calls.at(-1)?.[0])
+      expect(line).toEqual({
+        level: 'warn',
+        event: status === 503 ? 'analytics.pvuv_event_retry' : 'analytics.pvuv_event_rejected',
+        eventName: name,
+        ...(status === 200 ? { reason: 'rejected' } : { status }),
+      })
+    }
+    await deliverPvuv(
+      message(1) as unknown as QueueMessage<unknown>,
+      delivery,
+      'private',
+      undefined,
+      reply(200, { duplicate: 1 }),
+    )
+    expect(JSON.parse(vi.mocked(console.log).mock.calls.at(-1)?.[0])).toEqual({
+      level: 'info',
+      event: 'analytics.pvuv_delivered',
+      eventName: 'sign_up',
+    })
   })
 
   it('拒收（逐条 rejected 或 401）：确认、不重试、不进死信', async () => {

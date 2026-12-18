@@ -19,13 +19,13 @@ export async function deliverPvuv(
   send: typeof fetch = fetch,
 ): Promise<void> {
   if (!token) {
-    log.info('analytics.pvuv_skipped', { id: message.id, event: delivery.event.name })
+    log.info('analytics.pvuv_skipped', { eventName: delivery.event.name })
     message.ack()
     return
   }
   const result = await sendPvuvServerEvent(token, delivery, send)
   if (result !== 'retry') {
-    log.info(`analytics.pvuv_${result}`, { id: message.id, event: delivery.event.name })
+    log.info(`analytics.pvuv_${result}`, { eventName: delivery.event.name })
     message.ack()
     return
   }
@@ -34,8 +34,7 @@ export async function deliverPvuv(
     return
   }
   log.warn('analytics.pvuv_failed', {
-    id: message.id,
-    event: delivery.event.name,
+    eventName: delivery.event.name,
     attempts: message.attempts,
   })
   if (deadLetters)

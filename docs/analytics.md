@@ -206,7 +206,7 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 | `share_click` | 浏览器 | 分享按钮（`share-earn.tsx`） | `channel`：`x` / `reddit` / `copy` |
 | `referral_copy` | 浏览器 | 复制带自己邀请码的链接成功之后（有资格领邀请奖励的账号；剪贴板被拒不算） | 无 |
 | `post_export_cta_click` | 浏览器 | 免费导出成功后出现的提示卡（`PostExportCard.tsx`）里点动作；只有明确是访客或已登录时才显示卡片 | `action`：`sign_in`（访客，去 Google 登录）/ `ai`（已登录，去 `/create`） |
-| `sign_up` | web | 新用户创建并提交后（Better Auth `create.after`） | `entry`：`google` / `email_otp` / `github`（按创建用户的接口路径）；`has_referral`：注册时带了邀请码 |
+| `sign_up` | web | 新用户创建并提交后（Better Auth `create.after`），缺少有效访客标识时可在登录后补报一次 | 当场上报带 `entry`：`google` / `email_otp` / `github`（按创建用户的接口路径）；`has_referral`：注册时带了邀请码 |
 | `checkout_start` | web | 结账会话创建成功后（`checkoutCustomer`） | `plan`（套餐键）、`amount`（最小单位整数）、`currency` |
 | `share_credit_granted` | web | 分享奖励积分实际入账后（`claimShareCredits`） | `credits` |
 
@@ -215,10 +215,21 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 服务端事件按 [pvuv 服务端事件](https://api.pvuv.ai/docs/server-events.md)（2026-12-15 核对）发到 `POST https://api.pvuv.ai/v1/sites/{site}/events`，与爬虫上报共用只写令牌 `PVUV_INGEST_TOKEN`：
 
 - 投递：业务提交之后，web 把事件放进 jobs 已有的事件队列（`EVENTS_QUEUE`，与计费后处理、运营通知同一队列），jobs 的消费者发送（`apps/jobs/src/notifications/pvuv.ts`）。按 pvuv 的应答正文判断：接收或判为重复即确认；拒收（逐条 `rejected`，或 400、401 等）不重试、只记日志；网络错误、超时、429、5xx 按队列退避重试，6 次仍失败进死信（落库并发运营告警）。入队失败只记日志，不影响注册、结账与领奖的结果。
-- 事件 id：入队时生成的 64 位十六进制，随队列消息重试不变，由 pvuv 丢弃重复；不依赖任何服务端密钥，不含用户 id 或订单号。`sign_up` 与 `share_credit_granted` 每个账号只提交一次，用随机数；`checkout_start` 用 `SHA-256("pvuv:checkout_start:结账幂等键")`，幂等键是页面为这次购买生成的随机 UUID，同一操作的重试得到同一 id。
-- 访客：只用 pvuv 自己的 `_pv_id` Cookie（`visitor_id`），按 f.js 的格式只收小写 UUID v4，其他值丢弃；不调用 `identify`、不发 `user_id`。三个服务端事件都只用触发它的那次浏览器请求的 Cookie，没有就不发，不在本库保存访客。测试账号、管理员与封禁账号不发。
+- 事件 id：入队时生成的 64 位十六进制，随队列消息重试不变，由 pvuv 丢弃重复；不依赖任何服务端密钥，不含用户 id 或订单号。当场上报的 `sign_up` 与 `share_credit_granted` 用随机数；`checkout_start` 用 `SHA-256("pvuv:checkout_start:结账幂等键")`，幂等键是页面为这次购买生成的随机 UUID，同一操作的重试得到同一 id。
+- 访客：只用 pvuv 自己的 `_pv_id` Cookie（`visitor_id`），按 f.js 的格式只收小写 UUID v4，其他值丢弃；不调用 `identify`、不发 `user_id`。结账和分享奖励只用当次请求的 Cookie，缺失时跳过。注册当场上报，或在登录后首个允许统计且拿到有效标识的页面补报一次。只用上报请求的 Cookie，不在本库保存访客，不查历史记录。测试账号、管理员与封禁账号不发。
 - site：按这次请求的访问域名取 `PVUV_SITES`，未登记的域名用 `PVUV_SITE`，都没有就不发，不另设兜底。目前只配置了单站。
 - 开关：web 需要 `PVUV_SITE`（或 `PVUV_SITES`）与 `PVUV_INGEST_TOKEN` 才入队；jobs 需要 `PVUV_INGEST_TOKEN` 才发送，没有时确认丢弃。生产需要 web 与 jobs 都设置 `PVUV_INGEST_TOKEN` secret（`wrangler secret put PVUV_INGEST_TOKEN --env production`，在 `apps/web`、`apps/jobs` 各执行一次）。生产的事件队列 `headbopcreator-events-production` 与死信队列 `headbopcreator-events-dlq-production` 要在发布前建好。自托管部署暂不上报。
+
+#### 直接从登录页注册
+
+登录、注册页仍不加载 pvuv，也不调用补报入口。首次注册时，只有统计已开启、Host 有效、站点和令牌已配置、队列可用且账号符合统计条件，唯独 `_pv_id` 缺失或无效，才写两个本站 Cookie。老账号登录不会登记。两者均设置 `Secure`、`SameSite=Lax`、`Path=/`，最长保留 24 小时。
+
+- `pv_su` 另设 `HttpOnly`，只含内部账号编号、随机 UUID v4 事件键和到期时间。复用服务端 HMAC-SHA256 签名工具与已有认证密钥，按用途区分签名。签名防篡改，不加密。
+- `pv_su_hint=1` 供网页判断是否有待报注册，不含标识。脚本加载完成或站内导航时，网页确认当前页仍允许统计、提示仍在且访客标识有效，才调用本站 POST 服务端函数 `resumePvuvSignUp`，不传账号或访客参数。
+
+登记与补报都尊重 DNT、GPC 与 [pvuv 脚本](https://www.pvuv.ai/f.js) 的拒绝设置（`_pv_c=0`，2026-12-18 核对）。登录页没有脚本提供的时区判断，服务端对请求地区标为欧洲经济区、英国或瑞士的访问要求明确同意（`_pv_c=1`）。补报时重新核对签名、时限、当前真实会话的账号、统计资格和投递条件。仅在其他条件都满足、请求还没有访客 Cookie 时保留待报状态，其他结果都清除两个 Cookie。未取得有效标识或未回到允许统计的页面，标记到期失效。
+
+补报用 `pvuvEventId('sign_up', 事件键)` 生成固定事件 id。并发或重放可重复入队，由 pvuv 按相同 id 只计一次。补报不带未保存的 `entry` 和 `has_referral`。统计允许时，web 用 `analytics.pvuv_skipped` 的 `reason` 区分待报、缺失访客、配置或队列不可用等原因。日志的 `event` 表示动作，`eventName` 表示业务事件，不写账号、访客、请求头或拒收原文。
 
 验收：在 pvuv 用 `get_breakdown`（`dimension: "goal"`）查看事件计数，用 `get_visitor_journey` 查看自己的访客：服务端事件排在浏览过的页面之后。
 

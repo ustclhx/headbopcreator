@@ -1,8 +1,8 @@
 // pvuv.ai 服务端事件（https://api.pvuv.ai/docs/server-events.md，2026-12-15 核对）。
 // 注册、分享奖励与结账在业务提交后由 web 放进 jobs 的事件队列，jobs 的消费者发送；
-// 失败按队列重试，超过次数进死信。访客只用触发事件那次浏览器请求的 `_pv_id` Cookie 关联（不调用 identify、
+// 失败按队列重试，超过次数进死信。访客只用当场或注册补报请求的 `_pv_id` Cookie 关联（不调用 identify、
 // 不发 user_id、邮箱或 IP）；拿不到就不发。事件 id 入队时生成、随消息重试不变，不含任何本库标识。
-import { readCookie } from './analytics.ts'
+import { isPvuvVisitorId, readCookie } from './analytics.ts'
 import { log } from './log.ts'
 
 export const PVUV_EVENTS_ORIGIN = 'https://api.pvuv.ai'
@@ -11,11 +11,6 @@ export const PVUV_VISITOR_COOKIE = '_pv_id'
 /** 单次发送的超时；超时按网络错误交给队列重试 */
 export const PVUV_EVENT_TIMEOUT_MS = 5000
 
-/**
- * f.js 生成访客 id 的格式：crypto.randomUUID()，不支持时按 RFC 4122 v4 自行生成，都是小写 UUID v4
- * （https://www.pvuv.ai/f.js，2026-12-15 核对）。Cookie 可被改写，其他值（含 IP 原文）一律丢弃。
- */
-const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 /** pvuv 的 site id：公开值，只含字母数字 */
 const SITE_ID = /^[A-Za-z0-9_-]{1,64}$/
 const EVENT_ID = /^[0-9a-f]{64}$/
@@ -48,10 +43,6 @@ export interface PvuvQueueMessage {
   readonly requestId?: string
 }
 
-export function isPvuvVisitorId(value: unknown): value is string {
-  return typeof value === 'string' && VISITOR_ID.test(value)
-}
-
 export function isPvuvSiteId(value: unknown): value is string {
   return typeof value === 'string' && SITE_ID.test(value)
 }
@@ -69,7 +60,7 @@ export function pvuvVisitorFromHeaders(headers: Headers | null | undefined): str
 /**
  * 事件 id（64 位十六进制），不依赖任何服务端密钥：
  * - 不传 key：32 字节随机数。用于每次业务提交只入队一次的事件（注册、分享奖励入账），队列重试沿用消息里的 id。
- * - 传 key：SHA-256(`pvuv:事件名:key`)。key 必须是页面为一次操作生成的随机 UUID（如结账的幂等键），
+ * - 传 key：SHA-256(`pvuv:事件名:key`)。key 必须是为一次操作生成的随机 UUID（如结账的幂等键），
  *   同一操作的重试得到同一 id 由 pvuv 去重；不可逆，外部拿不到原始键。
  */
 export async function pvuvEventId(name: PvuvServerEventName, key?: string): Promise<string> {
@@ -162,14 +153,14 @@ export async function sendPvuvServerEvent(
     )
   } catch {
     // 不透传异常文本（可能含地址），只记事件名
-    log.warn('analytics.pvuv_event_retry', { event: event.name, reason: 'network' })
+    log.warn('analytics.pvuv_event_retry', { eventName: event.name, reason: 'network' })
     return 'retry'
   }
   if (!response.ok) {
     await response.body?.cancel()
     const retry = response.status >= 500 || response.status === 408 || response.status === 429
     log.warn(retry ? 'analytics.pvuv_event_retry' : 'analytics.pvuv_event_rejected', {
-      event: event.name,
+      eventName: event.name,
       status: response.status,
     })
     return retry ? 'retry' : 'rejected'
@@ -178,18 +169,17 @@ export async function sendPvuvServerEvent(
   try {
     body = (await response.json()) as typeof body
   } catch {
-    log.warn('analytics.pvuv_event_retry', { event: event.name, reason: 'unreadable_response' })
+    log.warn('analytics.pvuv_event_retry', { eventName: event.name, reason: 'unreadable_response' })
     return 'retry'
   }
   if (Number(body?.accepted) > 0 || Number(body?.duplicate) > 0) return 'delivered'
   if (Array.isArray(body?.rejected) && body.rejected.length > 0) {
-    const [first] = body.rejected as { error?: unknown }[]
     log.warn('analytics.pvuv_event_rejected', {
-      event: event.name,
-      error: typeof first?.error === 'string' ? first.error.slice(0, 200) : 'unknown',
+      eventName: event.name,
+      reason: 'rejected',
     })
     return 'rejected'
   }
-  log.warn('analytics.pvuv_event_retry', { event: event.name, reason: 'unconfirmed' })
+  log.warn('analytics.pvuv_event_retry', { eventName: event.name, reason: 'unconfirmed' })
   return 'retry'
 }

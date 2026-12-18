@@ -202,8 +202,8 @@ export function createAuth(env: AuthEnv, db: Database, deps: CreateAuthDeps) {
                   context?.request?.headers ?? context?.headers,
                   { path: context?.path, inviteCode },
                 )
-              } catch (error) {
-                log.warn('analytics.sign_up_failed', { error })
+              } catch {
+                log.warn('analytics.sign_up_failed', { eventName: 'sign_up' })
               }
             }
             // 后台代建账号不是本人注册，不登记注册身份、不归因邀请

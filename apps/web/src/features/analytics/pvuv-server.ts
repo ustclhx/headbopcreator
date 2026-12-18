@@ -1,10 +1,13 @@
 // pvuv 服务端事件的 web 端入口（规则见 packages/shared/src/pvuv-events.ts）。
 // 业务提交之后调用：确认访客与账号、生成事件 id，放进 jobs 的事件队列；发送、重试与死信由 jobs 的消费者负责。
 // 这里从不抛错，入队失败只记日志，不影响业务结果。
-import { pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
+import { normalizeSiteHost, pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
 import { type Database, plan, planPrice, pvuvCountedUser } from '@headbopcreator/db'
+import { readCookie } from '@headbopcreator/shared/analytics'
 import { log, withRequestId } from '@headbopcreator/shared/log'
 import {
+  isPvuvSiteId,
+  PVUV_VISITOR_COOKIE,
   type PvuvDelivery,
   type PvuvProps,
   type PvuvQueueMessage,
@@ -15,41 +18,64 @@ import {
 import { eq } from 'drizzle-orm'
 import { getWebRuntime, type WebRuntime } from '../../server/runtime.ts'
 import { templateConfig } from '../../server/template-config.ts'
-
-export interface PvuvServerEnv {
-  readonly PVUV_SITE?: string | undefined
-  readonly PVUV_SITES?: string | undefined
-  readonly PVUV_INGEST_TOKEN?: string | undefined
-}
-
-/** pvuv 已配置：有 site 与只写令牌（本地、测试与 staging 都不配，什么都不发） */
-function pvuvConfigured(env: PvuvServerEnv) {
-  const configured = pvuvSite(templateConfig.features.analytics, env)
-  return configured && env.PVUV_INGEST_TOKEN?.trim() ? configured : null
-}
+import { deferSignUp } from './pvuv-signup.server.ts'
 
 /**
- * 本请求能关联到的 site 与访客。site 与页面统计、爬虫上报同一规则：PVUV_SITES 按访问域名选，
- * 未登记的域名用 PVUV_SITE（docs/analytics.md §8），都没有就不发。访客只用这次请求的有效 `_pv_id`，
- * 没有就不关联（不回落到历史关联）。
+ * 注册时的访问域名，多站部署据此把 sign_up / 付款归到对应 site（docs/analytics.md §4）。
+ * 按映射同一规则规范化；Host 可被伪造，jobs 只认映射中登记过的域名，这里只拒绝非域名值。
  */
-export function pvuvRequestContext(
-  env: PvuvServerEnv,
-  headers: Headers | undefined,
-): { site: string; visitorId: string } | null {
-  const configured = pvuvConfigured(env)
-  const host = headers?.get('host')
-  if (!configured || !headers || !host) return null
-  const site = resolvePlausibleSite(configured.sites, configured.fallback, host)
-  const visitorId = pvuvVisitorFromHeaders(headers)
-  return site && visitorId ? { site, visitorId } : null
+export function signupHost(headers: Headers | undefined): string | undefined {
+  const raw = headers?.get('host')
+  if (!raw) return undefined
+  const host = normalizeSiteHost(raw)
+  return host.length <= 253 && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(host) ? host : undefined
+}
+
+// f.js 用 _pv_c=0 表示拒绝。登录页不加载脚本，按边缘请求的地区对需先同意的访问保守处理。
+const optInCountries = new Set(
+  'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH'.split(
+    ' ',
+  ),
+)
+
+export function pvuvAllowed(headers: Headers, deferred: boolean): boolean {
+  if (
+    templateConfig.features.analytics === false ||
+    headers.get('dnt') === '1' ||
+    headers.get('sec-gpc') === '1'
+  )
+    return false
+  const consent = readCookie(headers.get('cookie'), '_pv_c')
+  return (
+    consent === '1' ||
+    (consent === null && (!deferred || !optInCountries.has(headers.get('cf-ipcountry') ?? '')))
+  )
+}
+
+type SkipReason =
+  | 'invalid_host'
+  | 'not_configured'
+  | 'queue_unavailable'
+  | 'ineligible'
+  | 'visitor_missing'
+  | 'visitor_deferred'
+  | 'invalid_marker'
+  | 'invalid_session'
+
+// 鉴权中间件可能在日志上下文中附带身份；此处只统计固定分类。
+export function pvuvSkipped(eventName: PvuvServerEventName, reason: SkipReason) {
+  log.info('analytics.pvuv_skipped', {
+    eventName,
+    reason,
+    userId: undefined,
+    workspaceId: undefined,
+  })
 }
 
 export interface PvuvDraft {
-  readonly name: PvuvServerEventName
   readonly props: PvuvProps
   /**
-   * 页面为这次操作生成的随机键（结账的幂等键）：同一操作的重试得到同一事件 id。
+   * 为这次操作生成的随机键（结账幂等键或注册补报键）：同一操作的重试得到同一事件 id。
    * 不传时事件 id 随机生成，只用于每次业务提交只调用一次的事件。规则见 pvuvEventId。
    */
   readonly onceKey?: string
@@ -57,14 +83,15 @@ export interface PvuvDraft {
 
 async function pvuvMessage(
   target: { site: string; visitorId: string },
+  name: PvuvServerEventName,
   draft: PvuvDraft,
 ): Promise<PvuvQueueMessage> {
   const delivery: PvuvDelivery = {
     site: target.site,
     visitorId: target.visitorId,
     event: {
-      name: draft.name,
-      id: await pvuvEventId(draft.name, draft.onceKey),
+      name,
+      id: await pvuvEventId(name, draft.onceKey),
       props: draft.props,
       ts: Date.now(),
     },
@@ -82,6 +109,8 @@ function runtimeOrNull(): WebRuntime | null {
 }
 
 export interface PvuvReport {
+  readonly eventName: PvuvServerEventName
+  readonly resumingSignUp?: boolean
   /** 触发事件的浏览器请求头（可传函数，读取出错时同样不影响业务） */
   readonly headers: Headers | (() => Headers) | undefined
   /** 事件的主人：测试账号、管理员、已注销账号不发 */
@@ -91,41 +120,72 @@ export interface PvuvReport {
 }
 
 /**
- * 有浏览器请求的服务端事件（sign_up、share_credit_granted、checkout_start）：业务已提交后调用。
- * 查库与入队放进本请求的后台任务，不占响应时间；从不抛错。
+ * 普通事件仍在后台查库并入队。登记和补报必须在响应前决定是否写入或清除 Cookie。
+ * 只有签名与账号均有效、仍缺访客标识的补报才返回 waiting。
  */
-export function reportPvuvEvent(report: PvuvReport): void {
+export async function reportPvuvEvent(report: PvuvReport): Promise<'done' | 'waiting'> {
   const runtime = runtimeOrNull()
-  if (!runtime) return
+  if (!runtime) return 'done'
+  const { eventName, resumingSignUp } = report
+  const skip = (reason: SkipReason) => {
+    pvuvSkipped(eventName, reason)
+    return 'done' as const
+  }
+  const failed = () =>
+    log.warn('analytics.pvuv_enqueue_failed', {
+      eventName,
+      userId: undefined,
+      workspaceId: undefined,
+    })
   try {
     const headers = typeof report.headers === 'function' ? report.headers() : report.headers
-    const target = pvuvRequestContext(runtime.config, headers)
+    const visitorId = pvuvVisitorFromHeaders(headers)
+    const deferred = eventName === 'sign_up' && (!visitorId || Boolean(resumingSignUp))
+    if (!headers || !pvuvAllowed(headers, deferred)) return 'done'
+    const host = signupHost(headers)
+    if (!host) return skip('invalid_host')
+    const configured = pvuvSite(templateConfig.features.analytics, runtime.config)
+    const site = configured && resolvePlausibleSite(configured.sites, configured.fallback, host)
+    if (!isPvuvSiteId(site) || !runtime.config.PVUV_INGEST_TOKEN?.trim())
+      return skip('not_configured')
     const queue = runtime.eventsQueue
-    if (!target || !queue.available) return
+    if (!queue.available) return skip('queue_unavailable')
+    if (!visitorId && eventName !== 'sign_up') return skip('visitor_missing')
+
     const task = (async () => {
-      try {
-        if (!(await pvuvCountedUser(runtime.db, report.userId))) return
-        const draft = await report.draft(runtime.db)
-        if (!draft) return
-        await queue.value.send(await pvuvMessage(target, draft))
-      } catch (error) {
-        log.warn('analytics.pvuv_enqueue_failed', { error })
+      if (!(await pvuvCountedUser(runtime.db, report.userId))) return skip('ineligible')
+      if (!visitorId) {
+        if (resumingSignUp) {
+          pvuvSkipped(eventName, 'visitor_missing')
+          return readCookie(headers.get('cookie'), PVUV_VISITOR_COOKIE) === null
+            ? ('waiting' as const)
+            : ('done' as const)
+        }
+        await deferSignUp(runtime.config.BETTER_AUTH_SECRET, report.userId)
+        return skip('visitor_deferred')
       }
+      const draft = await report.draft(runtime.db)
+      if (draft) await queue.value.send(await pvuvMessage({ site, visitorId }, eventName, draft))
+      return 'done' as const
     })()
-    if (runtime.background) runtime.background.waitUntil(task)
-  } catch (error) {
-    log.warn('analytics.pvuv_enqueue_failed', { error })
+    if (!visitorId || resumingSignUp) return await task
+    const enqueue = task.catch(failed)
+    runtime.background?.waitUntil(enqueue)
+  } catch {
+    failed()
   }
+  return 'done'
 }
 
-/** sign_up：Better Auth 创建用户之后只调用一次（packages/auth/src/auth.ts 的 create.after），事件 id 随机 */
-export function signUpDraft(props: {
+/** 补报 Cookie 不保存入口或邀请码，不猜测这些属性。 */
+export function signUpDraft(props?: {
   entry?: string | undefined
   hasReferral: boolean
 }): PvuvDraft {
   return {
-    name: 'sign_up',
-    props: { ...(props.entry ? { entry: props.entry } : {}), has_referral: props.hasReferral },
+    props: props
+      ? { ...(props.entry ? { entry: props.entry } : {}), has_referral: props.hasReferral }
+      : {},
   }
 }
 
@@ -142,7 +202,6 @@ export async function checkoutStartDraft(
     .limit(1)
   if (!price) return null
   return {
-    name: 'checkout_start',
     // 同一次购买操作的重试沿用页面生成的同一个幂等键（随机 UUID），pvuv 只记一次
     onceKey: input.idempotencyKey,
     props: { plan: price.plan, amount: price.amount, currency: price.currency.toUpperCase() },

@@ -1,6 +1,8 @@
 import { pvuvSite } from '@headbopcreator/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const resume = vi.hoisted(() => vi.fn())
+vi.mock('./pvuv-signup.functions.ts', () => ({ resumePvuvSignUp: resume }))
 vi.mock('../../paraglide/runtime.js', () => ({ getLocale: () => 'en' }))
 
 import { templateConfig } from '../../server/template-config.ts'
@@ -10,6 +12,7 @@ import { resetPvuvTransportGuardForTest } from './pvuv-transport.ts'
 import { startPvuv, trackEvent } from './track.ts'
 
 type Element = {
+  onload?: () => void
   id?: string
   src?: string
   defer?: boolean
@@ -41,6 +44,7 @@ const inserted = () => elements.filter((element) => element.src)
 const queue = () => browser.pvuv?.q ?? []
 
 beforeEach(() => {
+  resume.mockReset()
   elements = []
   browser = { location: new URL('https://a.example/') }
   nav = { userAgent: 'Mozilla/5.0 (Macintosh)', doNotTrack: null }
@@ -133,6 +137,41 @@ describe('pvuv 头部配置', () => {
 })
 
 describe('startPvuv', () => {
+  it('只在允许统计的页面拿到合规访客标识后尝试一次，等待期间的导航不重复调用', async () => {
+    render('/create', single)
+    const cookies = { cookie: 'pv_su_hint=1' }
+    Object.assign(document, cookies)
+    go('https://a.example/login')
+    expect(await startPvuv('/login')).toBe(false)
+    go('https://a.example/create')
+    expect(await startPvuv('/create')).toBe(true)
+    Object.assign(document, { cookie: 'pv_su_hint=1; _pv_id=invalid' })
+    inserted()[0]?.onload?.()
+    expect(resume).not.toHaveBeenCalled()
+    Object.assign(document, { cookie: `pv_su_hint=1; _pv_id=${crypto.randomUUID()}` })
+    await Promise.all([startPvuv('/create'), startPvuv('/create')])
+    await vi.waitFor(() => expect(resume).toHaveBeenCalledOnce())
+  })
+
+  it('脚本执行后才有访客 Cookie，跳到敏感页或开启隐私保护时不补报', async () => {
+    render('/', single)
+    Object.assign(document, { cookie: 'pv_su_hint=1' })
+    await startPvuv('/')
+    const load = inserted()[0]?.onload
+    expect(load).toBeDefined()
+    Object.assign(document, { cookie: `pv_su_hint=1; _pv_id=${crypto.randomUUID()}` })
+    go('https://a.example/register')
+    load?.()
+    go('https://a.example/')
+    nav.globalPrivacyControl = true
+    load?.()
+    await vi.dynamicImportSettled()
+    expect(resume).not.toHaveBeenCalled()
+    nav.globalPrivacyControl = false
+    load?.()
+    await vi.waitFor(() => expect(resume).toHaveBeenCalledOnce())
+  })
+
   it('等到空闲才加载分包，期间导航共用一次初始化，产品事件照常排队', async () => {
     render('/', single)
     const idle = vi.fn<(run: () => void, options: IdleRequestOptions) => void>()

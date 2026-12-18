@@ -254,3 +254,12 @@ export function parseServerAnalyticsMessage(value: unknown): {
     }
   return null
 }
+
+/**
+ * f.js 生成访客 id 的格式：crypto.randomUUID()，不支持时按 RFC 4122 v4 自行生成，都是小写 UUID v4
+ * （https://www.pvuv.ai/f.js，2026-12-15 核对）。Cookie 可被改写，其他值（含 IP 原文）一律丢弃。
+ */
+const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+export function isPvuvVisitorId(value: unknown): value is string {
+  return typeof value === 'string' && VISITOR_ID.test(value)
+}

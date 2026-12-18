@@ -149,7 +149,8 @@ export const checkoutCustomer = createServerFn({ method: 'POST' })
         cancelUrl: returnUrl(context.workspace.slug, data.provider, true),
       })
       // 结账会话已建好才发
-      reportPvuvEvent({
+      void reportPvuvEvent({
+        eventName: 'checkout_start',
         headers: () => getRequest().headers,
         userId: context.user.id,
         draft: (db) =>
