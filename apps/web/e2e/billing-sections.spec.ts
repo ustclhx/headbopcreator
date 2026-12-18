@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { DEFAULT_FREE_FEATURES } from '@headbopcreator/entitlements'
 import { expect, type Page, test } from '@playwright/test'
-import { fixtureDb, register, simulateClientIp } from './fixtures.ts'
+import { availableCredits, fixtureDb, register, simulateClientIp } from './fixtures.ts'
 import { stubTurnstile } from './turnstile.ts'
 
 // add-ui-design-system 8.7：账单页按「订阅 / 积分包 / 免费积分」分区，390px 无横向滚动。
@@ -39,7 +39,7 @@ test('账单页三分区按数据来源渲染，窄屏无横向滚动', async ({
     await expect(subscription.getByRole('heading', { name: 'Free plan' })).toBeVisible()
     await expect(subscription.getByText('Not subscribed')).toBeVisible()
     const balance = page.getByRole('region', { name: 'Credit balance' })
-    await expect(balance.getByText('Available credits: 0')).toBeVisible()
+    await expect(availableCredits(balance, 0)).toBeVisible()
     await expect(balance.getByRole('heading', { name: /Subscription credits/ })).toBeVisible()
     await expect(balance.getByRole('heading', { name: 'Credit packs', exact: true })).toBeVisible()
     await expect(balance.getByRole('heading', { name: 'Free credits' })).toBeVisible()

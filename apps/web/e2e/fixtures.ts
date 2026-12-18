@@ -94,6 +94,14 @@ export function fillMessage(template: string, params: Record<string, string | nu
 }
 
 /**
+ * 账单页余额：按文案键拼出「标签 + 数字」，与元素全文精确比较（「100,000」不能满足「100」），不依赖余额数字所在的标签结构。
+ * 衍生项目改了余额文案只要沿用 billing_page_available 就不用改；换成别的文案键时改这里。
+ */
+export function availableCredits(scope: Page | Locator, count: number) {
+  return scope.getByText(`${message('billing_page_available')} ${count}`, { exact: true })
+}
+
+/**
  * 提交按钮旁的预计消耗原文（含读屏前缀）：整段精确匹配，「~2 credits」「~1–2 credits」不算按次 2 积分。
  * 由 chat_ui_estimate 与 chat_ui_credit_one/other 拼出；衍生项目换了输入区文案组合时改这里（升级说明 0.24.3）。
  */

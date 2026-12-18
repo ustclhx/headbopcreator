@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
 import {
   APP_URL,
+  availableCredits,
   login,
   message,
   register,
@@ -11,14 +12,6 @@ import {
 } from './fixtures.ts'
 import { chooseOption } from './select.ts'
 import { stubTurnstile } from './turnstile.ts'
-
-/**
- * 账单页余额：按文案键拼出「标签 + 数字」，与元素全文精确比较（「100,000」不能满足「100」），不依赖余额数字所在的标签结构。
- * 衍生项目改了余额文案只要沿用 billing_page_available 就不用改；换成别的文案键时改这里。
- */
-function availableCredits(page: Page, count: number) {
-  return page.getByText(`${message('billing_page_available')} ${count}`, { exact: true })
-}
 
 test('register, sign out/in, and buy a credit pack through the local provider', async ({
   page,

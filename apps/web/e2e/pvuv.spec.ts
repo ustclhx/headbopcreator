@@ -273,9 +273,9 @@ test('f.js 已在运行时客户端跳进大小写变体的分享页与认证页
 }) => {
   test.setTimeout(180_000)
   const { reports, waitForReport } = await interceptPvuv(page)
-  await page.goto('/')
+  await page.goto(PUBLIC_PAGE)
   await expect(pvuvScript(page)).toHaveCount(1, { timeout: 60_000 })
-  await waitForReport('pageview', '/')
+  await waitForReport('pageview', PUBLIC_PAGE)
   // data-exclude 区分大小写：这些地址 f.js 照常发出页面浏览，由改写阶段按门禁同一判定（isPvuvBlockedPath）丢弃。
   // 带语言前缀的写法由 pvuv-rewrite.test.ts 覆盖：停在带前缀的地址时客户端跳转会被改写到同一语言，等不到 /pricing
   const sensitive = [`/S/sample/${TOKEN}`, `/Login?redirect=%2Fapp%2F${TOKEN}`]
@@ -283,8 +283,8 @@ test('f.js 已在运行时客户端跳进大小写变体的分享页与认证页
     await page.evaluate((target) => history.pushState(null, '', target), path)
     await navigateClient(page, '/pricing')
     await waitForReport('pageview', '/pricing', { allowDrops: true })
-    await navigateClient(page, '/')
-    await waitForReport('pageview', '/', { allowDrops: true })
+    await navigateClient(page, PUBLIC_PAGE)
+    await waitForReport('pageview', PUBLIC_PAGE, { allowDrops: true })
   }
   const counts = await page.evaluate(
     () => (window as unknown as { __pvuvDropped?: Record<string, number> }).__pvuvDropped ?? {},
