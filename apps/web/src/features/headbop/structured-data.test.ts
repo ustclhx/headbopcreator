@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { CREDIT_PACKS } from '@headbopcreator/billing'
+import { FIRST_TOUCH_COOKIE, FIRST_TOUCH_MAX_AGE_SECONDS } from '@headbopcreator/shared/analytics'
 import { describe, expect, it } from 'vitest'
 import { Route as AiVideoRoute } from '../../routes/ai-headbop-video.tsx'
 import { Route as ExamplesRoute } from '../../routes/examples.tsx'
@@ -48,6 +49,15 @@ function headOf(route: { options: { head?: unknown } }, loaderData?: unknown) {
       .map((script) => JSON.parse(script.children)),
   }
 }
+
+it('项目实际隐私页列出首触 Cookie 及与程序一致的保存天数', () => {
+  const disclosure = sitePage('/privacy')
+    .sections.flatMap((section) => section.paragraphs ?? [])
+    .find((text) => text.includes(FIRST_TOUCH_COOKIE))
+  expect(disclosure, '请在 /privacy 的分析说明里同步首触 Cookie 和保留期限').toContain(
+    String(FIRST_TOUCH_MAX_AGE_SECONDS / 86400),
+  )
+})
 
 describe('需要登录的路径', () => {
   it('大小写与百分号编码变体也算私有路径，公开页与相近前缀不算', () => {

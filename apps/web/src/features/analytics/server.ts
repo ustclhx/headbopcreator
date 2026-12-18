@@ -1,4 +1,3 @@
-import { normalizeSiteHost } from '@headbopcreator/config'
 import type { Database } from '@headbopcreator/db'
 import { userAttribution } from '@headbopcreator/db'
 import type { QueueProducer } from '@headbopcreator/platform'
@@ -10,7 +9,7 @@ import {
 } from '@headbopcreator/shared/analytics'
 import { log, withRequestId } from '@headbopcreator/shared/log'
 import { templateConfig } from '../../server/template-config.ts'
-import { reportPvuvEvent, signUpDraft } from './pvuv-server.ts'
+import { reportPvuvEvent, signUpDraft, signupHost } from './pvuv-server.ts'
 
 type EventsQueue = Pick<QueueProducer<unknown>, 'send'>
 
@@ -23,19 +22,8 @@ export async function enqueueServerAnalytics(
   try {
     await queue.send(withRequestId({ v: 1, analytics }))
   } catch {
-    log.warn('analytics.enqueue_failed', { event: analytics.event })
+    log.warn('analytics.enqueue_failed', { eventName: analytics.event })
   }
-}
-
-/**
- * 注册时的访问域名，多站部署据此把 sign_up / 付款归到对应 site（docs/analytics.md §4）。
- * 按映射同一规则规范化；Host 可被伪造，jobs 只认映射中登记过的域名，这里只拒绝非域名值。
- */
-export function signupHost(headers: Headers | undefined): string | undefined {
-  const raw = headers?.get('host')
-  if (!raw) return undefined
-  const host = normalizeSiteHost(raw)
-  return host.length <= 253 && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(host) ? host : undefined
 }
 
 /** 注册入口统一经 Better Auth 钩子（邮箱、OTP、魔法链接、OAuth 回调都带同站 Cookie）。 */
@@ -50,7 +38,7 @@ export function createSignUpRecorder(options: {
     signup?: { readonly path: string | undefined; readonly inviteCode: string | null },
   ) => {
     if (templateConfig.features.analytics === false) return
-    reportSignUpToPvuv(user.id, headers, signup)
+    await reportSignUpToPvuv(user.id, headers, signup)
     // 与浏览器端同一隐私边界：设置 GPC / DNT 的访客不进入分析系统。
     if (headers?.get('sec-gpc') === '1' || headers?.get('dnt') === '1') return
     const touch = parseFirstTouch(readCookie(headers?.get('cookie'), FIRST_TOUCH_COOKIE))
@@ -100,7 +88,7 @@ export function signUpEntry(
   return provider === 'google' || provider === 'github' ? provider : undefined
 }
 
-/** pvuv 的 sign_up：注册已提交（create.after），访客只取本次注册请求的 _pv_id；用户 id 只用来查统计资格 */
+/** pvuv 的 sign_up：注册已提交（create.after），缺少访客标识时须等签名 Cookie 写好再返回 */
 function reportSignUpToPvuv(
   userId: string,
   headers: Headers | undefined,
@@ -110,5 +98,5 @@ function reportSignUpToPvuv(
     entry: signUpEntry(signup?.path),
     hasReferral: Boolean(signup?.inviteCode),
   })
-  reportPvuvEvent({ headers, userId, draft: async () => draft })
+  return reportPvuvEvent({ headers, userId, eventName: 'sign_up', draft: async () => draft })
 }

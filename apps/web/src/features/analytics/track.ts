@@ -8,6 +8,7 @@ import {
   encodeFirstTouch,
   FIRST_TOUCH_COOKIE,
   FIRST_TOUCH_MAX_AGE_SECONDS,
+  isPvuvVisitorId,
   parseFirstTouch,
   plausibleEventName,
   readCookie,
@@ -17,7 +18,7 @@ import { templateConfig } from '../../server/template-config.ts'
 import { isAppAreaPath } from '../i18n/app-area.ts'
 import { mayCapture } from './client.ts'
 import { type MultiSiteConfig, PLAUSIBLE_CONFIG_ID } from './head.ts'
-import { loadPvuv, pvuvEventsActive, sendPvuvEvent } from './pvuv.ts'
+import { loadPvuv, PVUV_SCRIPT_ID, pvuvEventsActive, sendPvuvEvent } from './pvuv.ts'
 
 interface PlausibleQueue {
   (event: string, options: { u: string; props: Record<string, string> }): void
@@ -120,14 +121,50 @@ export function startClarity(pathname: string) {
 }
 
 /**
- * 可选的 pvuv.ai 页面统计：与 Cloudflare Web Analytics 一样是附加的流量统计，不需要同意弹窗，
- * 但同样随 features.analytics = false 关闭并尊重 DNT / GPC；只在公开页面、头部有 #headbopcreator-pvuv 配置时插入脚本。
+ * 可选的 pvuv.ai 页面统计：由脚本判断是否使用访客 Cookie，
+ * 随 features.analytics = false 关闭并尊重 DNT / GPC；只在公开页面、头部有 #headbopcreator-pvuv 配置时插入脚本。
  * 等浏览器空闲再加载传输闸分包，返回的 Promise 在插入（或放弃插入）后完成。
  */
 export function startPvuv(pathname: string): Promise<boolean> {
   if (templateConfig.features.analytics === false || !trackingAllowed())
     return Promise.resolve(false)
-  return loadPvuv(pathname)
+  return loadPvuv(pathname).then((inserted) => {
+    if (!pvuvEventsActive() || readCookie(document.cookie, 'pv_su_hint') !== '1') return inserted
+    const script = document.getElementById(PVUV_SCRIPT_ID)
+    // f.js 执行时同步设置访客 Cookie。脚本已加载的站内导航也检查一次。
+    if (script && inserted) script.onload = resumeSignUp
+    else if (script) resumeSignUp()
+    return inserted
+  })
+}
+
+let resuming = false
+
+function canResumeSignUp() {
+  return (
+    templateConfig.features.analytics !== false &&
+    trackingAllowed() &&
+    pvuvEventsActive() &&
+    readCookie(document.cookie, 'pv_su_hint') === '1' &&
+    readCookie(document.cookie, '_pv_c') !== '0' &&
+    isPvuvVisitorId(readCookie(document.cookie, '_pv_id'))
+  )
+}
+
+function resumeSignUp() {
+  if (resuming || !canResumeSignUp()) return
+  resuming = true
+  void import('./pvuv-signup.functions.ts')
+    .then(async ({ resumePvuvSignUp }) => {
+      // 下载分包期间可能已进入敏感页。服务端通过同一次响应清除两个 Cookie。
+      if (canResumeSignUp()) await resumePvuvSignUp()
+    })
+    .catch(() => {
+      // 断网时保留提示，下一次进入允许统计的页面再试。
+    })
+    .finally(() => {
+      resuming = false
+    })
 }
 
 /** 只进 pvuv 的漏斗事件（docs/analytics.md §8）：首页创作工具与分享入口 */

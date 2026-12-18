@@ -63,6 +63,9 @@ export interface RequestMetadata {
   readonly clientIp: string | null
   readonly requestId: string
   readonly cfRay?: string
+  /** 由可信入口提取，业务不直接信任客户端提供的地区头。 */
+  readonly country?: string
+  readonly isEUCountry?: boolean
 }
 
 export type DependencyStatus = 'up' | 'down' | 'unavailable'

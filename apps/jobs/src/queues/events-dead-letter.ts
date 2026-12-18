@@ -84,6 +84,16 @@ function readDeadLetter(
   }
 }
 
+// 普通与平台自动转入的死信在此汇合。即使消息格式不完整，也不能把 pvuv 访客标识写入数据库。
+function forStorage(dead: EventsDeadLetter): EventsDeadLetter {
+  const { body } = dead
+  if (!body || typeof body !== 'object' || !('pvuv' in body)) return dead
+  const { pvuv } = body
+  if (!pvuv || typeof pvuv !== 'object' || !('visitorId' in pvuv)) return dead
+  const { visitorId: _visitorId, ...diagnostics } = pvuv
+  return { ...dead, body: { ...body, pvuv: diagnostics } }
+}
+
 export async function handleEventsDeadLetterBatch(
   batch: QueueBatch<unknown>,
   db: Database,
@@ -109,7 +119,7 @@ export async function handleEventsDeadLetterBatch(
           .values({
             id,
             queue,
-            body: dead,
+            body: forStorage(dead),
             idempotencyKey: dead.messageId,
             state: 'dead',
             attempts: dead.attempts,

@@ -1,7 +1,7 @@
 ---
 title: Privacy Policy
 description: What personal data {{appName}} collects, why, and how you can control it.
-updatedAt: 2026-10-31
+updatedAt: 2026-12-18
 ---
 
 ## Data we collect
@@ -11,10 +11,17 @@ updatedAt: 2026-10-31
   payment providers and never stored by {{appName}}.
 - **Usage data**: the content you send to AI features and the credits consumed, used to provide the
   service and to bill you correctly.
-- **Product analytics**: cookieless page and funnel statistics, plus a first-party `headbopcreator_ft` cookie
-  (kept up to 180 days) that records how you first reached us: the campaign tag or referring site
-  and your landing page. It is linked to your account when you sign up. We honour Do Not Track and
-  Global Privacy Control.
+- **Product analytics**. We use cookies to understand how visitors reach the site and how many sign up.
+  We honour Do Not Track and Global Privacy Control.
+  - `headbopcreator_ft` records your first visit, including the campaign tag or referring site and your
+    landing page. We link this information to your account at sign-up and keep the cookie for up to 180 days.
+  - Our analytics provider pvuv uses `_pv_id` to recognise the same browser across visits.
+  - If your browser has no valid visitor ID when you sign up, we may set two cookies for up to 24 hours.
+    Once you’re signed in and your browser has a visitor ID on a page where analytics are allowed,
+    our server uses `pv_su` to check that it’s the same account and count the sign-up once.
+    Page scripts can’t read this cookie. It contains your internal account ID, a random code and an expiry time.
+    `pv_su_hint` only tells your browser that a sign-up is waiting to be counted.
+    We clear both cookies after processing the sign-up. We don’t send your account ID to pvuv.
 
 ## How we use it
 

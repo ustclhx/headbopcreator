@@ -154,9 +154,14 @@ export function createCloudflareBackgroundTasks(
 /** 仅可信 CF composition entry 调用；Node 不得把 cf-connecting-ip 作为客户端 IP。 */
 export function createCloudflareRequestMetadata(request: Request): RequestMetadata {
   const cfRay = request.headers.get('cf-ray')
+  const country = request.cf?.country ?? request.headers.get('cf-ipcountry')
+  // https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties （2026-12-18 核对）
+  const eu: unknown = request.cf?.isEUCountry
   return {
     requestId: newRequestId(),
     clientIp: request.headers.get('cf-connecting-ip'),
     ...(cfRay === null ? {} : { cfRay }),
+    ...(typeof country === 'string' && { country: country.toUpperCase() }),
+    ...((eu === '1' || eu === true) && { isEUCountry: true }),
   }
 }

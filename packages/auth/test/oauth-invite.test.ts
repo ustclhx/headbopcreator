@@ -49,12 +49,14 @@ function mockGoogle(sub: string, email: string) {
 function setupAuth(
   onCreated?: (user: { id: string }, signup: { inviteCode: string | null }) => Promise<void>,
 ) {
+  const signedUp = vi.fn(async () => {})
   const created: { id: string; inviteCode: string | null }[] = []
   const db = createDb(env.HYPERDRIVE)
   const auth = createAuth(testEnv, db, {
     clientIp: nextIp(),
     config: defineTemplateConfig({ app, auth: { oauth: ['google'], emailPassword: false } }),
     sendEmail: async () => {},
+    onUserSignedUp: signedUp,
     onUserCreated: async (user, signup) => {
       created.push({ id: user.id, inviteCode: signup.inviteCode })
       await onCreated?.(user, signup)
@@ -85,7 +87,7 @@ function setupAuth(
     expect(callback.headers.get('location') ?? '').not.toContain('error')
     return cookieHeader(callback)
   }
-  return { auth, db, created, signIn }
+  return { auth, db, created, signIn, signedUp }
 }
 
 describe('Google sign-in invite code', () => {
@@ -93,12 +95,13 @@ describe('Google sign-in invite code', () => {
     const sub = newId()
     const email = users.email('invitee')
     mockGoogle(sub, email)
-    const { created, signIn } = setupAuth()
+    const { created, signIn, signedUp } = setupAuth()
     await signIn('abcd2345')
     expect(created).toHaveLength(1)
     expect(created[0]?.inviteCode).toBe('abcd2345')
     // 已有账号带着邀请码再次登录：不是新建用户，不调用
     await signIn('wxyz6789')
+    expect(signedUp).toHaveBeenCalledOnce()
     expect(created).toHaveLength(1)
   })
 

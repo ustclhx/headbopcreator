@@ -37,10 +37,11 @@ export const claimShareCredits = createServerFn({ method: 'POST' })
     })
     if (result.status !== 'granted') return result
     // 每个账号只入账一次（再领返回 already_claimed），事件 id 随机即可
-    reportPvuvEvent({
+    void reportPvuvEvent({
+      eventName: 'share_credit_granted',
       headers: () => getRequest().headers,
       userId: context.user.id,
-      draft: async () => ({ name: 'share_credit_granted', props: { credits: result.credits } }),
+      draft: async () => ({ props: { credits: result.credits } }),
     })
     return result
   })

@@ -307,6 +307,19 @@ describe('Cloudflare capability adapters', () => {
     }
   })
 
+  it('reads trusted request geography before the country header and carries the EU flag', () => {
+    const request = new Request('https://example.test', { headers: { 'cf-ipcountry': 'US' } })
+    expect(createCloudflareRequestMetadata(request).country).toBe('US')
+    const edge = new Request(request, { cf: { country: 'GP', isEUCountry: '1' } })
+    expect(createCloudflareRequestMetadata(edge)).toMatchObject({
+      country: 'GP',
+      isEUCountry: true,
+    })
+    expect(
+      createCloudflareRequestMetadata(new Request('https://example.test')).country,
+    ).toBeUndefined()
+  })
+
   it('routes policy bindings and lifecycle calls through the current request context', async () => {
     const limit = vi.fn(async () => ({ success: false }))
     const limiter = createCloudflareRateLimiter({ RL_AI: { limit } })
