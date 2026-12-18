@@ -87,7 +87,7 @@ function harness(config: Record<string, string> = {}, send = vi.fn(async (_m: un
     db,
     eventsQueue: { available: true, value: { send } },
     background: { waitUntil: (task: Promise<unknown>) => tasks.push(task) },
-    requestMeta: { clientIp: '203.0.113.9', requestId: 'r1' },
+    requestMeta: { country: 'US', clientIp: '203.0.113.9', requestId: 'r1' },
     cache: {},
   } as unknown as WebRuntime
   const run = <T>(work: () => T) => withWebRuntime(runtime, work)
@@ -328,21 +328,51 @@ describe('sign_up', () => {
       expect(logs).not.toContain(field)
   })
 
+  it.each([{ dnt: '1' }, { 'sec-gpc': '1' }, { cookie: `_pv_c=0; _pv_id=${VISITOR}` }])(
+    '拒绝追踪或未同意时不登记、不补报、不记统计日志 %o',
+    async (extra) => {
+      const h = harness()
+      const token = await register(h)
+      vi.mocked(console.log).mockClear()
+      await record(h, browser({ ...extra, cookie: extra.cookie?.split(';')[0] ?? '' }))
+      expect(mocks.setCookie).not.toHaveBeenCalled()
+      await resume(h, token, extra)
+      expectCleared()
+      expect(h.send).not.toHaveBeenCalled()
+      expect(console.log).not.toHaveBeenCalled()
+    },
+  )
+
   it.each([
-    { dnt: '1' },
-    { 'sec-gpc': '1' },
-    { cookie: `_pv_c=0; _pv_id=${VISITOR}` },
-    { 'cf-ipcountry': 'DE' },
-  ])('拒绝追踪或未同意时不登记、不补报、不记统计日志 %o', async (extra) => {
+    ['可信欧盟标记', { country: 'US', isEUCountry: true }],
+    ...'DE NO GB CH GP GF MQ MF RE YT AX XX T1'
+      .split(' ')
+      .map((country) => [country, { country }] as const),
+    ['地区未知', {}],
+  ] as const)('%s 未同意时不登记、当场上报或补报，明确同意后允许三条路径', async (_, region) => {
     const h = harness()
     const token = await register(h)
     vi.mocked(console.log).mockClear()
-    await record(h, browser({ ...extra, cookie: extra.cookie?.split(';')[0] ?? '' }))
+    Object.assign(h.runtime, { requestMeta: region })
+    await record(h, browser({ cookie: '' }))
+    await record(h)
+    await h.settle()
     expect(mocks.setCookie).not.toHaveBeenCalled()
-    await resume(h, token, extra)
+    await resume(h, token)
     expectCleared()
     expect(h.send).not.toHaveBeenCalled()
     expect(console.log).not.toHaveBeenCalled()
+    expect(console.warn).not.toHaveBeenCalled()
+
+    mocks.setCookie.mockClear()
+    const allowedToken = await register(h, '_pv_c=1')
+    const allowed = { cookie: `_pv_c=1; _pv_id=${VISITOR}` }
+    await record(h, browser(allowed))
+    await h.settle()
+    expect(h.queued()).toHaveLength(1)
+    await resume(h, allowedToken, allowed)
+    expectCleared()
+    expect(h.queued()).toHaveLength(2)
   })
 
   it('只有访客标识缺失时才登记，其他缺失按固定原因记录', async () => {

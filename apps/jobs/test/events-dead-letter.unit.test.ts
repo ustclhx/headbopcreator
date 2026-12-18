@@ -130,6 +130,57 @@ async function deadLetterOf(body: unknown, code: string) {
   return message(send.mock.calls[0]?.[0])
 }
 
+it.each(['ordinary', 'native'])(
+  '%s 死信入库前仅移除 pvuv 访客标识，计费消息保留原文',
+  async (path) => {
+    const visitorId = crypto.randomUUID()
+    const event = { name: 'sign_up', id: 'e'.repeat(64), props: {}, ts: 1 }
+    const pvuv = { v: 1, pvuv: { site: 'fixture', event, visitorId } }
+    const billing = { v: 1, deliveryId: 'billing-fixture' }
+    const messages = await Promise.all(
+      [pvuv, billing].map((body) =>
+        path === 'native'
+          ? message(body)
+          : deadLetterOf(body, body === pvuv ? 'PVUV_DELIVERY_FAILED' : 'UPSTREAM_TIMEOUT'),
+      ),
+    )
+    const values = vi.fn((_row: unknown) => ({ onConflictDoNothing: async () => {} }))
+    const tx = { insert: () => ({ values }) }
+    const db = {
+      transaction: (run: (value: typeof tx) => Promise<void>) => run(tx),
+    } as unknown as Database
+    await handleEventsDeadLetterBatch(
+      {
+        queue: 'headbopcreator-events-dlq-production',
+        messages,
+        ackAll: vi.fn(),
+        retryAll: vi.fn(),
+      },
+      db,
+      vi.fn(),
+    )
+    const rows = values.mock.calls.map(([row]) => row)
+    expect(JSON.stringify(rows)).not.toContain(visitorId)
+    expect(rows).toContainEqual(
+      expect.objectContaining({
+        body: expect.objectContaining({
+          attempts: 6,
+          failure: expect.objectContaining({
+            code:
+              path === 'native'
+                ? 'EVENTS_CONSUMER_CRASH_REASON_UNAVAILABLE'
+                : 'PVUV_DELIVERY_FAILED',
+          }),
+          body: { v: 1, pvuv: { site: 'fixture', event } },
+        }),
+      }),
+    )
+    expect(rows).toContainEqual(
+      expect.objectContaining({ body: expect.objectContaining({ body: billing }) }),
+    )
+  },
+)
+
 it('acknowledges once persisted when the alert channel rejects the request (configuration error)', async () => {
   // 不每分钟重投到同一个坏渠道
   const dead = await deadLetterOf({ v: 1, deliveryId: 'fixture' }, 'OPERATIONS_WEBHOOK_REJECTED')

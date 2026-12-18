@@ -30,14 +30,17 @@ export function signupHost(headers: Headers | undefined): string | undefined {
   return host.length <= 253 && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(host) ? host : undefined
 }
 
-// f.js 用 _pv_c=0 表示拒绝。登录页不加载脚本，按边缘请求的地区对需先同意的访问保守处理。
+// 欧盟最外围地区中法属六地使用独立代码，西葡岛屿由 ES、PT 覆盖。另含芬兰奥兰群岛 AX。
+// https://oceans-and-fisheries.ec.europa.eu/coastal-communities/europes-outermost-regions_en （2026-12-18 核对）
+// Cloudflare 的 XX、T1 均没有可用地区，按需明确同意处理。
+// https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-ipcountry （2026-12-18 核对）
 const optInCountries = new Set(
-  'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH'.split(
+  'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH GP GF MQ MF RE YT AX'.split(
     ' ',
   ),
 )
 
-export function pvuvAllowed(headers: Headers, deferred: boolean): boolean {
+export function pvuvAllowed(headers: Headers, meta: WebRuntime['requestMeta']): boolean {
   if (
     templateConfig.features.analytics === false ||
     headers.get('dnt') === '1' ||
@@ -45,10 +48,10 @@ export function pvuvAllowed(headers: Headers, deferred: boolean): boolean {
   )
     return false
   const consent = readCookie(headers.get('cookie'), '_pv_c')
-  return (
-    consent === '1' ||
-    (consent === null && (!deferred || !optInCountries.has(headers.get('cf-ipcountry') ?? '')))
-  )
+  if (consent !== null) return consent === '1'
+  const { country, isEUCountry } = meta
+  if (isEUCountry || !country || country === 'XX' || !/^[A-Z]{2}$/.test(country)) return false
+  return !optInCountries.has(country)
 }
 
 type SkipReason =
@@ -138,9 +141,8 @@ export async function reportPvuvEvent(report: PvuvReport): Promise<'done' | 'wai
     })
   try {
     const headers = typeof report.headers === 'function' ? report.headers() : report.headers
+    if (!headers || !pvuvAllowed(headers, runtime.requestMeta)) return 'done'
     const visitorId = pvuvVisitorFromHeaders(headers)
-    const deferred = eventName === 'sign_up' && (!visitorId || Boolean(resumingSignUp))
-    if (!headers || !pvuvAllowed(headers, deferred)) return 'done'
     const host = signupHost(headers)
     if (!host) return skip('invalid_host')
     const configured = pvuvSite(templateConfig.features.analytics, runtime.config)

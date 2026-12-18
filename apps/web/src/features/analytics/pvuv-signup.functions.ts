@@ -9,14 +9,15 @@ export const resumePvuvSignUp = createServerFn({ method: 'POST' }).handler(async
   const { headers } = getRequest()
   let waiting = false
   try {
-    if (!pvuvAllowed(headers, true)) return { waiting }
-    const { auth, db, config } = getWebRuntime()
+    const runtime = getWebRuntime()
+    if (!pvuvAllowed(headers, runtime.requestMeta)) return { waiting }
+    const { config } = runtime
     const marker = await readPendingSignUp(config.BETTER_AUTH_SECRET, headers)
     if (!marker) {
       pvuvSkipped('sign_up', 'invalid_marker')
       return { waiting }
     }
-    const current = await readRequestSession({ auth, db, headers })
+    const current = await readRequestSession({ auth: runtime.auth, db: runtime.db, headers })
     if (current.session.impersonatedBy || current.user.id !== marker.userId) {
       pvuvSkipped('sign_up', 'invalid_session')
       return { waiting }
