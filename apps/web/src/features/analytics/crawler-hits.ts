@@ -5,7 +5,7 @@ import { pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
 import { templateConfig } from '../../server/template-config.ts'
 import { APP_AREA_PREFIXES } from '../i18n/app-area.ts'
 import { PVUV_TOKEN_PATHS, rewritePvuvPath } from './pvuv-rewrite.ts'
-import { isPvuvAppAreaPath, isPvuvShareCardPath, pvuvRoute, routeHasPrefix } from './pvuv-route.ts'
+import { isPvuvBlockedPath, pvuvPrefixEnds, pvuvRoute, pvuvRouteKeys } from './pvuv-route.ts'
 
 export const PVUV_CRAWLER_HITS_ORIGIN = 'https://api.pvuv.ai'
 
@@ -49,13 +49,12 @@ export function crawlerHit(
   // 分享页等敏感页浏览器端不加载脚本，爬虫能抓到它们，所以只折叠令牌、仍上报
   const locales = templateConfig.i18n.locales
   // 爬虫仍按分享页归类缺类型等地址。只有 /s 会把后续路径整段折叠，可在判断前合并连续斜杠。
-  if (pathname.includes('//') && routeHasPrefix(pvuvRoute(pathname, locales), '/s'))
-    pathname = pathname.replace(/\/{2,}/g, '/')
   if (
-    isPvuvAppAreaPath(pathname, locales, APP_AREA_PREFIXES) ||
-    isPvuvShareCardPath(pathname, locales)
+    pathname.includes('//') &&
+    pvuvPrefixEnds(pvuvRoute(pathname, locales), pvuvRouteKeys(pathname), '/s', locales).length > 0
   )
-    return null
+    pathname = pathname.replace(/\/{2,}/g, '/')
+  if (isPvuvBlockedPath(pathname, locales, APP_AREA_PREFIXES, ['/share-card'])) return null
   const path = rewritePvuvPath(pathname, {
     tokenPaths: PVUV_TOKEN_PATHS,
     locales,
