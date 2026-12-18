@@ -114,6 +114,7 @@ describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
       `/share-card/sample/${token}%2Epng`,
       `/zh/share-card/sample/${token}.png/`,
       `/%73hare-card/sample/${token}%2Epng`,
+      `/%2573hare-card%2Fsample%2F${token}.png/`,
     ])
       expect(crawlerHit(request(path, GPTBOT), 200), path).toBeNull()
   })

@@ -8,7 +8,7 @@ import { createDb, type Database } from '@headbopcreator/db'
 import { readLocalEnv } from '@headbopcreator/db/worktree-env'
 import { DEFAULT_FREE_FEATURES } from '@headbopcreator/entitlements'
 import { newId } from '@headbopcreator/shared'
-import { expect, type Page, type Response, test } from '@playwright/test'
+import { expect, type Locator, type Page, type Response, test } from '@playwright/test'
 import { loadEnv } from 'vite'
 import templateConfig from '../../../template.config.ts'
 import { serverLogPath } from './server-log.ts'
@@ -93,10 +93,32 @@ export function fillMessage(template: string, params: Record<string, string | nu
   )
 }
 
-/** 提交按钮旁的预计消耗原文（含读屏前缀）：整段精确匹配，「~2 credits」「~1–2 credits」不算按次 2 积分 */
+/**
+ * 账单页余额：按文案键拼出「标签 + 数字」，与元素全文精确比较（「100,000」不能满足「100」），不依赖余额数字所在的标签结构。
+ * 衍生项目改了余额文案只要沿用 billing_page_available 就不用改；换成别的文案键时改这里。
+ */
+export function availableCredits(scope: Page | Locator, count: number) {
+  return scope.getByText(`${message('billing_page_available')} ${count}`, { exact: true })
+}
+
+/**
+ * 提交按钮旁的预计消耗原文（含读屏前缀）：整段精确匹配，「~2 credits」「~1–2 credits」不算按次 2 积分。
+ * 由 chat_ui_estimate 与 chat_ui_credit_one/other 拼出；衍生项目换了输入区文案组合时改这里（升级说明 0.24.3）。
+ */
 export function exactCreditEstimate(count: number) {
   const unit = count === 1 ? 'chat_ui_credit_one' : 'chat_ui_credit_other'
   return `${message('chat_ui_estimate')}: ${fillMessage(message(unit), { count })}`
+}
+
+/**
+ * 字段列表（dl）里某个字段的值：按字段名整格精确找到 dt，取紧随其后的 dd，不依赖标签和值的拼接方式。
+ * 字段名传文案原文（adminMessage / message 取得）。
+ */
+export function detailValue(scope: Page | Locator, label: string) {
+  return scope
+    .locator('dl > * > dt, dl > dt')
+    .filter({ hasText: new RegExp(`^\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`) })
+    .locator('xpath=following-sibling::dd[1]')
 }
 
 /**

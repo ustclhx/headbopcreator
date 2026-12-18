@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
 import {
   APP_URL,
+  availableCredits,
   login,
   message,
   register,
@@ -42,7 +43,7 @@ test('register, sign out/in, and buy a credit pack through the local provider', 
   await expect(page.getByTestId('current-user')).toContainText(email)
 
   await page.getByRole('link', { name: 'Billing', exact: true }).click()
-  await expect(page.getByText('Available credits: 0', { exact: false })).toBeVisible()
+  await expect(availableCredits(page, 0)).toBeVisible()
   await chooseOption(page.getByRole('combobox', { name: 'Payment method', exact: true }), {
     value: 'stripe',
   })
@@ -53,7 +54,7 @@ test('register, sign out/in, and buy a credit pack through the local provider', 
   expect(providerRef?.startsWith('smoke:')).toBe(true)
   await page.getByRole('link', { name: 'Return to billing' }).click()
   // 回跳不能发积分，必须经过真实 Webhook 管线确认付款。
-  await expect(page.getByText('Available credits: 0', { exact: false })).toBeVisible()
+  await expect(availableCredits(page, 0)).toBeVisible()
   for (let delivery = 0; delivery < 2; delivery++) {
     const response = await context.request.post('/api/billing/webhooks/stripe', {
       headers: { 'x-smoke-payment': 'local-fixture' },
@@ -62,13 +63,7 @@ test('register, sign out/in, and buy a credit pack through the local provider', 
     expect(response.ok()).toBe(true)
   }
   await page.reload()
-  // 余额数字在独立元素里，精确比较，避免「100,000」满足「100」
-  await expect(
-    page
-      .locator('p')
-      .filter({ hasText: message('billing_page_available') })
-      .locator('strong'),
-  ).toHaveText('100')
+  await expect(availableCredits(page, 100)).toBeVisible()
   await expect(page.getByRole('table').getByRole('row')).toHaveCount(2)
   expect(externalRequests).toEqual([])
 })
