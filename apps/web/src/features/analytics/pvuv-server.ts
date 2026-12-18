@@ -18,7 +18,6 @@ import {
 import { eq } from 'drizzle-orm'
 import { getWebRuntime, type WebRuntime } from '../../server/runtime.ts'
 import { templateConfig } from '../../server/template-config.ts'
-import { deferSignUp } from './pvuv-signup.server.ts'
 
 /**
  * 注册时的访问域名，多站部署据此把 sign_up / 付款归到对应 site（docs/analytics.md §4）。
@@ -161,6 +160,8 @@ export async function reportPvuvEvent(report: PvuvReport): Promise<'done' | 'wai
             ? ('waiting' as const)
             : ('done' as const)
         }
+        // 共用队列入口也在没有 TanStack 路由的环境运行，只在注册写 Cookie 时加载请求上下文。
+        const { deferSignUp } = await import('./pvuv-signup.server.ts')
         await deferSignUp(runtime.config.BETTER_AUTH_SECRET, report.userId)
         return skip('visitor_deferred')
       }
