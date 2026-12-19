@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { readFileSync, rmSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { entryFixture } from '../lib/entry-fixture.mjs'
 import { checkRelease } from './check-release.mjs'
 import {
   checkEnvs,
@@ -8,7 +13,9 @@ import {
   parseJsonc,
   parsePlausibleSites,
   resolvePlausibleSite,
+  wranglerEnvProblems,
 } from './check-wrangler-envs.mjs'
+import { stagingPresence } from './staging-presence.mjs'
 import {
   buildChecks,
   keyTables,
@@ -18,13 +25,52 @@ import {
   verifyRestore,
 } from './verify-restore.mjs'
 
-/** 只验证单项规则的最小 web 配置：三个环境都带 RL_SHARE_CARD，namespace_id 各不相同。 */
+/** 只验证单项规则的最小 web 配置：三个环境都带 RL_SHARE_CARD（namespace_id 各不相同）与版本元数据绑定。 */
 const shareCardLimit = (namespace_id) => [
   { name: 'RL_SHARE_CARD', namespace_id, simple: { limit: 30, period: 60 } },
 ]
+const versionMetadata = { binding: 'CF_VERSION_METADATA' }
 
 const wrangler = (app) =>
   parseJsonc(readFileSync(new URL(`../../apps/${app}/wrangler.jsonc`, import.meta.url), 'utf8'))
+
+/**
+ * 跨环境规则用的完整独立 web 夹具（顶层、staging、production 齐全），不读本仓库配置：
+ * 不带预发的衍生项目同样能跑这些用例。
+ */
+const webFixture = () => {
+  const env = (suffix, { kv, hyperdrive, namespace, vars }) => ({
+    kv_namespaces: [{ binding: 'CACHE', id: kv }],
+    hyperdrive: [{ binding: 'HYPERDRIVE', id: hyperdrive }],
+    queues: { producers: [{ binding: 'EMAIL_QUEUE', queue: `acme-email${suffix}` }] },
+    ratelimits: shareCardLimit(namespace),
+    // main 起 web 每个环境都要声明版本元数据绑定（check-wrangler-envs REQUIRED_VERSION_METADATA）
+    version_metadata: { binding: 'CF_VERSION_METADATA' },
+    vars,
+  })
+  return {
+    ...env('', {
+      kv: 'a'.repeat(32),
+      hyperdrive: 'b'.repeat(32),
+      namespace: '1',
+      vars: { UI_PREVIEW: 'true' },
+    }),
+    env: {
+      staging: env('-staging', {
+        kv: 'c'.repeat(32),
+        hyperdrive: 'd'.repeat(32),
+        namespace: '2',
+        vars: { APP_URL: 'https://staging.acme.example', UI_PREVIEW: 'true' },
+      }),
+      production: env('-production', {
+        kv: 'e'.repeat(32),
+        hyperdrive: '1'.repeat(32),
+        namespace: '3',
+        vars: { APP_URL: 'https://acme.example' },
+      }),
+    },
+  }
+}
 
 test('JSONC parser keeps // inside strings and drops comments and trailing commas', () => {
   assert.deepEqual(parseJsonc('{ "url": "https://a.b", // c\n "x": [1, 2,], /* d */ }'), {
@@ -37,8 +83,12 @@ test('real web and jobs configs keep production aligned with staging', () => {
   for (const app of ['web', 'jobs']) assert.deepEqual(checkEnvs(app, wrangler(app)), [])
 })
 
+test('cross-environment fixture is clean before any change', () => {
+  assert.deepEqual(checkEnvs('web', webFixture()), [])
+})
+
 test('production drift, staging reuse and forbidden vars are reported', () => {
-  const config = wrangler('web')
+  const config = webFixture()
   const production = config.env.production
   production.kv_namespaces = []
   config.env.staging.hyperdrive[0].id = 'f'.repeat(32)
@@ -54,8 +104,65 @@ test('production drift, staging reuse and forbidden vars are reported', () => {
   assert.ok(problems.includes('web: production must not set UI_PREVIEW'))
 })
 
-test('generator placeholder ids shared by staging and production are not staging reuse', () => {
+test('a project without staging compares production bindings with the top level', () => {
+  for (const app of ['web', 'jobs']) {
+    const config = wrangler(app)
+    delete config.env.staging
+    assert.deepEqual(checkEnvs(app, config), [])
+  }
   const config = wrangler('web')
+  delete config.env.staging
+  config.env.production.kv_namespaces = []
+  config.env.production.vars.AI_FAULT_INJECTION = 'enabled'
+  const problems = checkEnvs('web', config)
+  assert.ok(
+    problems.includes(
+      'web: production is missing binding kv:CACHE (compared with top-level; this project has no staging)',
+    ),
+  )
+  assert.ok(problems.includes('web: production must not set AI_FAULT_INJECTION'))
+  assert.ok(!problems.some((line) => /staging is missing|env\.staging/.test(line)))
+  // 不带预发时版本元数据绑定照样逐环境检查：production 漏声明 CF_VERSION_METADATA 要失败（drop-derived-staging 1.7）
+  const noVersion = wrangler('web')
+  delete noVersion.env.staging
+  delete noVersion.env.production.version_metadata
+  assert.deepEqual(checkEnvs('web', noVersion), [
+    'web: production must declare "version_metadata": { "binding": "CF_VERSION_METADATA" }',
+  ])
+  const web = wrangler('web')
+  const jobs = wrangler('jobs')
+  delete web.env.staging
+  delete jobs.env.staging
+  assert.deepEqual(checkSiteVars(web, jobs), [])
+  delete web.env.production
+  assert.deepEqual(checkEnvs('web', web), ['web: env.production is required'])
+})
+
+test('without staging, production rules still apply: no workers.dev, no -staging names, valid site maps', () => {
+  const config = webFixture()
+  delete config.env.staging
+  assert.deepEqual(checkEnvs('web', config), [])
+  const production = config.env.production
+  production.queues.producers[0].queue = 'acme-email-staging'
+  production.vars.APP_URL = 'https://acme-web.example.workers.dev'
+  production.vars.PLAUSIBLE_SITES = 'acme.example'
+  production.vars.PVUV_SITES = 'acme.example=site_a,'
+  production.vars.PVUV_SITE = 'a b'
+  const problems = checkEnvs('web', config)
+  assert.ok(problems.includes('web: production references staging value acme-email-staging'))
+  assert.ok(
+    problems.includes(
+      'web: production references staging value https://acme-web.example.workers.dev',
+    ),
+  )
+  assert.ok(problems.some((line) => line.startsWith('web: env.production PLAUSIBLE_SITES ')))
+  assert.ok(problems.some((line) => line.startsWith('web: env.production PVUV_SITES ')))
+  assert.ok(problems.includes('web: env.production PVUV_SITE "a b" is not a valid site id'))
+  assert.ok(!problems.some((line) => /staging and production share|env\.staging/.test(line)))
+})
+
+test('generator placeholder ids shared by staging and production are not staging reuse', () => {
+  const config = webFixture()
   const placeholder = `${'0'.repeat(24)}00000003`
   config.env.staging.kv_namespaces[0].id = placeholder
   config.env.production.kv_namespaces[0].id = placeholder
@@ -68,7 +175,7 @@ test('generator placeholder ids shared by staging and production are not staging
 
 test('web declares RL_SHARE_CARD in every environment with its own namespace', () => {
   for (const environment of ['top-level', 'staging', 'production']) {
-    const config = wrangler('web')
+    const config = webFixture()
     const env = environment === 'top-level' ? config : config.env[environment]
     env.ratelimits = env.ratelimits.filter((item) => item.name !== 'RL_SHARE_CARD')
     // production 缺少时同时触发绑定集合不一致，这里只断言本条规则。
@@ -76,7 +183,7 @@ test('web declares RL_SHARE_CARD in every environment with its own namespace', (
       checkEnvs('web', config).includes(`web: ${environment} is missing ratelimit RL_SHARE_CARD`),
     )
   }
-  const shared = wrangler('web')
+  const shared = webFixture()
   const card = shared.env.staging.ratelimits.find((item) => item.name === 'RL_SHARE_CARD')
   card.namespace_id = shared.ratelimits.find((item) => item.name === 'RL_SHARE_CARD').namespace_id
   assert.ok(
@@ -84,6 +191,71 @@ test('web declares RL_SHARE_CARD in every environment with its own namespace', (
       line.includes(`namespace_id ${card.namespace_id} is shared by top-level RL_SHARE_CARD`),
     ),
   )
+})
+
+test('web declares CF_VERSION_METADATA in every environment, checked one by one', () => {
+  const envOf = (config, environment) =>
+    environment === 'top-level' ? config : config.env[environment]
+  const message = (environment) =>
+    `web: ${environment} must declare "version_metadata": { "binding": "CF_VERSION_METADATA" }`
+  // 环境列表取自实际配置：模板带 staging，新生成的衍生项目默认没有 env.staging
+  const named = Object.keys(wrangler('web').env)
+  assert.ok(named.includes('production'))
+  // 单个环境漏绑（含顶层）
+  for (const environment of ['top-level', ...named]) {
+    const config = wrangler('web')
+    delete envOf(config, environment).version_metadata
+    assert.ok(checkEnvs('web', config).includes(message(environment)), environment)
+  }
+  // 各环境同时漏绑、同时错绑：环境互比看不出来，逐环境核对要报出（无预发时即 production 单独漏绑、错绑）
+  const missing = wrangler('web')
+  const wrong = wrangler('web')
+  for (const environment of named) {
+    delete missing.env[environment].version_metadata
+    wrong.env[environment].version_metadata = { binding: 'VERSION' }
+  }
+  for (const config of [missing, wrong]) {
+    const problems = checkEnvs('web', config)
+    for (const environment of named) assert.ok(problems.includes(message(environment)), environment)
+  }
+  // jobs 不要求
+  assert.deepEqual(checkEnvs('jobs', wrangler('jobs')), [])
+})
+
+test('an unterminated block comment is a parse error, not a hang', () => {
+  // 旧实现在这里死循环，同进程里的断言等不到结果：放进子进程并限时
+  const module = new URL('./check-wrangler-envs.mjs', import.meta.url).href
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `import { parseJsonc } from ${JSON.stringify(module)}
+try { parseJsonc('{ "name": "web" } /* tail'); console.log('parsed') }
+catch (error) { console.log(error.name + ': ' + error.message) }`,
+    ],
+    { encoding: 'utf8', timeout: 5_000 },
+  )
+  assert.equal(result.signal, null, '解析未闭合注释超时')
+  assert.match(result.stdout, /SyntaxError: Unterminated \/\* comment/)
+})
+
+test('check-wrangler-envs fails on a config that cannot be parsed instead of passing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wrangler-envs-'))
+  try {
+    for (const app of ['web', 'jobs']) {
+      await mkdir(join(root, 'apps', app), { recursive: true })
+      await writeFile(join(root, 'apps', app, 'wrangler.jsonc'), JSON.stringify(wrangler(app)))
+    }
+    assert.deepEqual(wranglerEnvProblems(root), [])
+    await writeFile(join(root, 'apps/web/wrangler.jsonc'), '{ "name": "web", ')
+    assert.match(
+      wranglerEnvProblems(root).join(),
+      /web: apps\/web\/wrangler\.jsonc cannot be parsed/,
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('production jobs must declare a Cron profile that matches its triggers', () => {
@@ -125,7 +297,7 @@ function run(overrides = {}) {
   return checkRelease(target, deps).then((code) => ({ code, lines }))
 }
 
-test('accepts a main commit with successful main CI (static site, no staging gate)', async () => {
+test('accepts a main commit with successful main CI (manual staging, no staging gate)', async () => {
   const { code, lines } = await run()
   assert.equal(code, 0)
   assert.match(lines[0], /is on main$/)
@@ -143,6 +315,46 @@ test('rejects a commit that is not on main before querying CI runs', async () =>
   assert.equal(code, 1)
   assert.equal(queried, false)
   assert.match(lines[0], /not on main/)
+})
+
+test('stagingPresence: 完整有预发、完整无预发都能判断，只删了一部分（半残）报错', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'release-staging-'))
+  const layout = async ({ workflow, web, jobs }) => {
+    await rm(root, { recursive: true, force: true })
+    for (const [app, staging] of [
+      ['web', web],
+      ['jobs', jobs],
+    ]) {
+      await mkdir(join(root, 'apps', app), { recursive: true })
+      const env = { production: { vars: {} }, ...(staging ? { staging: { vars: {} } } : {}) }
+      // 带注释的 JSONC，与真实配置同一种写法
+      await writeFile(
+        join(root, 'apps', app, 'wrangler.jsonc'),
+        `// ${app}\n${JSON.stringify({ env })}\n`,
+      )
+    }
+    await mkdir(join(root, '.github/workflows'), { recursive: true })
+    if (workflow) await writeFile(join(root, '.github/workflows/deploy-staging.yml'), 'name: x\n')
+  }
+  try {
+    await layout({ workflow: true, web: true, jobs: true })
+    assert.equal(stagingPresence(root), true)
+    await layout({ workflow: false, web: false, jobs: false })
+    assert.equal(stagingPresence(root), false)
+    // 只删了工作流：两份配置还带 env.staging
+    await layout({ workflow: false, web: true, jobs: true })
+    assert.throws(
+      () => stagingPresence(root),
+      /预发配置不完整：有 apps\/web\/wrangler\.jsonc env\.staging、apps\/jobs\/wrangler\.jsonc env\.staging，缺 \.github\/workflows\/deploy-staging\.yml/,
+    )
+    // 只删了一份配置里的预发
+    await layout({ workflow: true, web: true, jobs: false })
+    assert.throws(() => stagingPresence(root), /缺 apps\/jobs\/wrangler\.jsonc env\.staging/)
+    // 本仓库自身三者一致
+    assert.doesNotThrow(() => stagingPresence())
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('rejects abbreviated or malformed SHAs', async () => {
@@ -229,11 +441,13 @@ test('testing CI bypass still requires main ancestry', async () => {
 test('site vars: staging must not share production site settings, web and jobs must agree', () => {
   const env = (vars) => ({
     ratelimits: shareCardLimit('1'),
+    version_metadata: versionMetadata,
     env: {
-      staging: { vars, ratelimits: shareCardLimit('2') },
+      staging: { vars, ratelimits: shareCardLimit('2'), version_metadata: versionMetadata },
       production: {
         vars: { APP_URL: 'https://a.example', PLAUSIBLE_DOMAIN: 'a' },
         ratelimits: shareCardLimit('3'),
+        version_metadata: versionMetadata,
       },
     },
   })
@@ -276,14 +490,17 @@ for (const item of sitesCases)
 test('site vars: PLAUSIBLE_SITES must parse, stay apart across environments and match in web/jobs', () => {
   const config = (staging, production) => ({
     ratelimits: shareCardLimit('1'),
+    version_metadata: versionMetadata,
     env: {
       staging: {
         vars: { APP_URL: 'https://s.example', ...staging },
         ratelimits: shareCardLimit('2'),
+        version_metadata: versionMetadata,
       },
       production: {
         vars: { APP_URL: 'https://a.example', ...production },
         ratelimits: shareCardLimit('3'),
+        version_metadata: versionMetadata,
       },
     },
   })
@@ -322,14 +539,17 @@ test('site vars: PLAUSIBLE_SITES must parse, stay apart across environments and 
 test('pvuv vars: PVUV_SITES must parse, PVUV_SITE must be one id, staging and production never share a site (add-growth-autoprovision 3.3)', () => {
   const config = (staging, production) => ({
     ratelimits: shareCardLimit('1'),
+    version_metadata: versionMetadata,
     env: {
       staging: {
         vars: { APP_URL: 'https://s.example', ...staging },
         ratelimits: shareCardLimit('2'),
+        version_metadata: versionMetadata,
       },
       production: {
         vars: { APP_URL: 'https://a.example', ...production },
         ratelimits: shareCardLimit('3'),
+        version_metadata: versionMetadata,
       },
     },
   })
@@ -374,7 +594,59 @@ test('pvuv vars: PVUV_SITES must parse, PVUV_SITE must be one id, staging and pr
 test('UI_PREVIEW opens /dev/ui in development and staging only (add-ui-design-system D6)', () => {
   const config = wrangler('web')
   assert.equal(config.vars.UI_PREVIEW, 'true')
-  assert.equal(config.env.staging.vars.UI_PREVIEW, 'true')
+  if (config.env.staging) assert.equal(config.env.staging.vars.UI_PREVIEW, 'true')
   assert.equal('UI_PREVIEW' in config.env.production.vars, false)
   assert.equal('UI_PREVIEW' in (wrangler('jobs').env.production.vars ?? {}), false)
+})
+
+test('本站预发只手动触发，生产要求主分支 CI 成功、预发配置完整，不要求预发运行记录', () => {
+  const sha = 'b'.repeat(40)
+  const success = JSON.stringify({
+    head_sha: sha,
+    head_branch: 'main',
+    event: 'push',
+    status: 'completed',
+    conclusion: 'success',
+  })
+  const scripts = [
+    'scripts/lib/is-main.mjs',
+    'scripts/deploy/resources-lib.mjs',
+    'scripts/production/check-wrangler-envs.mjs',
+    'scripts/production/staging-presence.mjs',
+    'scripts/production/release-policy.mjs',
+    'scripts/production/check-release.mjs',
+  ]
+  // 替身 gh：按查询的工作流返回对应运行记录；替身 git：提交都在 main 上
+  const bins = {
+    gh: 'case "$*" in *deploy-staging.yml*) printf "%s" "$STAGING_RUNS" ;; *) printf "%s" "$CI_RUNS" ;; esac',
+    git: 'exit 0',
+  }
+  const release = (staging, runs) => {
+    const fixture = entryFixture({ staging, scripts, bins })
+    try {
+      const result = fixture.run('scripts/production/check-release.mjs', [sha], {
+        GITHUB_REPOSITORY: 'acme/app',
+        RELEASE_PHASE: 'live',
+        RELEASE_BYPASS: 'none',
+        STAGING_RUNS: runs.staging ?? '',
+        CI_RUNS: runs.ci ?? '',
+      })
+      return { ...result, queried: fixture.calls().filter((line) => line.startsWith('gh ')) }
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true })
+    }
+  }
+
+  for (const layout of ['full', 'none']) {
+    const result = release(layout, { ci: success })
+    assert.equal(result.code, 0, result.out)
+    assert.ok(!result.queried.some((line) => line.includes('deploy-staging.yml')))
+    assert.ok(result.queried.some((line) => line.includes('ci.yml')))
+    assert.equal(release(layout, {}).code, 1)
+  }
+
+  const half = release('half', { staging: success, ci: success })
+  assert.notEqual(half.code, 0)
+  assert.match(half.out, /预发配置不完整/)
+  assert.deepEqual(half.queried, [])
 })

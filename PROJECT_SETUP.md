@@ -21,14 +21,14 @@
 
 - [ ] Postgres（app / migrator / readonly 账号；Neon TLS 直连或自建库的 Tunnel / Workers VPC）
 - [ ] 数据库：迁移后运行 pnpm billing:seed；首次 free.models=[]，模型授权在后台套餐页面配置，重跑保留已有 models
-- [ ] Workers：headbopcreator-web、headbopcreator-jobs（staging 使用 -staging 后缀）
+- [ ] Workers：headbopcreator-web、headbopcreator-jobs（staging 使用 -staging 后缀，production 使用 -production 后缀）
 - [ ] Hyperdrive：提供数据库 app 账号连接串，为 HYPERDRIVE（关缓存）和 HYPERDRIVE_CACHED（开缓存）准备计划列出的配置
 - [x] 邮件：线上走 cloudflare 通道（headbopcreator.com 已开通 Email Sending，不需要密钥，newsletter 不能走）；本地 EMAIL_TRANSPORT=log 不需要凭据
 - [x] Turnstile：生产组件 headbopcreator-production 已建，web production 已填 TURNSTILE_SITE_KEY 并设 TURNSTILE_SECRET_KEY；本地与 staging 用官方测试 key
 - [ ] 域名 / DNS 与 Cloudflare 部署账号。核对 APP_URL、routes 和 CI 的 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID
 - [ ] Sentry：为 web / jobs 配置 DSN；CI 上传 source map 并使用部署提交 SHA 作为 release
 - [ ] 为 Plausible 配置自建实例 （未填写：在 web / jobs 的 wrangler vars 或 selfhost .env 配置 PLAUSIBLE_HOST 后才启用），生产 site 为 headbopcreator，staging 为 headbopcreator-staging。首次部署后接入，手工步骤见 [Plausible 新站开通](docs/analytics.md#新站开通)
-- [ ] Plausible 开关：长期词站把 template.config.ts 的 features.analytics 改为 false（或生成时 --analytics off）；发布门禁 scripts/staging/check-site-isolation.mjs 会校验脚本 site 与本环境一致
+- [ ] Plausible 开关：长期词站把 template.config.ts 的 features.analytics 改为 false（或生成时 --analytics off）；发布门禁 scripts/deploy/check-site-isolation.mjs 会校验脚本 site 与本环境一致
 - [ ] GEO 链接统一带 utm_source=chatgpt 等 UTM：AI 助手流量常无 referrer，不能只靠来源页判断
 - [ ] google OAuth 应用：登记新域名的回调 URL
 - [ ] stripe 账号与 Webhook（先测试 / 沙箱）
@@ -50,6 +50,8 @@
 - STRIPE_WEBHOOK_SECRET
 - R2_ACCESS_KEY_ID
 - R2_SECRET_ACCESS_KEY
+- FAL_KEY（media 插件）
+- MEDIA_WEBHOOK_SECRET（media 插件）
 
 ## 非敏感 Worker Vars
 
@@ -103,8 +105,7 @@ APP_VERSION 使用同一个完整提交 SHA，CI 已负责注入。预发可以�
 
 - [ ] 配置绑定 `web` 的 `AI_MEDIA_WORKFLOW`（workflow）
 - [ ] 配置绑定 `jobs` 的 `AI_MEDIA_WORKFLOW`（workflow）
-- [ ] 配置密钥 `FAL_KEY`
-- [ ] 配置密钥 `MEDIA_WEBHOOK_SECRET`
+- [ ] 配置上方密钥清单中标注 media 插件的密钥
 
 ## 首次部署后的增长接入
 

@@ -5,19 +5,19 @@
 
 ## Requirements
 
-### Requirement: 生产发布由 tag 触发并只发布已验证的提交
-生产发布 SHALL 只由推送到 main 历史上提交的版本 tag 触发（回滚与紧急修复可对版本 tag 手动触发），并 MUST 经 GitHub `production` environment 审批后才获得生产凭据。被发布的提交 MUST 已成功完成 staging 发布，且 MUST 已在 main 上通过 CI；只有以下两种情况可以不要求 CI 通过：仓库发布阶段为测试阶段，或发布阶段为上线后、手动触发并选择紧急修复且填写原因。不满足条件时流水线 MUST 在执行任何迁移前失败。每次不要求 CI 的发布 MUST 在流水线摘要中记录绕过类型、原因与触发人。
+### Requirement: 生产工作流手动触发并只发布已验证的提交
+生产工作流 SHALL 只在 main 上手动触发，默认发布 main 最新提交，也可指定 main 历史上的提交或版本 tag，并 MUST 经 GitHub `production` environment 审批后才获得生产凭据。本站预发只保留手动入口，不要求预发成功记录。被发布的提交 MUST 已在 main 上通过 CI；只有以下两种情况可以不要求 CI 通过：仓库发布阶段为测试阶段，或发布阶段为上线后、手动触发并选择紧急修复且填写原因。不满足条件时流水线 MUST 在执行任何迁移前失败。每次不要求 CI 的发布 MUST 在流水线摘要中记录绕过类型、原因与触发人。
 
 #### Scenario: 已验证提交发布
-- **WHEN** 对一个已通过 CI 且 staging 发布成功的 main 提交推送版本 tag，并由审批人批准
+- **WHEN** 手动选择一个已通过 CI 的 main 提交，并由审批人批准
 - **THEN** 流水线开始生产迁移与部署
 
-#### Scenario: 未在 staging 验证的提交
-- **WHEN** 版本 tag 指向的提交没有成功的 staging 发布记录，或不在 main 历史上
+#### Scenario: 不在 main 上的提交
+- **WHEN** 指定的提交不在 main 历史上
 - **THEN** 流水线失败，生产数据库与 Worker 均不变
 
 #### Scenario: 未获审批
-- **WHEN** 版本 tag 已推送但 production environment 审批未通过
+- **WHEN** 手动触发工作流但 production environment 审批未通过
 - **THEN** 流水线不获取生产凭据，也不执行迁移或部署
 
 #### Scenario: 上线后 CI 失败的提交
@@ -26,14 +26,14 @@
 
 #### Scenario: 上线后紧急修复
 - **WHEN** 发布阶段为上线后，维护者对 CI 未完成的提交手动触发生产发布，选择紧急修复并填写原因
-- **THEN** 流水线不要求 CI，仍要求 staging 发布成功与审批，并在摘要中记录绕过原因与触发人
+- **THEN** 流水线不要求 CI，仍要求主分支历史与审批，并在摘要中记录绕过原因与触发人
 
 #### Scenario: 测试阶段发布
-- **WHEN** 发布阶段为测试阶段，版本 tag 指向的提交 CI 未通过但 staging 发布成功
+- **WHEN** 发布阶段为测试阶段，版本 tag 指向的提交 CI 未通过
 - **THEN** 流水线继续，并在摘要中记录本次未要求 CI
 
 ### Requirement: 生产发布顺序、串行与版本确认
-生产发布 MUST 串行执行，按「解析部署资源 → 构建 jobs 与 web → 数据库迁移 → 部署 jobs → 部署 web」顺序进行，任一步失败 MUST 停止后续步骤；资源解析或构建失败时 MUST NOT 执行迁移。生产资源解析 MUST 只查找、不创建，jobs 与 web MUST 使用解析生成的部署配置。web 部署后 SHALL 轮询 `GET /api/health`，直到返回 200、`db.status` 为 `up` 且 `version` 等于本次提交的完整 SHA；限定时间内未满足 MUST 使流水线失败。日志 MUST NOT 包含连接串或密钥。
+生产发布 MUST 串行执行，按「解析部署资源 → 构建 jobs 与 web → 数据库迁移 → 部署 jobs → 部署 web」顺序进行，任一步失败 MUST 停止后续步骤；资源解析或构建失败时 MUST NOT 执行迁移。生产资源解析 MUST 只查找、不创建，jobs 与 web MUST 使用解析生成的部署配置。web 部署后 SHALL 轮询 `GET /api/health`，直到返回 200、`db.status` 为 `up` 且 `version` 等于本次提交的完整 SHA；限定时间内未满足 MUST 使流水线失败。随后 SHALL 只读核对 web 与 jobs 的当前部署都只有本次上传的一个版本且占 100%，web 健康接口回报的 Worker 版本 ID 与控制面一致；边缘传播 SHALL 有限次重试且有总时限，令牌被拒（401/403）MUST 直接失败不重试，仍不满足 MUST 使流水线失败并给出排查提示。例外：回滚到 web 部署配置未声明 version_metadata 绑定的旧 tag 时，MUST NOT 探测健康接口的 Worker 版本字段（边缘上可能仍是上一版回报的 ID），只核对控制面，旧 tag 的完整提交仍由上述健康检查核对。日志 MUST NOT 包含连接串或密钥。
 
 #### Scenario: 正常发布
 - **WHEN** 已审批的生产发布开始

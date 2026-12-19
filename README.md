@@ -18,7 +18,7 @@
 | 后台管理 | 用户搜索/封禁/模拟登录、积分补发与收回、回调事件列表与重放、退款审核、运行时设置、每日指标看板；所有写操作带审计日志 |
 | 营销与增长 | 首页、定价、博客、文档、法律页；多语言（en/zh）与 SEO（sitemap、robots、OG 图、预渲染）；候补名单、邮件订阅、站内通知 |
 | 开放 API | API Key 调用 `/api/v1`（文本补全、媒体任务），默认关闭 |
-| 可观测与运维 | 结构化日志与请求 ID、Sentry（含 source map）、`/api/health`（数据库与版本 SHA）、受控故障注入验收套件（仅 staging） |
+| 可观测与运维 | 结构化日志与请求 ID、Sentry（含 source map）、`/api/health`（数据库与版本 SHA）、受控故障注入验收套件（本地与模板 staging） |
 | 自托管 | linux/amd64 GHCR 镜像与同 SHA release bundle；一键初始化空白主机、部署/回滚、Caddy/外部代理/cloudflared 接入；WAL-G 备份、保留策略、指定时间点恢复与第二目标副本 |
 | 项目生成 | `pnpm create-project` 改名生成新项目，按目标与功能开关裁剪；内置 Agent Skills 引导启动与扩展 |
 
@@ -56,7 +56,7 @@
 | Resend、Cloudflare Email Sending 或 SMTP | 认证与通知邮件（默认 log 通道不外发；Cloudflare 只发事务邮件、只在 Workers 可用，SMTP 只在自托管可用） |
 | Google / GitHub OAuth App | 第三方登录 |
 | Sentry | 错误追踪与 source map |
-| GitHub Actions + GHCR | CI、staging 自动发布、自托管镜像发布 |
+| GitHub Actions + GHCR | CI、正式环境发布（模板另有 staging 自动发布）、自托管镜像发布 |
 
 完整的 secret、变量与绑定清单见 [基础设施文档 §4](docs/07-infrastructure.md#4-环境变量与绑定清单)，
 新项目生成后另有按所选功能列出的 `PROJECT_SETUP.md`。
@@ -70,6 +70,10 @@
 ```sh
 pnpm install --frozen-lockfile
 pnpm create-project                      # 交互式，或使用下面的非交互参数
+# 先预览：与生成相同的参数加 --plan，不写任何文件
+pnpm create-project --plan --name acme --domain acme.example --target cloudflare --output ../acme \
+  --locale zh --ai text,image --billing stripe --oauth google
+# 核对无误后去掉 --plan 执行生成
 pnpm create-project --name acme --domain acme.example --target cloudflare --output ../acme \
   --locale zh --ai text,image --billing stripe --oauth google
 ```
@@ -113,7 +117,7 @@ pnpm dev        # web 默认 http://localhost:3000，jobs 默认 8788
 **5. 部署**
 
 - Cloudflare：按 `PROJECT_SETUP.md` 创建资源并配置 Wrangler secrets 与 GitHub environment secrets，
-  main 分支 CI 通过后自动发布 staging；见 [基础设施文档](docs/07-infrastructure.md)。
+  模板仓库 main 分支 CI 通过后自动发布 staging；新生成的项目不带预发，上线前在本地演示里检查，再发布正式环境；见 [基础设施文档](docs/07-infrastructure.md)。
 - 自托管：发布 GHCR 镜像后在空白主机执行初始化与部署脚本；见 [自托管说明](deploy/selfhost/README.md)。
 
 也可以让 AI 代劳：在项目根运行 `/quick-start`（Claude）或 `$quick-start`（Codex），它会询问选项并完成上述步骤。
@@ -149,11 +153,9 @@ pnpm dev        # web 默认 http://localhost:3000，jobs 默认 8788
 
 生产有 Neon 数据库、KV、R2、队列、Hyperdrive 与 jobs Worker。资源由 `node scripts/deploy/resources.mjs --env production --apply --allow-production` 按约定名称查找或创建。
 
-GitHub 上手动运行「Deploy production」工作流（在 main 上，tag 留空即发布 main 当前提交，填旧 tag 或提交即回滚）。门禁是该提交在 main 上、main 的 CI 成功，再经 production 环境审批；本站没有 staging。
+本站保留生产与预发工作流的手动入口，不自动部署，也不要求先发布预发。GitHub 未配置发布密钥，生产用本机脚本。发布令牌需要 Workers Scripts Write（控制台显示 Edit），用于上传和读取部署记录。只有 Read 无法发布。
 
-工作流依次迁移数据库（`PRODUCTION_MIGRATION_DATABASE_URL`）、部署 jobs、部署 web，再做健康检查和 9 页冒烟。仓库的 production 环境需要配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和 `PRODUCTION_MIGRATION_DATABASE_URL`。
-
-本机手动发布只用一条命令，与工作流同序：
+在要发布的提交上运行以下命令。
 
 ```sh
 export CLOUDFLARE_API_TOKEN="$(security find-generic-password -s cloudflare-api-token -w)"
@@ -162,4 +164,6 @@ export MIGRATION_DATABASE_URL="$(security find-generic-password -s headbop-produ
 node scripts/deploy/manual-production.mjs
 ```
 
-脚本要求工作区没有未提交改动；先删旧产物再构建 jobs 与 web，核对 web 产物里的版本就是当前提交，然后迁移、部署 jobs、部署 web，最后核对 `/api/health` 报的版本和 14 个页面与爬虫文件。任一步失败立即退出，构建或核对没通过时不会调用 `wrangler deploy`（`scripts/deploy/manual-production.test.mjs` 守着）。不要手敲构建和部署命令。
+脚本要求工作区没有未提交改动。它先清理旧产物、构建 jobs 和 web，确认 web 产物对应当前提交后才迁移数据库并依次部署。两次部署各自写入独立的临时文件，脚本退出时清理。
+
+健康检查确认 `/api/health` 返回本次提交后，`scripts/deploy/verify-activation.mjs` 会核对 jobs、web 各自只有本次上传的版本在运行，流量占比均为 100%，且健康接口的 `workerVersionId` 与 web 部署版本一致。通过后才检查页面和爬虫文件。任一步失败都会中止，部署后的核对失败不会自动回滚。不要手敲构建和部署命令。
