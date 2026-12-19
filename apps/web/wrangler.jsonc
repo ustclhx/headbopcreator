@@ -21,12 +21,15 @@
   // Workers AI：AI 生成照片审核（features/headbop/ai/photo-review.ts），按调用量计费
   "ai": { "binding": "AI" },
 
+  // 当前 Worker 版本 ID，由 /api/health 回报给发布后核对（scripts/deploy/verify-activation.mjs）；只暴露 id。
+  // version_metadata 不从顶层继承，各环境重复声明。
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // FILES 专用私有桶；顶层由 Miniflare 模拟，预签名配置必须与绑定一致。
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "headbopcreator-files" }],
   // 本地开发时 localConnectionString 指向主 checkout 的 headbopcreator_dev；
   // Orca worktree 中由 vite.config.ts 从 .env.worktree 读取
   // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE(_CACHED) 覆盖。
-  // 顶层 id 为占位值，只用于本地开发；staging 见 env.staging（阶段一，docs/07 §0）。
+  // 顶层 id 为占位值，只用于本地开发；线上资源见 env 下各环境（docs/07 §0）。
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
@@ -85,14 +88,15 @@
     "R2_FILES_BUCKET": "headbopcreator-files"
   },
   // hyperdrive / workflows / queues / kv_namespaces / ratelimits / vars 不会从顶层继承，每个环境都要重新声明。
-  // staging 认证使用独立 KV、限流命名空间和官方 Turnstile 测试 key。
-  // staging 测试认证 secrets 已通过 wrangler secret bulk 配置；OAuth 使用 mock，真实联调前替换。
-  // 构建时用 CLOUDFLARE_ENV=staging 选择该环境（见 package.json 的 deploy:staging）。
   "env": {
+    // 预发（只有模板与保留预发的项目有；新生成的项目不带）：认证使用独立 KV、限流命名空间和官方 Turnstile 测试 key。
+    // staging 测试认证 secrets 已通过 wrangler secret bulk 配置；OAuth 使用 mock，真实联调前替换。
+    // 构建时用 CLOUDFLARE_ENV=staging 选择该环境（见 package.json 的 deploy:staging）。
     "staging": {
       "name": "headbopcreator-web-staging",
 
       "ai": { "binding": "AI" },
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "r2_buckets": [{ "binding": "FILES", "bucket_name": "headbopcreator-files-staging" }],
       "vars": {
         "SENTRY_ENVIRONMENT": "staging",
@@ -158,6 +162,7 @@
       ],
 
       "ai": { "binding": "AI" },
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "r2_buckets": [{ "binding": "FILES", "bucket_name": "headbopcreator-files-production" }],
       "vars": {
         "SENTRY_ENVIRONMENT": "production",

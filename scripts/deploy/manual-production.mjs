@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // 本机手动发布生产（与「Deploy production」工作流同序）：检查 → 构建 → 核对产物版本 → 迁移 → 部署 jobs、web → 核对线上。
-// 任一步失败立即退出，构建或核对失败时绝不调用 wrangler deploy（2026-12-14 构建失败仍部署旧产物，动态页 500 约 20 分钟）。
+// 任一步失败立即退出，构建或产物核对失败时绝不部署（2026-12-14 构建失败仍部署旧产物，动态页 500 约 20 分钟）。
 // 用法（仓库根）：CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID、MIGRATION_DATABASE_URL 由调用方从钥匙串导出，脚本不打印。
 //   node scripts/deploy/manual-production.mjs
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMain } from '../lib/is-main.mjs'
@@ -123,51 +124,72 @@ export async function releaseProduction({ root, env, io = defaultIo }) {
     cwd: root,
     env: { MIGRATION_DATABASE_URL: env.MIGRATION_DATABASE_URL },
   })
-  io.run(
-    'pnpm',
-    [
-      'exec',
-      'wrangler',
-      'deploy',
-      'dist/index.js',
-      '--config',
-      'wrangler.deploy.json',
-      '--env',
-      'production',
-      '--no-bundle',
-      '--no-x-provision',
-      '--var',
-      `APP_VERSION:${sha}`,
-      '--message',
-      sha,
-    ],
-    { cwd: jobs },
-  )
-  io.run(
-    'pnpm',
-    [
-      'exec',
-      'wrangler',
-      'deploy',
-      '--config',
-      'dist/server/wrangler.json',
-      '--no-bundle',
-      '--no-x-provision',
-      '--message',
-      sha,
-    ],
-    { cwd: web },
-  )
+  // Wrangler 会追加输出，每次发布单独建目录，避免读到上次部署的记录。
+  const output = mkdtempSync(join(tmpdir(), 'headbopcreator-release-'))
+  const jobsOutput = join(output, 'wrangler-jobs.ndjson')
+  const webOutput = join(output, 'wrangler-web.ndjson')
+  try {
+    io.run(
+      'pnpm',
+      [
+        'exec',
+        'wrangler',
+        'deploy',
+        'dist/index.js',
+        '--config',
+        'wrangler.deploy.json',
+        '--env',
+        'production',
+        '--no-bundle',
+        '--no-x-provision',
+        '--var',
+        `APP_VERSION:${sha}`,
+        '--message',
+        sha,
+      ],
+      { cwd: jobs, env: { WRANGLER_OUTPUT_FILE_PATH: jobsOutput } },
+    )
+    io.run(
+      'pnpm',
+      [
+        'exec',
+        'wrangler',
+        'deploy',
+        '--config',
+        'dist/server/wrangler.json',
+        '--no-bundle',
+        '--no-x-provision',
+        '--message',
+        sha,
+      ],
+      { cwd: web, env: { WRANGLER_OUTPUT_FILE_PATH: webOutput } },
+    )
 
-  // 线上核对：健康检查报的版本是这次提交，静态页与爬虫文件都 200
-  let healthy = false
-  for (let attempt = 0; attempt < 12 && !healthy; attempt++) {
-    if (attempt) await io.sleep(5000)
-    const response = await io.fetch(`${PRODUCTION_URL}/api/health`).catch(() => null)
-    const body = response?.ok ? await response.json().catch(() => null) : null
-    healthy = body?.status === 'ok' && body.version === sha
+    // 先确认提交，再比对两次上传的版本与实际部署。
+    let healthy = false
+    for (let attempt = 0; attempt < 12 && !healthy; attempt++) {
+      if (attempt) await io.sleep(5000)
+      const response = await io.fetch(`${PRODUCTION_URL}/api/health`).catch(() => null)
+      const body = response?.ok ? await response.json().catch(() => null) : null
+      healthy = body?.status === 'ok' && body.version === sha
+    }
+    if (!healthy) throw new ReleaseError(`/api/health did not report ${sha} as ok`)
+    io.run(
+      'node',
+      [
+        'scripts/deploy/verify-activation.mjs',
+        '--jobs',
+        jobsOutput,
+        '--web',
+        webOutput,
+        '--health',
+        `${PRODUCTION_URL}/api/health`,
+      ],
+      { cwd: root },
+    )
+  } finally {
+    rmSync(output, { recursive: true, force: true })
   }
-  if (!healthy) throw new ReleaseError(`/api/health did not report ${sha} as ok`)
   for (const path of SMOKE_PATHS) {
     const response = await io.fetch(`${PRODUCTION_URL}${path}`)
     if (response.status !== 200) throw new ReleaseError(`${path} returned ${response.status}`)

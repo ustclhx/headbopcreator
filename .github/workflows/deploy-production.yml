@@ -2,7 +2,7 @@ name: Deploy production
 
 # headbopcreator 生产发布，只手动触发（README「发布」）：在 main 上运行，默认发布 main 当前提交，
 # 也可填 tag 发布或回滚到指定版本。门禁：被发布的提交在 main 上、其 main push CI 成功，再经 production environment 审批
-# （本站没有 staging）；之后沿用模板流程：迁移数据库 → 部署 jobs → 部署 web → 健康检查与冒烟。
+# （预发保留手动入口，不作为生产前置条件）。部署 jobs 和 web 后，依次执行健康检查、线上版本核对与只读冒烟。
 # 门禁脚本取自 main 的当前版本，不取自旧 tag。
 on:
   workflow_dispatch:
@@ -136,7 +136,7 @@ jobs:
           CLOUDFLARE_ENV: production
           WRANGLER_DEPLOY_CONFIG: wrangler.deploy.json
           APP_VERSION: ${{ env.DEPLOY_SHA }}
-          # 与 staging 相同：预渲染只用不可达的本地占位连接，绝不指向真实数据库。
+          # 预渲染只用不可达的本地占位连接，绝不指向真实数据库。
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: 'postgres://app:app@127.0.0.1:1/unused'
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_CACHED: 'postgres://app:app@127.0.0.1:1/unused'
         run: pnpm --filter @headbopcreator/web build
@@ -166,11 +166,13 @@ jobs:
           MIGRATION_DATABASE_URL: ${{ secrets.PRODUCTION_MIGRATION_DATABASE_URL }}
         run: node "$RELEASE_TOOLS/migrate.mjs"
 
+      # 两次部署各自把上传的 Worker 名与版本 ID 写进输出文件，供部署后的版本核对比对
       - name: Deploy built jobs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           APP_VERSION: ${{ env.DEPLOY_SHA }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-jobs.ndjson
         run: >-
           pnpm --filter @headbopcreator/jobs exec wrangler deploy dist/index.js --config wrangler.deploy.json
           --env production --no-bundle --no-x-provision --var "APP_VERSION:$APP_VERSION"
@@ -180,17 +182,36 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-web.ndjson
         run: >-
           pnpm --filter @headbopcreator/web exec wrangler deploy --config dist/server/wrangler.json
           --no-bundle --no-x-provision --message "$DEPLOY_SHA"
 
+      # 门禁脚本取自被发布的提交；回滚到脚本迁入 scripts/deploy/ 之前的旧 tag 时用旧路径
       - name: Confirm deployment health and version
-        run: node scripts/staging/wait-healthy.mjs "$PRODUCTION_URL/api/health" "$DEPLOY_SHA"
+        run: |
+          script=scripts/deploy/wait-healthy.mjs
+          [ -f "$script" ] || script=scripts/staging/wait-healthy.mjs
+          node "$script" "$PRODUCTION_URL/api/health" "$DEPLOY_SHA"
 
-      # 13 个预渲染页与爬虫文件静态先发，数据库不可达时也必须可用
+      # 线上跑的就是这次构建：web 与 jobs 的当前部署都只有这次上传的一个版本、占 100%，
+      # web 健康接口回报的 Worker 版本 ID 与控制面一致（只读 Cloudflare API，有限次重试等边缘传播）。
+      # 脚本取自 main 的发布工具；回滚到还没有 version_metadata 绑定的旧 tag 时不探测健康接口的版本字段，只核对控制面。
+      # 不加 if / continue-on-error：失败必须阻止发布。两个输出路径与本命令是固定写法，
+      # scripts/ci/workflows.test.mjs 逐字比对其中的约定常量，改动时两边一起改。
+      - name: Verify active Worker versions
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: >-
+          node "$RELEASE_TOOLS/../deploy/verify-activation.mjs"
+          --jobs "$RUNNER_TEMP/wrangler-jobs.ndjson" --web "$RUNNER_TEMP/wrangler-web.ndjson"
+          --health "$PRODUCTION_URL/api/health" --web-config apps/web/dist/server/wrangler.json
+
+      # 预渲染页与爬虫文件静态先发，数据库不可达时也必须可用
       - name: Smoke test static pages
         run: |
-          for path in / /presets /examples /ai-headbop-video /photo-headbop-maker /headbop-gif-maker /how-to-make-headbop-animation /vector-headbop-guide /gif-export-tips /about /privacy /terms /contact /robots.txt /llms.txt /llms-full.txt /sitemap.xml; do
+          for path in / /presets /examples /ai-headbop-video /photo-headbop-maker /headbop-gif-maker /bpm-to-loop-calculator /how-to-make-headbop-animation /vector-headbop-guide /gif-export-tips /about /privacy /terms /contact /robots.txt /llms.txt /llms-full.txt /sitemap.xml; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "$PRODUCTION_URL$path")
             echo "$code $path"
             test "$code" = 200
@@ -198,7 +219,10 @@ jobs:
 
       # P0 门禁：sitemap / canonical / 分析脚本不得指向他站（docs/analytics.md）
       - name: Check site isolation
-        run: node scripts/staging/check-site-isolation.mjs production "$PRODUCTION_URL"
+        run: |
+          script=scripts/deploy/check-site-isolation.mjs
+          [ -f "$script" ] || script=scripts/staging/check-site-isolation.mjs
+          node "$script" production "$PRODUCTION_URL"
 
       # 本地 action 必须位于 workspace，使用发布工具版本，兼容较旧的回滚 tag。
       - name: Prepare Chromium installer
