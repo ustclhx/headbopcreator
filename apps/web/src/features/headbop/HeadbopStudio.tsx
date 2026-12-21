@@ -146,7 +146,14 @@ export default function HeadbopStudio() {
   // 首轮按能写音轨处理，挂载后探测；不支持时导出区改说明为无声
   const [canAudio, setCanAudio] = useState(true)
   const [busy, setBusy] = useState<null | ExportFormat>(null)
-  const [status, setStatus] = useState('')
+  const [status, showStatus] = useState('')
+  // 失败时要把同一句话也弹到点击位置附近，记下最近一句
+  const statusRef = useRef('')
+  const statusEl = useRef<HTMLParagraphElement>(null)
+  const setStatus = (text: string) => {
+    statusRef.current = text
+    showStatus(text)
+  }
   // 本次页面免费导出成功过（文件已下载）；关闭提示卡后不再出现
   const [exported, setExported] = useState(false)
   const [bridgeDismissed, setBridgeDismissed] = useState(false)
@@ -515,6 +522,8 @@ export default function HeadbopStudio() {
       return
     }
     setBusy(format)
+    // 新一轮导出开始：收起上一次的结果卡，本次交付后再按路线显示（失败就只留失败提示）
+    setDoneTitle('')
     let out: Produced | null = null
     try {
       out = await produce()
@@ -522,12 +531,24 @@ export default function HeadbopStudio() {
       gate.end()
       setBusy(null)
     }
-    if (!out) return
+    if (!out) return fail()
     const file = new File([out.blob], out.name, { type: out.blob.type })
     detailsRef.current.set(file, out.details)
-    gate.succeed(format, file, Date.now())
+    // 导出途中改了设置：不交付、不统计这份旧文件，请用户按新设置再导出
+    if (!gate.succeed(format, file, Date.now())) {
+      setStatus(m.headbop_export_stale({}, { locale }))
+      return fail()
+    }
     const { withAudio } = out
     deliver(format, file, () => reportExport(format, withAudio))
+  }
+
+  /** 失败或作废：状态行那句话同时弹到屏幕上；通知层也加载不了时把状态行滚到眼前 */
+  function fail() {
+    loadFeedback().then(
+      ({ notifyFailure }) => notifyFailure(statusRef.current),
+      () => statusEl.current?.scrollIntoView({ block: 'center' }),
+    )
   }
 
   const exportGif = () => runExport('gif', produceGif)
@@ -1163,6 +1184,7 @@ export default function HeadbopStudio() {
             </p>
           )}
           <p
+            ref={statusEl}
             aria-live="polite"
             className="flex min-h-5 flex-wrap gap-x-1 text-caption text-muted-foreground"
           >
@@ -1175,11 +1197,14 @@ export default function HeadbopStudio() {
             ))}
           </p>
           {exported && !bridgeDismissed && (
-            <PostExportCard
-              aiOpen={AI_OPEN}
-              title={doneTitle}
-              onDismiss={() => setBridgeDismissed(true)}
-            />
+            // 隐藏而不卸载：卡片不重新查身份
+            <div hidden={doneTitle === ''}>
+              <PostExportCard
+                aiOpen={AI_OPEN}
+                title={doneTitle}
+                onDismiss={() => setBridgeDismissed(true)}
+              />
+            </div>
           )}
           {feedbackOn && (
             <Suspense fallback={null}>

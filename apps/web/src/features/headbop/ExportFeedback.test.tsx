@@ -2,10 +2,15 @@
 
 import { toast } from '@headbopcreator/ui'
 import { act, cleanup, render } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { type ReactNode, StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { m } from '../../paraglide/messages.js'
-import ExportFeedback, { deliverExport, getPreview, setPreview } from './ExportFeedback.tsx'
+import ExportFeedback, {
+  deliverExport,
+  getPreview,
+  notifyFailure,
+  setPreview,
+} from './ExportFeedback.tsx'
 
 vi.mock('@headbopcreator/ui', async (importOriginal) => {
   const ui = await importOriginal<typeof import('@headbopcreator/ui')>()
@@ -105,7 +110,7 @@ describe('deliverExport 的状态行与提示卡标题', () => {
 })
 
 describe('通知层的清理', () => {
-  it('视频预览被替换、关闭时回收旧的 blob 地址；工作台卸载时也回收', () => {
+  it('视频预览被替换、关闭时回收旧的 blob 地址；工作台卸载时也回收', async () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     const gate = {}
     const view = render(<ExportFeedback gate={gate} />)
@@ -114,18 +119,39 @@ describe('通知层的清理', () => {
     expect(revoke).toHaveBeenCalledWith('blob:first')
     expect(revoke).not.toHaveBeenCalledWith('blob:second')
     view.unmount()
+    await Promise.resolve()
     expect(revoke).toHaveBeenCalledWith('blob:second')
     expect(getPreview()).toBeNull()
     revoke.mockRestore()
   })
 
-  it('设置变了或工作台卸载时关掉还能分享旧文件的保存通知', () => {
+  it('设置变了或工作台卸载时关掉还能分享旧文件的保存通知', async () => {
     const gate: { onInvalidate?: (() => void) | undefined } = {}
     const view = render(<ExportFeedback gate={gate} />)
     gate.onInvalidate?.()
     expect(toast.dismiss).toHaveBeenCalledTimes(1)
     view.unmount()
+    await Promise.resolve()
     expect(toast.dismiss).toHaveBeenCalledTimes(2)
     expect(gate.onInvalidate).toBeUndefined()
+  })
+
+  it('开发模式 StrictMode 卸载又重挂时不关掉刚弹出的失败提示', async () => {
+    const gate: { onInvalidate?: (() => void) | undefined } = {}
+    render(
+      <StrictMode>
+        <ExportFeedback gate={gate} />
+      </StrictMode>,
+    )
+    await Promise.resolve()
+    expect(toast.dismiss).not.toHaveBeenCalled()
+    expect(gate.onInvalidate).toBeTypeOf('function')
+  })
+
+  it('失败或作废的提示弹成错误通知，替换掉上一次的完成通知', () => {
+    notifyFailure(m.headbop_export_stale({}, { locale }))
+    expect(toast.error).toHaveBeenCalledWith(m.headbop_export_stale({}, { locale }), {
+      id: 'headbop-export',
+    })
   })
 })

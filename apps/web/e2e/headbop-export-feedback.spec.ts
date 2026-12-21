@@ -342,7 +342,9 @@ for (const [device, options] of EXPORTING) {
     test.describe(`导出中截图 ${device}（${scheme}）`, () => {
       test.use({ ...options, colorScheme: scheme })
 
-      test('顶部与导出区的 Download GIF 在编码结束前显示转圈', async ({ page }) => {
+      test('顶部与导出区的 Download GIF 在编码结束前显示转圈；第二次导出进行中不显示上次结果', async ({
+        page,
+      }) => {
         await installHold(page)
         await page.addInitScript(() => {
           // 手机上不走分享，避免截图时弹出分享
@@ -357,10 +359,18 @@ for (const [device, options] of EXPORTING) {
           const button = page.getByTestId(testId)
           await clickExport(page, testId)
           await expect(button).toHaveAttribute('aria-busy', 'true')
+          // 第二次导出进行中：不显示上一次的结果卡与完成通知，免得以为这次已经开始下载
+          if (where === 'area') {
+            await expect(card(page)).toBeHidden()
+            await expect(toastTitle(page, 'headbop_export_downloaded')).toHaveCount(0)
+          }
           await button.scrollIntoViewIfNeeded()
           await shot(page, `${device}-${scheme}-exporting-${where}.png`)
           await hold(page, false)
           await expect(button).not.toHaveAttribute('aria-busy', 'true', { timeout: 60_000 })
+          // 本次交付后再显示对应结果
+          await expect(statusLine(page)).toContainText(gifText('headbop_export_downloaded'))
+          await expect(card(page)).toBeVisible({ timeout: 30_000 })
           // 换个参数，下一次重新导出而不是交回刚才的文件
           await page.getByRole('button', { name: '16 beats' }).click()
         }
@@ -368,6 +378,71 @@ for (const [device, options] of EXPORTING) {
     })
   }
 }
+
+test.describe('iPhone 13 失败与作废', () => {
+  test.use({
+    viewport: IPHONE.viewport,
+    deviceScaleFactor: IPHONE.deviceScaleFactor,
+    isMobile: true,
+    hasTouch: true,
+    userAgent: IPHONE.userAgent,
+  })
+
+  test('分享路线上编码途中改了尺寸：不弹保存旧文件的通知、不分享旧文件，提示重新导出', async ({
+    page,
+  }) => {
+    await installHold(page)
+    await page.addInitScript(() => {
+      const calls: string[] = []
+      Object.assign(window, { __shareCalls: calls })
+      Object.defineProperty(Navigator.prototype, 'canShare', { value: () => true })
+      Object.defineProperty(Navigator.prototype, 'share', {
+        value: (data: ShareData) => {
+          calls.push(data.files?.[0]?.name ?? '')
+          return Promise.reject(new DOMException('expired', 'NotAllowedError'))
+        },
+      })
+    })
+    await openStudio(page)
+    await hold(page, true)
+    await clickExport(page, 'studio-export-gif')
+    await page.getByRole('button', { name: '128 px' }).click()
+    await hold(page, false)
+    const stale = message('headbop_export_stale')
+    await expect(page.locator('[data-variant="error"]')).toContainText(stale, { timeout: 60_000 })
+    await expect(page.locator('[data-variant="error"]')).toBeInViewport()
+    await expect(statusLine(page)).toContainText(stale)
+    await expect(toastTitle(page, 'headbop_export_ready')).toHaveCount(0)
+    expect(
+      await page.evaluate(() => (window as { __shareCalls?: string[] }).__shareCalls?.length),
+    ).toBe(0)
+    await expect(card(page)).toHaveCount(0)
+    await shot(page, 'iphone-light-stale-settings.png')
+  })
+
+  test('顶部 Download GIF 时编码器加载失败：失败提示弹在屏幕上，按钮恢复', async ({ page }) => {
+    await page.route(/\/headbop\/gif\.ts/, (route) => route.abort())
+    await openStudio(page)
+    await clickExport(page, 'studio-export-gif-top')
+    const failure = page.locator('[data-variant="error"]')
+    await expect(failure).toBeVisible({ timeout: 30_000 })
+    await expect(failure).toBeInViewport()
+    expect(await failure.textContent()).toContain((await statusLine(page).textContent()) ?? '')
+    await expect(page.getByTestId('studio-export-gif-top')).toBeEnabled()
+    await shot(page, 'iphone-light-export-failed.png')
+    await expect(failure).toBeVisible()
+  })
+
+  test('编码器和通知层都加载失败：把状态行滚到眼前', async ({ page }) => {
+    await page.route(/\/headbop\/(gif|ExportFeedback)\.tsx?/, (route) => route.abort())
+    await openStudio(page)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(statusLine(page)).not.toBeInViewport()
+    await clickExport(page, 'studio-export-gif-top')
+    await expect(statusLine(page)).toBeInViewport({ timeout: 30_000 })
+    await expect(page.getByTestId('studio-export-gif-top')).toBeEnabled()
+  })
+})
 
 test('同一帧里连点两次只导出一次', async ({ page }) => {
   await openStudio(page)

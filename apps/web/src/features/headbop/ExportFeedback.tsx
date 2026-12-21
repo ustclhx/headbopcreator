@@ -20,6 +20,11 @@ import { deliverFile, downloadFile } from './export-delivery.ts'
 // 同一条通知反复更新，连点不会叠出好几条
 const EXPORT_TOAST_ID = 'headbop-export'
 
+/** 导出失败或作废：把状态行那句话弹到屏幕上，点哪个按钮都看得见 */
+export function notifyFailure(text: string) {
+  toast.error(text, { id: EXPORT_TOAST_ID })
+}
+
 interface DeliverOptions {
   file: File
   format: string
@@ -134,8 +139,12 @@ export default function ExportFeedback({ gate }: { gate: GateLike }) {
     gate.onInvalidate = dismiss
     return () => {
       gate.onInvalidate = undefined
-      dismiss()
-      setPreview(null)
+      // 开发模式的 StrictMode 会卸载后立刻重挂：等一拍，重挂了就不收，免得刚弹出的失败提示被关掉
+      queueMicrotask(() => {
+        if (gate.onInvalidate) return
+        dismiss()
+        setPreview(null)
+      })
     }
   }, [gate])
   const onClosePreview = () => setPreview(null)

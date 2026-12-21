@@ -23,5 +23,6 @@
   "headbop_export_bridge_title_shared": "已打开分享菜单",
   "headbop_export_bridge_title_preview": "已打开预览",
   "headbop_export_status_shared": "已打开 {format} 分享菜单",
-  "headbop_export_status_preview": "已打开 {format} 预览"
+  "headbop_export_status_preview": "已打开 {format} 预览",
+  "headbop_export_stale": "导出时设置有变动，请重新导出。"
 }

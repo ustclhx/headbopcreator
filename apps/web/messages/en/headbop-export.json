@@ -23,5 +23,6 @@
   "headbop_export_bridge_title_shared": "Share menu opened",
   "headbop_export_bridge_title_preview": "Preview opened",
   "headbop_export_status_shared": "{format} share menu opened",
-  "headbop_export_status_preview": "{format} preview opened"
+  "headbop_export_status_preview": "{format} preview opened",
+  "headbop_export_stale": "Settings changed during export. Please export again."
 }

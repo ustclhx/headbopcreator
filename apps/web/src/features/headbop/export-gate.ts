@@ -18,7 +18,7 @@ export class ExportGate<F extends string> {
   // 设置每变一次加一；导出开始时记下，完成时不一致说明导出途中改过设置，结果不进缓存
   private version = 0
   private startedAt = 0
-  /** 设置变了时通知通知层（关掉还能分享旧文件的「保存」通知），由 ExportFeedback 挂上 */
+  /** 设置变了或开始新一轮导出时通知通知层（收起上一次的完成通知），由 ExportFeedback 挂上 */
   onInvalidate?: (() => void) | undefined
 
   begin(format: F, now: number): GateDecision<F> {
@@ -28,11 +28,16 @@ export class ExportGate<F extends string> {
       return { kind: 'repeat', format, file: last.file }
     this.locked = true
     this.startedAt = this.version
+    // 新一轮导出开始，上一次的完成通知（含「保存」）也收起
+    this.onInvalidate?.()
     return { kind: 'start' }
   }
 
+  /** 记下成功结果；导出途中设置变过时不记，返回 false，调用方不该再交付这份旧文件 */
   succeed(format: F, file: File, now: number) {
-    if (this.startedAt === this.version) this.last = { format, file, at: now }
+    const current = this.startedAt === this.version
+    if (current) this.last = { format, file, at: now }
+    return current
   }
 
   end() {

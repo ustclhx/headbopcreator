@@ -174,14 +174,27 @@ describe('ExportGate', () => {
     expect(gate.begin('gif', 1).kind).toBe('start')
   })
 
+  it('开始新一轮导出时收起上一次的完成通知；交回刚才的文件时不收', () => {
+    const gate = new ExportGate<'gif'>()
+    const onInvalidate = vi.fn()
+    gate.onInvalidate = onInvalidate
+    gate.begin('gif', 0)
+    expect(onInvalidate).toHaveBeenCalledTimes(1)
+    gate.succeed('gif', gif(), 10)
+    gate.end()
+    expect(gate.begin('gif', 20).kind).toBe('repeat')
+    expect(onInvalidate).toHaveBeenCalledTimes(1)
+  })
+
   it('导出途中改了设置（如 8 拍改 16 拍）：完成的文件不进缓存，再点重新导出', () => {
     const gate = new ExportGate<'webm'>()
     const onInvalidate = vi.fn()
     gate.onInvalidate = onInvalidate
     expect(gate.begin('webm', 0).kind).toBe('start')
     gate.invalidate()
-    expect(onInvalidate).toHaveBeenCalledTimes(1)
-    gate.succeed('webm', gif(), 100)
+    expect(onInvalidate).toHaveBeenCalledTimes(2)
+    // 返回 false：调用方不交付这份旧文件
+    expect(gate.succeed('webm', gif(), 100)).toBe(false)
     gate.end()
     expect(gate.begin('webm', 200).kind).toBe('start')
     gate.end()
