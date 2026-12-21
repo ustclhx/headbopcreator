@@ -54,7 +54,6 @@ import {
   type StyleId,
 } from './engine.ts'
 import { ExportGate } from './export-gate.ts'
-import { encodeGif } from './gif.ts'
 import { startGoogleSignIn } from './google-sign-in.ts'
 import { PostExportCard } from './PostExportCard.tsx'
 import { CharacterFace } from './PresetThumb.tsx'
@@ -551,6 +550,8 @@ export default function HeadbopStudio() {
         renderFrame(ctx, sc, w, h, (i * seconds) / n, { preview: false })
         frames.push({ data: ctx.getImageData(0, 0, w, h).data })
       }
+      // GIF 编码器只在导出时加载，首页首屏不带
+      const { encodeGif } = await import('./gif.ts')
       const blob = await encodeGif(
         frames,
         {
