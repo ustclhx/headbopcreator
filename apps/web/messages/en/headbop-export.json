@@ -1,6 +1,6 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "headbop_export_bridge_title": "Download complete",
+  "headbop_export_bridge_title": "Download started",
   "headbop_export_bridge_close": "Close",
   "headbop_export_bridge_close_label": "Close download tips",
   "headbop_export_bridge_sign_in": "Sign in with Google to try AI",
@@ -18,5 +18,10 @@
   "headbop_export_preview_image_hint": "Press and hold the image, then tap “Save to Photos”.",
   "headbop_export_preview_video_hint": "To save your video, open this page in Safari from the ••• or Share menu, then download again.",
   "headbop_export_preview_done": "Done",
-  "headbop_export_preview_alt": "Preview of your {format}"
+  "headbop_export_preview_alt": "Preview of your {format}",
+  "headbop_export_bridge_title_ready": "Ready to save",
+  "headbop_export_bridge_title_shared": "Share menu opened",
+  "headbop_export_bridge_title_preview": "Preview opened",
+  "headbop_export_status_shared": "{format} share menu opened",
+  "headbop_export_status_preview": "{format} preview opened"
 }

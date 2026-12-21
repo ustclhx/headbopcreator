@@ -19,22 +19,44 @@ import { deliverFile, downloadFile } from './export-delivery.ts'
 // 同一条通知反复更新，连点不会叠出好几条
 const EXPORT_TOAST_ID = 'headbop-export'
 
+interface DeliverOptions {
+  file: File
+  format: string
+  details: string | undefined
+  locale: Locale
+  preview: (file: File) => void
+  /** 状态行全文与导出后提示卡标题，按实际交付路线给出；分享结果出来后可能再更新一次 */
+  note: (status: string, cardTitle: string) => void
+}
+
 /** 交付文件：手机能分享走分享面板，iOS 应用内浏览器给预览，其余照常下载（export-delivery.ts） */
-export function deliverExport(
-  file: File,
-  format: string,
-  details: string | undefined,
-  locale: Locale,
-  preview: (file: File) => void,
-) {
+export async function deliverExport({
+  file,
+  format,
+  details,
+  locale,
+  preview,
+  note,
+}: DeliverOptions) {
+  const say = (lead: string, cardTitle: string) =>
+    note(details ? `${lead} · ${details}` : lead, cardTitle)
   return deliverFile(navigator, file, {
     download: downloadFile,
-    downloaded: () =>
+    downloaded: () => {
+      say(
+        m.headbop_export_downloaded({ format }, { locale }),
+        m.headbop_export_bridge_title({}, { locale }),
+      )
       toast.success(m.headbop_export_downloaded({ format }, { locale }), {
         id: EXPORT_TOAST_ID,
         description: details,
-      }),
-    ready: (_f, save) =>
+      })
+    },
+    ready: (_f, save) => {
+      say(
+        m.headbop_export_ready({ format }, { locale }),
+        m.headbop_export_bridge_title_ready({}, { locale }),
+      )
       toast.success(m.headbop_export_ready({ format }, { locale }), {
         id: EXPORT_TOAST_ID,
         description: m.headbop_export_share_hint({}, { locale }),
@@ -48,8 +70,21 @@ export function deliverExport(
             save()
           },
         },
-      }),
-    preview,
+      })
+    },
+    preview: (f) => {
+      say(
+        m.headbop_export_status_preview({ format }, { locale }),
+        m.headbop_export_bridge_title_preview({}, { locale }),
+      )
+      preview(f)
+    },
+    // 分享面板确实打开过（保存或取消）才说「已打开分享」；手势失效时保持「已生成，点保存」
+    shared: () =>
+      say(
+        m.headbop_export_status_shared({ format }, { locale }),
+        m.headbop_export_bridge_title_shared({}, { locale }),
+      ),
   })
 }
 

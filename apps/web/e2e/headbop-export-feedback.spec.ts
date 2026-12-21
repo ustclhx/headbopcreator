@@ -18,6 +18,10 @@ const IPHONE = devices['iPhone 13']
 const INSTAGRAM_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0.0.0.0'
 
+const statusLine = (page: Page) => page.locator('p[aria-live="polite"]').first()
+const card = (page: Page) => page.getByTestId('post-export-card')
+const gifText = (key: string) => fillMessage(message(key), { format: 'GIF' })
+
 const toastTitle = (page: Page, key: string) =>
   page.getByText(fillMessage(message(key), { format: 'GIF' }), { exact: true })
 
@@ -90,11 +94,18 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(preview).toBeVisible({ timeout: 60_000 })
       await expect(page.getByText(message('headbop_export_preview_image_hint'))).toBeVisible()
       await shot(page, `iphone-inapp-${scheme}-preview.png`)
+      // 状态行与提示卡按预览路线说，不说已下载
+      await expect(statusLine(page)).toContainText(gifText('headbop_export_status_preview'))
       await page
         .getByRole('button', { name: message('headbop_export_preview_done') })
         .last()
         .click()
       await expect(preview).toHaveCount(0)
+      await expect(card(page)).toContainText(message('headbop_export_bridge_title_preview'), {
+        timeout: 30_000,
+      })
+      await card(page).scrollIntoViewIfNeeded()
+      await shot(page, `iphone-inapp-${scheme}-done.png`)
       const status = await page.locator('p[aria-live="polite"]').first().textContent()
       await page.getByTestId('studio-export-gif-top').click()
       await expect(preview).toBeVisible()
@@ -160,11 +171,23 @@ for (const scheme of ['light', 'dark'] as const) {
       await openStudio(page)
       await clickExport(page, 'studio-export-gif')
       await expect(toastTitle(page, 'headbop_export_ready')).toBeVisible({ timeout: 60_000 })
+      await expect(statusLine(page)).toContainText(gifText('headbop_export_ready'))
+      await expect(card(page)).toContainText(message('headbop_export_bridge_title_ready'), {
+        timeout: 30_000,
+      })
       await shot(page, `iphone-share-${scheme}-ready.png`)
       await page.getByRole('button', { name: message('headbop_export_save'), exact: true }).click()
       await expect
         .poll(() => page.evaluate(() => (window as { __shareCalls?: string[] }).__shareCalls))
         .toHaveLength(2)
+      // 分享面板打开过之后改说已打开分享
+      await expect(statusLine(page)).toContainText(gifText('headbop_export_status_shared'))
+      await expect(card(page)).toContainText(message('headbop_export_bridge_title_shared'))
+      await expect(card(page)).not.toContainText(message('headbop_export_bridge_title'))
+      // 关掉通知条再拍，露出状态行与提示卡
+      await page.getByRole('button', { name: message('headbop_export_toast_close') }).click()
+      await card(page).scrollIntoViewIfNeeded()
+      await shot(page, `iphone-share-${scheme}-done.png`)
       const names = await page.evaluate(
         () => (window as { __shareCalls?: string[] }).__shareCalls ?? [],
       )

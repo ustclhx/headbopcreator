@@ -1,6 +1,6 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "headbop_export_bridge_title": "下载完成",
+  "headbop_export_bridge_title": "已开始下载",
   "headbop_export_bridge_close": "关闭",
   "headbop_export_bridge_close_label": "关闭下载提示",
   "headbop_export_bridge_sign_in": "用 Google 登录试试 AI",
@@ -18,5 +18,10 @@
   "headbop_export_preview_image_hint": "长按图片，选择「存储到“照片”」。",
   "headbop_export_preview_video_hint": "请从「•••」或「分享」菜单用 Safari 打开此页，再下载视频。",
   "headbop_export_preview_done": "完成",
-  "headbop_export_preview_alt": "{format} 预览"
+  "headbop_export_preview_alt": "{format} 预览",
+  "headbop_export_bridge_title_ready": "可以保存了",
+  "headbop_export_bridge_title_shared": "已打开分享菜单",
+  "headbop_export_bridge_title_preview": "已打开预览",
+  "headbop_export_status_shared": "已打开 {format} 分享菜单",
+  "headbop_export_status_preview": "已打开 {format} 预览"
 }

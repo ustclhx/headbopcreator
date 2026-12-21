@@ -109,12 +109,11 @@ const FORMAT_LABEL: Record<ExportFormat, string> = {
   mp4: 'MP4',
 }
 
-/** 一次导出产出的文件；status 写进导出区，details 作为下载通知的说明 */
+/** 一次导出产出的文件；details 接在导出区状态与下载通知后面 */
 interface Produced {
   blob: Blob
   name: string
   withAudio: boolean
-  status: string
   details: string
 }
 
@@ -148,6 +147,7 @@ export default function HeadbopStudio() {
   // 本次页面免费导出成功过（文件已下载）；关闭提示卡后不再出现
   const [exported, setExported] = useState(false)
   const [bridgeDismissed, setBridgeDismissed] = useState(false)
+  const [doneTitle, setDoneTitle] = useState<string>()
   const [beatFlash, setBeatFlash] = useState(false)
   // 第一次导出时挂载通知条与预览层
   const [feedbackOn, setFeedbackOn] = useState(false)
@@ -473,9 +473,18 @@ export default function HeadbopStudio() {
   function deliver(format: ExportFormat, file: File) {
     const label = FORMAT_LABEL[format]
     void loadFeedback().then(({ deliverExport }) =>
-      deliverExport(file, label, detailsRef.current.get(file), locale, (f) =>
-        openPreview(f, label),
-      ),
+      deliverExport({
+        file,
+        format: label,
+        details: detailsRef.current.get(file),
+        locale,
+        preview: (f) => openPreview(f, label),
+        // 状态行与导出后提示卡按实际交付路线说（已开始下载、已打开分享、已打开预览）
+        note: (text, title) => {
+          setStatus(text)
+          setDoneTitle(title)
+        },
+      }),
     )
   }
 
@@ -526,7 +535,6 @@ export default function HeadbopStudio() {
     detailsRef.current.set(file, out.details)
     gate.succeed(format, file, Date.now())
     reportExport(format, out.withAudio)
-    setStatus(out.status)
     deliver(format, file)
   }
 
@@ -565,7 +573,6 @@ export default function HeadbopStudio() {
         blob,
         name: `${baseName}.gif`,
         withAudio: false,
-        status: `GIF saved · ${details}`,
         details,
       }
     } catch {
@@ -622,7 +629,6 @@ export default function HeadbopStudio() {
             blob: result.blob,
             name: `${baseName}.${container}`,
             withAudio: Boolean(audio && result.withAudio),
-            status: `${label} saved · ${details}`,
             details,
           }
         }
@@ -730,7 +736,6 @@ export default function HeadbopStudio() {
         blob,
         name: `${baseName}.webm`,
         withAudio: false,
-        status: `WebM saved · ${details}`,
         details,
       }
     } catch {
@@ -758,7 +763,6 @@ export default function HeadbopStudio() {
         blob,
         name: `${baseName}-sticker.png`,
         withAudio: false,
-        status: 'PNG sticker saved',
         details: '1024 × 1024 px',
       }
     } catch {
@@ -1168,7 +1172,11 @@ export default function HeadbopStudio() {
             {status}
           </p>
           {exported && !bridgeDismissed && (
-            <PostExportCard aiOpen={AI_OPEN} onDismiss={() => setBridgeDismissed(true)} />
+            <PostExportCard
+              aiOpen={AI_OPEN}
+              title={doneTitle}
+              onDismiss={() => setBridgeDismissed(true)}
+            />
           )}
           {feedbackOn && (
             <Suspense fallback={null}>

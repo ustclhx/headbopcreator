@@ -84,6 +84,8 @@ export interface DeliveryUi {
   downloaded: (file: File) => void
   ready: (file: File, save: () => void) => void
   preview: (file: File) => void
+  /** 分享面板确实打开过（用户保存或取消），首次与点「保存」后都会调 */
+  shared: (file: File) => void
 }
 
 /** 分享不可用时的退路：应用内浏览器给预览，其余照常下载 */
@@ -109,13 +111,11 @@ export async function deliverFile(
     fallback(nav, file, ui)
     return route
   }
-  const save = () => {
-    void shareFile(nav, file).then((outcome) => {
-      if (outcome === 'failed') fallback(nav, file, ui)
-    })
+  const settle = (outcome: ShareOutcome) => {
+    if (outcome === 'failed') fallback(nav, file, ui)
+    else if (outcome !== 'needs-gesture') ui.shared(file)
+    return outcome
   }
-  ui.ready(file, save)
-  const outcome = await shareFile(nav, file)
-  if (outcome === 'failed') fallback(nav, file, ui)
-  return outcome
+  ui.ready(file, () => void shareFile(nav, file).then(settle))
+  return settle(await shareFile(nav, file))
 }

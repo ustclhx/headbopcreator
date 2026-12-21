@@ -31,6 +31,7 @@ function ui() {
     downloaded: vi.fn(),
     ready: vi.fn(),
     preview: vi.fn(),
+    shared: vi.fn(),
   } satisfies DeliveryUi
 }
 
@@ -73,8 +74,10 @@ describe('deliverFile', () => {
     expect(u.preview).not.toHaveBeenCalled()
     const save = u.ready.mock.calls[0]?.[1] as () => void
     share.mockImplementationOnce(() => Promise.resolve())
+    expect(u.shared).toHaveBeenCalledTimes(1)
     save()
     expect(share).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(u.shared).toHaveBeenCalledTimes(2))
   })
 
   it('点击手势已失效时留给保存按钮，不退回下载', async () => {
@@ -82,6 +85,7 @@ describe('deliverFile', () => {
     const u = ui()
     expect(await deliverFile(nav(IPHONE_SAFARI, share), gif(), u)).toBe('needs-gesture')
     expect(u.ready).toHaveBeenCalledTimes(1)
+    expect(u.shared).not.toHaveBeenCalled()
     expect(u.download).not.toHaveBeenCalled()
   })
 

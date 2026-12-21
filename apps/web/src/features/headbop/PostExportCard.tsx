@@ -14,7 +14,16 @@ type Identity = 'checking' | 'guest' | 'member' | 'unknown'
  * 只在导出成功后才挂载，身份也在这时才查（动态导入，首页首屏不多一个请求）；
  * 分享只留下方已有的 ShareEarn，这里不重复。
  */
-export function PostExportCard({ aiOpen, onDismiss }: { aiOpen: boolean; onDismiss: () => void }) {
+export function PostExportCard({
+  aiOpen,
+  title,
+  onDismiss,
+}: {
+  aiOpen: boolean
+  /** 按交付路线的标题（ExportFeedback 的 deliverExport 给出）；还没给出时按下载说 */
+  title?: string | undefined
+  onDismiss: () => void
+}) {
   const locale = usePageLocale()
   const titleId = useId()
   const [identity, setIdentity] = useState<Identity>('checking')
@@ -57,7 +66,7 @@ export function PostExportCard({ aiOpen, onDismiss }: { aiOpen: boolean; onDismi
     >
       <div className="flex items-start justify-between gap-2">
         <p id={titleId} className="font-semibold">
-          {m.headbop_export_bridge_title({}, { locale })}
+          {title ?? m.headbop_export_bridge_title({}, { locale })}
         </p>
         <Button
           type="button"
