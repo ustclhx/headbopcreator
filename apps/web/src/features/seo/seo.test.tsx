@@ -276,12 +276,9 @@ describe('公开页面 SEO（4.1–4.3）', () => {
     expect(robots(origin)).toContain(`Sitemap: ${origin}/sitemap.xml`)
   })
 
-  it('只有 /create 和 /login 暂时允许抓取，两个页面仍然禁止索引', () => {
-    const exceptions = ['/create', '/login']
-    expect(ROBOTS_DISALLOW_PATHS).toEqual(
-      PRIVATE_PATHS.filter((path) => !exceptions.includes(path)),
-    )
-    for (const path of exceptions) {
+  it('只有 /login 暂时允许抓取，/create 恢复禁止抓取，两个页面仍然禁止索引', () => {
+    expect(ROBOTS_DISALLOW_PATHS).toEqual(PRIVATE_PATHS.filter((path) => path !== '/login'))
+    for (const path of ['/create', '/login']) {
       expect(isNoindexPath(path)).toBe(true)
       expect(privateMeta(path)).toContainEqual({ name: 'robots', content: 'noindex, nofollow' })
     }
@@ -301,8 +298,8 @@ describe('公开页面 SEO（4.1–4.3）', () => {
       for (const prefix of prefixes) {
         for (const path of ROBOTS_DISALLOW_PATHS)
           expect(lines).toContain(`Disallow: ${prefix}${path}`)
-        for (const path of ['/create', '/login'])
-          expect(lines).not.toContain(`Disallow: ${prefix}${path}`)
+        expect(lines).toContain(`Disallow: ${prefix}/create`)
+        expect(lines).not.toContain(`Disallow: ${prefix}/login`)
       }
     } finally {
       i18n.enabled = original

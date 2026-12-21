@@ -14,9 +14,9 @@ export const PRIVATE_PATHS = [
   '/accept-invitation',
 ] as const
 
-// 这两个路径曾被收录，暂时允许抓取，让搜索引擎读到 noindex 后退库。
-// GSC 确认退库后，从这里移除对应路径即可恢复 Disallow。
-export const ROBOTS_CRAWLABLE_NOINDEX_PATHS = ['/create', '/login'] as const
+// 曾被收录的路径暂时允许抓取，让搜索引擎读到 noindex 后退库；GSC 确认退库后从这里移除即可恢复 Disallow。
+// /create 已退库并恢复 Disallow，/login 待复查。
+export const ROBOTS_CRAWLABLE_NOINDEX_PATHS = ['/login'] as const
 
 export const ROBOTS_DISALLOW_PATHS = PRIVATE_PATHS.filter(
   (path) => !ROBOTS_CRAWLABLE_NOINDEX_PATHS.some((entry) => entry === path),

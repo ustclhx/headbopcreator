@@ -15,7 +15,7 @@ import { ROBOTS_DISALLOW_PATHS } from '../src/features/seo/private-paths.ts'
 import { llmsFullTxt, llmsTxt, robotsTxt, sitemapXml } from './generate-crawler-files.ts'
 
 describe('robots.txt（public/ 静态文件）', () => {
-  it('每个抓取器分组都暂时放行 /create 和 /login，继续禁止抓取其余私有路径', () => {
+  it('每个抓取器分组都禁止抓取 /create 等私有路径，只暂时放行 /login', () => {
     const groups = robotsTxt()
       .split(/^User-agent: /m)
       .slice(1)
@@ -23,7 +23,8 @@ describe('robots.txt（public/ 静态文件）', () => {
     for (const group of groups) {
       const lines = group.split('\n')
       for (const path of ROBOTS_DISALLOW_PATHS) expect(lines).toContain(`Disallow: ${path}`)
-      for (const path of ['/create', '/login']) expect(lines).not.toContain(`Disallow: ${path}`)
+      expect(lines).toContain('Disallow: /create')
+      expect(lines).not.toContain('Disallow: /login')
     }
   })
 })
