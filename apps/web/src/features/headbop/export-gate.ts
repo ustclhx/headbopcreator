@@ -15,6 +15,11 @@ export type GateDecision<F> =
 export class ExportGate<F extends string> {
   private locked = false
   private last: { format: F; file: File; at: number } | null = null
+  // 设置每变一次加一；导出开始时记下，完成时不一致说明导出途中改过设置，结果不进缓存
+  private version = 0
+  private startedAt = 0
+  /** 设置变了时通知通知层（关掉还能分享旧文件的「保存」通知），由 ExportFeedback 挂上 */
+  onInvalidate?: (() => void) | undefined
 
   begin(format: F, now: number): GateDecision<F> {
     if (this.locked) return { kind: 'busy' }
@@ -22,11 +27,12 @@ export class ExportGate<F extends string> {
     if (last && last.format === format && now - last.at < REPEAT_MS)
       return { kind: 'repeat', format, file: last.file }
     this.locked = true
+    this.startedAt = this.version
     return { kind: 'start' }
   }
 
   succeed(format: F, file: File, now: number) {
-    this.last = { format, file, at: now }
+    if (this.startedAt === this.version) this.last = { format, file, at: now }
   }
 
   end() {
@@ -35,6 +41,8 @@ export class ExportGate<F extends string> {
 
   /** 设置变了：之前的结果不再代表当前画面 */
   invalidate() {
+    this.version++
     this.last = null
+    this.onInvalidate?.()
   }
 }

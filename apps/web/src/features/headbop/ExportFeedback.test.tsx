@@ -1,6 +1,22 @@
+// @vitest-environment happy-dom
+
+import { toast } from '@headbopcreator/ui'
+import { act, cleanup, render } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { m } from '../../paraglide/messages.js'
-import { deliverExport } from './ExportFeedback.tsx'
+import ExportFeedback, { deliverExport, getPreview, setPreview } from './ExportFeedback.tsx'
+
+vi.mock('@headbopcreator/ui', async (importOriginal) => {
+  const ui = await importOriginal<typeof import('@headbopcreator/ui')>()
+  return {
+    ...ui,
+    // 不挂真实通知层与弹窗动效：只看关没关、开没开
+    Toaster: () => null,
+    Dialog: ({ children }: { children?: ReactNode }) => children,
+    toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }),
+  }
+})
 
 const IPHONE_SAFARI =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'
@@ -14,20 +30,21 @@ const domError = (name: string) => Object.assign(new Error(name), { name })
 function run(nav: object) {
   vi.stubGlobal('navigator', nav)
   const note = vi.fn()
-  const preview = vi.fn()
   const done = deliverExport({
     file: gif(),
     format: 'GIF',
     details: '480 × 480 px',
     locale,
-    preview,
     note,
   })
-  return { done, note, preview }
+  return { done, note }
 }
 
 afterEach(() => {
+  cleanup()
   vi.unstubAllGlobals()
+  vi.mocked(toast.dismiss).mockClear()
+  setPreview(null)
 })
 
 describe('deliverExport 的状态行与提示卡标题', () => {
@@ -77,12 +94,38 @@ describe('deliverExport 的状态行与提示卡标题', () => {
   })
 
   it('应用内浏览器预览路线：说已打开预览', async () => {
-    const { done, note, preview } = run({ userAgent: IPHONE_INSTAGRAM })
+    const { done, note } = run({ userAgent: IPHONE_INSTAGRAM })
     expect(await done).toBe('preview')
-    expect(preview).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(getPreview()?.kind).toBe('image'))
     expect(note).toHaveBeenCalledWith(
       `${m.headbop_export_status_preview({ format: 'GIF' }, { locale })} · 480 × 480 px`,
       m.headbop_export_bridge_title_preview({}, { locale }),
     )
+  })
+})
+
+describe('通知层的清理', () => {
+  it('视频预览被替换、关闭时回收旧的 blob 地址；工作台卸载时也回收', () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const gate = {}
+    const view = render(<ExportFeedback gate={gate} />)
+    act(() => setPreview({ src: 'blob:first', kind: 'video', format: 'MP4' }))
+    act(() => setPreview({ src: 'blob:second', kind: 'video', format: 'MP4' }))
+    expect(revoke).toHaveBeenCalledWith('blob:first')
+    expect(revoke).not.toHaveBeenCalledWith('blob:second')
+    view.unmount()
+    expect(revoke).toHaveBeenCalledWith('blob:second')
+    expect(getPreview()).toBeNull()
+    revoke.mockRestore()
+  })
+
+  it('设置变了或工作台卸载时关掉还能分享旧文件的保存通知', () => {
+    const gate: { onInvalidate?: (() => void) | undefined } = {}
+    const view = render(<ExportFeedback gate={gate} />)
+    gate.onInvalidate?.()
+    expect(toast.dismiss).toHaveBeenCalledTimes(1)
+    view.unmount()
+    expect(toast.dismiss).toHaveBeenCalledTimes(2)
+    expect(gate.onInvalidate).toBeUndefined()
   })
 })

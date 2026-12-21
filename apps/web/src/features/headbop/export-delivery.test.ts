@@ -35,6 +35,9 @@ function ui() {
   } satisfies DeliveryUi
 }
 
+/** 取出通知里「保存」按钮的回调 */
+const saveOf = (u: ReturnType<typeof ui>) => u.ready.mock.calls[0]?.[1] as () => void
+
 const domError = (name: string) => Object.assign(new Error(name), { name })
 
 describe('saveRoute', () => {
@@ -111,6 +114,40 @@ describe('deliverFile', () => {
   })
 })
 
+describe('deliverFile 的保存重试', () => {
+  it('手势失效后再点保存时已不能分享：不再调 share，改走退路', async () => {
+    let shareable = true
+    const share = vi.fn(() => Promise.reject(domError('NotAllowedError')))
+    const n: NavigatorLike = { userAgent: IPHONE_SAFARI, canShare: () => shareable, share }
+    const u = ui()
+    expect(await deliverFile(n, gif(), u)).toBe('needs-gesture')
+    shareable = false
+    saveOf(u)()
+    expect(share).toHaveBeenCalledTimes(1)
+    expect(u.download).toHaveBeenCalledTimes(1)
+
+    const inApp: NavigatorLike = { userAgent: IPHONE_INSTAGRAM, canShare: () => shareable, share }
+    shareable = true
+    const v = ui()
+    await deliverFile(inApp, gif(), v)
+    shareable = false
+    saveOf(v)()
+    expect(v.preview).toHaveBeenCalledTimes(1)
+  })
+
+  it('手势失效后仍能分享：在新的点击里再调 share', async () => {
+    const share = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(domError('NotAllowedError'))
+      .mockResolvedValueOnce()
+    const u = ui()
+    await deliverFile(nav(IPHONE_SAFARI, share), gif(), u)
+    saveOf(u)()
+    expect(share).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(u.shared).toHaveBeenCalledTimes(1))
+  })
+})
+
 describe('ExportGate', () => {
   it('同步上锁：结束前同一帧里的连续点击都不开新导出', () => {
     const gate = new ExportGate<'gif' | 'png'>()
@@ -135,5 +172,21 @@ describe('ExportGate', () => {
     gate.succeed('gif', file, 0)
     gate.invalidate()
     expect(gate.begin('gif', 1).kind).toBe('start')
+  })
+
+  it('导出途中改了设置（如 8 拍改 16 拍）：完成的文件不进缓存，再点重新导出', () => {
+    const gate = new ExportGate<'webm'>()
+    const onInvalidate = vi.fn()
+    gate.onInvalidate = onInvalidate
+    expect(gate.begin('webm', 0).kind).toBe('start')
+    gate.invalidate()
+    expect(onInvalidate).toHaveBeenCalledTimes(1)
+    gate.succeed('webm', gif(), 100)
+    gate.end()
+    expect(gate.begin('webm', 200).kind).toBe('start')
+    gate.end()
+    // 设置没再变的下一次导出照常进缓存
+    gate.succeed('webm', gif(), 300)
+    expect(gate.begin('webm', 400).kind).toBe('repeat')
   })
 })

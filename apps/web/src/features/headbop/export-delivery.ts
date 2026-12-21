@@ -116,6 +116,10 @@ export async function deliverFile(
     else if (outcome !== 'needs-gesture') ui.shared(file)
     return outcome
   }
-  ui.ready(file, () => void shareFile(nav, file).then(settle))
+  // 点「保存」时重新判断：还能分享就在这次新的点击里调 share，已不能分享就走预览或下载
+  ui.ready(file, () => {
+    if (canShareFile(nav, file)) void shareFile(nav, file).then(settle)
+    else fallback(nav, file, ui)
+  })
   return settle(await shareFile(nav, file))
 }

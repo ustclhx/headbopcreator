@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { devices, expect, type Page, test } from '@playwright/test'
+import { devices, expect, type Locator, type Page, test } from '@playwright/test'
 import { fillMessage, hydrated, message, simulateClientIp } from './fixtures.ts'
 import { stubTurnstile } from './turnstile.ts'
 
@@ -40,10 +40,41 @@ async function openStudio(page: Page) {
   await expect(page.getByTestId('share-x').first()).toBeEnabled({ timeout: 60_000 })
 }
 
+/**
+ * 让编码停在导出中：GIF 编码每几帧用 setTimeout(0) 让出一次，测试期间把这类回调攒住，
+ * 动画与渲染照常，按钮的转圈能截到；release 后补发继续编码。
+ */
+async function installHold(page: Page) {
+  await page.addInitScript(() => {
+    const queued: (() => void)[] = []
+    const original = window.setTimeout
+    const w = window as unknown as { __hold: boolean; __release: () => void }
+    w.__hold = false
+    w.__release = () => {
+      w.__hold = false
+      for (const run of queued.splice(0)) original(run, 0)
+    }
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (w.__hold && !ms && typeof fn === 'function') {
+        queued.push(() => fn(...args))
+        return 0
+      }
+      return original(fn, ms, ...args)
+    }) as typeof window.setTimeout
+  })
+}
+const hold = (page: Page, on: boolean) =>
+  page.evaluate((v) => {
+    const w = window as unknown as { __hold: boolean; __release: () => void }
+    if (v) w.__hold = true
+    else w.__release()
+  }, on)
+
 /** 水合完成前点击会被吞掉：点到按钮进入导出中为止 */
-async function clickExport(page: Page, testId: string) {
+async function clickExport(page: Page, target: string | Locator) {
+  const button = typeof target === 'string' ? page.getByTestId(target) : target
   await expect(async () => {
-    await page.getByTestId(testId).click({ timeout: 2000 })
+    await button.click({ timeout: 2000 })
     await expect(page.locator('p[aria-live="polite"]').first()).not.toHaveText('', {
       timeout: 1500,
     })
@@ -54,18 +85,30 @@ for (const scheme of ['light', 'dark'] as const) {
   test.describe(`桌面 1280（${scheme}）`, () => {
     test.use({ viewport: { width: 1280, height: 900 }, colorScheme: scheme })
 
-    test('顶部 Download GIF：导出中有加载状态，完成后下载并出现已下载通知', async ({ page }) => {
+    test('顶部 Download GIF：完成后下载并出现已下载通知，状态行参数成组不断开', async ({
+      page,
+    }) => {
       await openStudio(page)
-      // 冻结计时器让编码停在导出中，便于截图
-      await page.clock.install()
       const download = page.waitForEvent('download', { timeout: 90_000 })
-      await page.getByTestId('studio-export-gif-top').click()
-      await expect(page.getByTestId('studio-export-gif-top')).toHaveAttribute('aria-busy', 'true')
-      await shot(page, `desktop-${scheme}-exporting.png`)
-      await page.clock.resume()
+      await clickExport(page, 'studio-export-gif-top')
       expect(await (await download).failure()).toBeNull()
       await expect(toastTitle(page, 'headbop_export_downloaded')).toBeVisible({ timeout: 30_000 })
+      await expect(statusLine(page)).toContainText(gifText('headbop_export_downloaded'))
       await shot(page, `desktop-${scheme}-downloaded.png`)
+    })
+
+    test('通知层分包加载失败：退回直接下载并照常提示，不报错', async ({ page }) => {
+      const errors: string[] = []
+      page.on('pageerror', (e) => errors.push(e.message))
+      await page.route(/ExportFeedback\.tsx/, (route) => route.abort())
+      await openStudio(page)
+      const download = page.waitForEvent('download', { timeout: 90_000 })
+      await clickExport(page, 'studio-export-gif')
+      expect(await (await download).failure()).toBeNull()
+      await expect(statusLine(page)).toContainText(gifText('headbop_export_downloaded'))
+      // 文件交付后才统计并出现导出后提示卡
+      await expect(card(page)).toBeVisible({ timeout: 30_000 })
+      expect(errors).toEqual([])
     })
   })
 
@@ -112,6 +155,33 @@ for (const scheme of ['light', 'dark'] as const) {
       // 没有重新导出：导出区状态不变，也没有回到导出中
       await expect(page.locator('p[aria-live="polite"]').first()).toHaveText(status ?? '')
       expect(downloads).toBe(0)
+    })
+  })
+
+  test.describe(`iPhone 13 应用内浏览器视频预览（${scheme}）`, () => {
+    test.use({
+      viewport: IPHONE.viewport,
+      deviceScaleFactor: IPHONE.deviceScaleFactor,
+      isMobile: true,
+      hasTouch: true,
+      userAgent: INSTAGRAM_UA,
+      colorScheme: scheme,
+    })
+
+    test('视频导出后弹出预览，提示用 Safari 打开，有完成按钮', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'share', { value: undefined })
+        Object.defineProperty(Navigator.prototype, 'canShare', { value: undefined })
+      })
+      await openStudio(page)
+      await clickExport(page, page.getByRole('button', { name: 'Download WebM' }))
+      const preview = page.getByTestId('studio-export-preview')
+      await expect(preview.locator('video')).toBeVisible({ timeout: 90_000 })
+      await expect(page.getByText(message('headbop_export_preview_video_hint'))).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: message('headbop_export_preview_done') }).last(),
+      ).toBeVisible()
+      await shot(page, `iphone-inapp-${scheme}-video-preview.png`)
     })
   })
 
@@ -176,6 +246,56 @@ for (const scheme of ['light', 'dark'] as const) {
         timeout: 30_000,
       })
       await shot(page, `iphone-share-${scheme}-ready.png`)
+      // 保存与关闭两个触区都不小于 44×44，且互不重叠。按钮在触屏上靠 ::after 把点击区域扩到 44
+      //（packages/ui 的 touchHitClass），这里按实际生效的扩展区计算
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+      const hitArea = (name: string) =>
+        page.getByRole('button', { name, exact: true }).evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          const after = getComputedStyle(el, '::after')
+          const w = Math.max(r.width, Number.parseFloat(after.minWidth) || 0)
+          const h = Math.max(r.height, Number.parseFloat(after.minHeight) || 0)
+          const cx = r.x + r.width / 2
+          const cy = r.y + r.height / 2
+          return { x: cx - w / 2, y: cy - h / 2, width: w, height: h }
+        })
+      const save = await hitArea(message('headbop_export_save'))
+      const close = await hitArea(message('headbop_export_toast_close'))
+      for (const box of [save, close]) {
+        expect(box.width).toBeGreaterThanOrEqual(44)
+        expect(box.height).toBeGreaterThanOrEqual(44)
+      }
+      expect(
+        save.x + save.width <= close.x + 0.5 ||
+          close.x + close.width <= save.x + 0.5 ||
+          save.y + save.height <= close.y + 0.5 ||
+          close.y + close.height <= save.y + 0.5,
+      ).toBe(true)
+      mkdirSync(SHOTS, { recursive: true })
+      await page.evaluate(
+        ({ save, close }) => {
+          for (const b of [save, close]) {
+            const d = document.createElement('div')
+            d.setAttribute('data-hit-outline', '')
+            Object.assign(d.style, {
+              position: 'fixed',
+              left: `${b.x}px`,
+              top: `${b.y}px`,
+              width: `${b.width}px`,
+              height: `${b.height}px`,
+              outline: '2px dashed red',
+              zIndex: '2147483647',
+              pointerEvents: 'none',
+            })
+            document.body.appendChild(d)
+          }
+        },
+        { save, close },
+      )
+      await shot(page, `iphone-share-${scheme}-ready-hit-areas.png`)
+      await page.evaluate(() => {
+        for (const d of document.querySelectorAll('[data-hit-outline]')) d.remove()
+      })
       await page.getByRole('button', { name: message('headbop_export_save'), exact: true }).click()
       await expect
         .poll(() => page.evaluate(() => (window as { __shareCalls?: string[] }).__shareCalls))
@@ -194,8 +314,59 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(names[0]).toMatch(/\.gif$/)
       expect(names[1]).toBe(names[0])
       expect(downloads).toBe(0)
+      // 改了设置后，还能分享旧文件的保存通知随之关闭
+      await page.getByTestId('studio-export-gif').click()
+      await expect(toastTitle(page, 'headbop_export_ready')).toBeVisible()
+      await page.getByRole('button', { name: '16 beats' }).click()
+      await expect(toastTitle(page, 'headbop_export_ready')).toHaveCount(0)
     })
   })
+}
+
+const EXPORTING = [
+  ['desktop', { viewport: { width: 1280, height: 900 } }],
+  [
+    'iphone',
+    {
+      viewport: IPHONE.viewport,
+      deviceScaleFactor: IPHONE.deviceScaleFactor,
+      isMobile: true,
+      hasTouch: true,
+      userAgent: IPHONE.userAgent,
+    },
+  ],
+] as const
+
+for (const [device, options] of EXPORTING) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test.describe(`导出中截图 ${device}（${scheme}）`, () => {
+      test.use({ ...options, colorScheme: scheme })
+
+      test('顶部与导出区的 Download GIF 在编码结束前显示转圈', async ({ page }) => {
+        await installHold(page)
+        await page.addInitScript(() => {
+          // 手机上不走分享，避免截图时弹出分享
+          Object.defineProperty(Navigator.prototype, 'canShare', { value: undefined })
+        })
+        await openStudio(page)
+        for (const [where, testId] of [
+          ['top', 'studio-export-gif-top'],
+          ['area', 'studio-export-gif'],
+        ] as const) {
+          await hold(page, true)
+          const button = page.getByTestId(testId)
+          await clickExport(page, testId)
+          await expect(button).toHaveAttribute('aria-busy', 'true')
+          await button.scrollIntoViewIfNeeded()
+          await shot(page, `${device}-${scheme}-exporting-${where}.png`)
+          await hold(page, false)
+          await expect(button).not.toHaveAttribute('aria-busy', 'true', { timeout: 60_000 })
+          // 换个参数，下一次重新导出而不是交回刚才的文件
+          await page.getByRole('button', { name: '16 beats' }).click()
+        }
+      })
+    })
+  }
 }
 
 test('同一帧里连点两次只导出一次', async ({ page }) => {

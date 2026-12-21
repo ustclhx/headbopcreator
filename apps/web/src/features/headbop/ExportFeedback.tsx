@@ -11,6 +11,7 @@ import {
   Toaster,
   toast,
 } from '@headbopcreator/ui'
+import { useEffect, useSyncExternalStore } from 'react'
 import { m } from '../../paraglide/messages.js'
 import type { Locale } from '../../paraglide/runtime.js'
 import { usePageLocale } from '../i18n/page-locale.ts'
@@ -24,20 +25,12 @@ interface DeliverOptions {
   format: string
   details: string | undefined
   locale: Locale
-  preview: (file: File) => void
   /** 状态行全文与导出后提示卡标题，按实际交付路线给出；分享结果出来后可能再更新一次 */
   note: (status: string, cardTitle: string) => void
 }
 
 /** 交付文件：手机能分享走分享面板，iOS 应用内浏览器给预览，其余照常下载（export-delivery.ts） */
-export async function deliverExport({
-  file,
-  format,
-  details,
-  locale,
-  preview,
-  note,
-}: DeliverOptions) {
+export async function deliverExport({ file, format, details, locale, note }: DeliverOptions) {
   const say = (lead: string, cardTitle: string) =>
     note(details ? `${lead} · ${details}` : lead, cardTitle)
   return deliverFile(navigator, file, {
@@ -77,7 +70,7 @@ export async function deliverExport({
         m.headbop_export_status_preview({ format }, { locale }),
         m.headbop_export_bridge_title_preview({}, { locale }),
       )
-      preview(f)
+      void openPreview(f, format)
     },
     // 分享面板确实打开过（保存或取消）才说「已打开分享」；手势失效时保持「已生成，点保存」
     shared: () =>
@@ -95,13 +88,57 @@ export interface ExportPreview {
   format: string
 }
 
-export default function ExportFeedback({
-  preview,
-  onClosePreview,
-}: {
-  preview: ExportPreview | null
-  onClosePreview: () => void
-}) {
+// 预览放在模块级小仓库里：交付时通知层可能还没挂上；替换、关闭与卸载时都回收视频的 blob: 地址
+let current: ExportPreview | null = null
+const listeners = new Set<() => void>()
+
+export function setPreview(next: ExportPreview | null) {
+  if (current?.src.startsWith('blob:')) URL.revokeObjectURL(current.src)
+  current = next
+  for (const listener of listeners) listener()
+}
+
+export const getPreview = () => current
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+async function openPreview(file: File, format: string) {
+  if (file.type.startsWith('video/')) {
+    setPreview({ src: URL.createObjectURL(file), kind: 'video', format })
+    return
+  }
+  const src = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+  setPreview({ src, kind: 'image', format })
+}
+
+/** 只用到闸门的失效通知，测试里可传普通对象 */
+interface GateLike {
+  onInvalidate?: (() => void) | undefined
+}
+
+export default function ExportFeedback({ gate }: { gate: GateLike }) {
+  const preview = useSyncExternalStore(subscribe, getPreview, () => null)
+  // 设置变了或工作台卸载：关掉还能分享旧文件的「保存」通知；卸载时一并关预览、回收地址
+  useEffect(() => {
+    const dismiss = () => toast.dismiss(EXPORT_TOAST_ID)
+    gate.onInvalidate = dismiss
+    return () => {
+      gate.onInvalidate = undefined
+      dismiss()
+      setPreview(null)
+    }
+  }, [gate])
+  const onClosePreview = () => setPreview(null)
   const locale = usePageLocale()
   return (
     <>

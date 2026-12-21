@@ -4,6 +4,7 @@ import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
 import { ScriptOnce, useLocation } from '@tanstack/react-router'
 import {
   type ChangeEvent,
+  type ComponentType,
   lazy,
   type PointerEvent,
   Suspense,
@@ -39,7 +40,6 @@ import {
   resolveCharacterId,
 } from './characters/index.ts'
 import { Chip, Group, Range } from './controls.tsx'
-import type { ExportPreview } from './ExportFeedback.tsx'
 import {
   BACKGROUNDS,
   type BackgroundId,
@@ -98,7 +98,11 @@ interface PhotoState {
 
 // 通知条、应用内预览与交付逻辑含动效库：第一次导出时才加载
 const loadFeedback = () => import('./ExportFeedback.tsx')
-const ExportFeedback = lazy(loadFeedback)
+// 分包加载失败时通知层不显示，交付由 deliver 退回直接下载，页面不报错
+const ExportFeedback = lazy(
+  (): Promise<{ default: ComponentType<{ gate: ExportGate<ExportFormat> }> }> =>
+    loadFeedback().catch(() => ({ default: () => null })),
+)
 
 type ExportFormat = 'gif' | Container | 'png'
 
@@ -151,7 +155,6 @@ export default function HeadbopStudio() {
   const [beatFlash, setBeatFlash] = useState(false)
   // 第一次导出时挂载通知条与预览层
   const [feedbackOn, setFeedbackOn] = useState(false)
-  const [preview, setPreview] = useState<ExportPreview | null>(null)
   const gateRef = useRef(new ExportGate<ExportFormat>())
   const detailsRef = useRef(new WeakMap<File, string>())
 
@@ -469,44 +472,34 @@ export default function HeadbopStudio() {
     })
   }
 
-  /** 交付文件：手机能分享走分享面板，iOS 应用内浏览器给预览，其余照常下载（export-delivery.ts） */
-  function deliver(format: ExportFormat, file: File) {
+  /**
+   * 交付文件：手机能分享走分享面板，iOS 应用内浏览器给预览，其余照常下载（ExportFeedback 懒加载）。
+   * 分包加载失败时退回原来的直接下载；交付之后才调 report（统计 studio_export）。
+   */
+  function deliver(format: ExportFormat, file: File, report?: () => void) {
     const label = FORMAT_LABEL[format]
-    void loadFeedback().then(({ deliverExport }) =>
-      deliverExport({
-        file,
-        format: label,
-        details: detailsRef.current.get(file),
-        locale,
-        preview: (f) => openPreview(f, label),
-        // 状态行与导出后提示卡按实际交付路线说（已开始下载、已打开分享、已打开预览）
-        note: (text, title) => {
-          setStatus(text)
-          setDoneTitle(title)
-        },
-      }),
-    )
-  }
-
-  async function openPreview(file: File, format: string) {
-    if (file.type.startsWith('video/')) {
-      setPreview({ src: URL.createObjectURL(file), kind: 'video', format })
-      return
+    const details = detailsRef.current.get(file)
+    // 状态行与导出后提示卡按实际交付路线说（已开始下载、已打开分享、已打开预览）
+    const note = (text: string, title?: string) => {
+      setStatus(text)
+      setDoneTitle(title)
     }
-    const src = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = () => reject(reader.error)
-      reader.readAsDataURL(file)
-    })
-    setPreview({ src, kind: 'image', format })
-  }
-
-  function closePreview() {
-    setPreview((p) => {
-      if (p?.src.startsWith('blob:')) URL.revokeObjectURL(p.src)
-      return null
-    })
+    loadFeedback().then(
+      ({ deliverExport }) => {
+        void deliverExport({ file, format: label, details, locale, note })
+        report?.()
+      },
+      () => {
+        const url = URL.createObjectURL(file)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = file.name
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(url), 4000)
+        note(`${m.headbop_export_downloaded({ format: label }, { locale })} · ${details}`)
+        report?.()
+      },
+    )
   }
 
   /**
@@ -534,8 +527,8 @@ export default function HeadbopStudio() {
     const file = new File([out.blob], out.name, { type: out.blob.type })
     detailsRef.current.set(file, out.details)
     gate.succeed(format, file, Date.now())
-    reportExport(format, out.withAudio)
-    deliver(format, file)
+    const { withAudio } = out
+    deliver(format, file, () => reportExport(format, withAudio))
   }
 
   const exportGif = () => runExport('gif', produceGif)
@@ -1168,8 +1161,17 @@ export default function HeadbopStudio() {
                 : 'This browser can’t add sound to videos, so videos and GIFs download without sound. Try a recent Chrome or Edge for sound.'}
             </p>
           )}
-          <p aria-live="polite" className="min-h-5 break-all text-caption text-muted-foreground">
-            {status}
+          <p
+            aria-live="polite"
+            className="flex min-h-5 flex-wrap gap-x-1 text-caption text-muted-foreground"
+          >
+            {/* 状态与参数分组：窄屏状态独占一行；尺寸、帧数、大小各自不断开，分隔点跟在前一组后面 */}
+            {status.split(' · ').map((part, i, all) => (
+              <span key={part} className={i ? 'whitespace-nowrap' : 'basis-full sm:basis-auto'}>
+                {part}
+                {i < all.length - 1 && ' ·'}
+              </span>
+            ))}
           </p>
           {exported && !bridgeDismissed && (
             <PostExportCard
@@ -1180,7 +1182,7 @@ export default function HeadbopStudio() {
           )}
           {feedbackOn && (
             <Suspense fallback={null}>
-              <ExportFeedback preview={preview} onClosePreview={closePreview} />
+              <ExportFeedback gate={gateRef.current} />
             </Suspense>
           )}
           <ShareEarn
