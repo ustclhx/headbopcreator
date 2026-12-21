@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { m } from '../../paraglide/messages.js'
 import { PostExportCard } from './PostExportCard.tsx'
 
 const getHeadbopIdentity = vi.fn()
@@ -81,5 +82,19 @@ describe('PostExportCard', () => {
     render(<PostExportCard aiOpen onDismiss={onDismiss} />)
     fireEvent.click(await screen.findByTestId('post-export-dismiss'))
     expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('标题按交付路线：分享路线显示传入的标题，没传时按下载说', async () => {
+    getHeadbopIdentity.mockResolvedValue({ identity: 'member' })
+    const shared = m.headbop_export_bridge_title_shared()
+    const view = render(<PostExportCard aiOpen title={shared} onDismiss={noop} />)
+    const card = await screen.findByTestId('post-export-card')
+    expect(card.textContent).toContain(shared)
+    expect(card.textContent).not.toContain(m.headbop_export_bridge_title())
+    view.unmount()
+    render(<PostExportCard aiOpen onDismiss={noop} />)
+    expect((await screen.findByTestId('post-export-card')).textContent).toContain(
+      m.headbop_export_bridge_title(),
+    )
   })
 })

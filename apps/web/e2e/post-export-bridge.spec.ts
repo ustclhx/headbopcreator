@@ -2,7 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, type Page, type Request, test } from '@playwright/test'
-import { fixtureDb, hydrated, message, register, simulateClientIp } from './fixtures.ts'
+import {
+  fillMessage,
+  fixtureDb,
+  hydrated,
+  message,
+  register,
+  simulateClientIp,
+} from './fixtures.ts'
 import { stubTurnstile } from './turnstile.ts'
 
 /**
@@ -173,7 +180,9 @@ test('封禁账号（会话仍在）导出成功但不显示卡片', async ({ pa
     await openStudio(page)
     await exportGif(page)
     await expect.poll(() => state.identity, { timeout: 30_000 }).toBeGreaterThan(0)
-    await expect(page.locator('p[aria-live="polite"]').first()).toContainText('GIF saved')
+    await expect(page.locator('p[aria-live="polite"]').first()).toContainText(
+      fillMessage(message('headbop_export_downloaded'), { format: 'GIF' }),
+    )
     // 给卡片留出出现的时间，仍不应出现
     await page.waitForTimeout(1500)
     await expect(page.getByTestId('post-export-card')).toHaveCount(0)
