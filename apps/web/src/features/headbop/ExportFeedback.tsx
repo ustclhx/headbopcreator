@@ -9,9 +9,49 @@ import {
   DialogHeader,
   DialogTitle,
   Toaster,
+  toast,
 } from '@headbopcreator/ui'
 import { m } from '../../paraglide/messages.js'
+import type { Locale } from '../../paraglide/runtime.js'
 import { usePageLocale } from '../i18n/page-locale.ts'
+import { deliverFile, downloadFile } from './export-delivery.ts'
+
+// 同一条通知反复更新，连点不会叠出好几条
+const EXPORT_TOAST_ID = 'headbop-export'
+
+/** 交付文件：手机能分享走分享面板，iOS 应用内浏览器给预览，其余照常下载（export-delivery.ts） */
+export function deliverExport(
+  file: File,
+  format: string,
+  details: string | undefined,
+  locale: Locale,
+  preview: (file: File) => void,
+) {
+  return deliverFile(navigator, file, {
+    download: downloadFile,
+    downloaded: () =>
+      toast.success(m.headbop_export_downloaded({ format }, { locale }), {
+        id: EXPORT_TOAST_ID,
+        description: details,
+      }),
+    ready: (_f, save) =>
+      toast.success(m.headbop_export_ready({ format }, { locale }), {
+        id: EXPORT_TOAST_ID,
+        description: m.headbop_export_share_hint({}, { locale }),
+        // 保存入口一直留着，直到用户关掉
+        duration: Number.POSITIVE_INFINITY,
+        action: {
+          label: m.headbop_export_save({}, { locale }),
+          // 不随点击关闭：取消了分享面板还能再点一次
+          onClick: (e) => {
+            e.preventDefault()
+            save()
+          },
+        },
+      }),
+    preview,
+  })
+}
 
 export interface ExportPreview {
   /** 图片用 data: 地址（应用内浏览器长按保存 blob: 图片不可靠），视频用 blob: 地址 */

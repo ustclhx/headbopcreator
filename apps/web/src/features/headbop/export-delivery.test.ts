@@ -2,12 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   type DeliveryUi,
   deliverFile,
-  ExportGate,
   isIosInAppBrowser,
   type NavigatorLike,
-  REPEAT_MS,
   saveRoute,
 } from './export-delivery.ts'
+import { ExportGate, REPEAT_MS } from './export-gate.ts'
 
 const IPHONE_SAFARI =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'

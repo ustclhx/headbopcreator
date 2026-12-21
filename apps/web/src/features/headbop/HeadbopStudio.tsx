@@ -1,6 +1,6 @@
 // Headbop 工作台：Canvas 预览 + 控制面板 + 导出（GIF / WebM / PNG / 分享链接）。
 // SSR 安全：首渲染只读路由里的查询串，不碰 window/document；Canvas 在 effect 里启动。
-import { Button, cn, Input, Switch, Tabs, TabsItem, toast } from '@headbopcreator/ui'
+import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
 import { ScriptOnce, useLocation } from '@tanstack/react-router'
 import {
   type ChangeEvent,
@@ -53,7 +53,7 @@ import {
   STYLES,
   type StyleId,
 } from './engine.ts'
-import { deliverFile, downloadFile, ExportGate } from './export-delivery.ts'
+import { ExportGate } from './export-gate.ts'
 import { encodeGif } from './gif.ts'
 import { startGoogleSignIn } from './google-sign-in.ts'
 import { PostExportCard } from './PostExportCard.tsx'
@@ -96,8 +96,9 @@ interface PhotoState {
   body: boolean
 }
 
-// 通知条与应用内预览含动效库：第一次导出时才加载
-const ExportFeedback = lazy(() => import('./ExportFeedback.tsx'))
+// 通知条、应用内预览与交付逻辑含动效库：第一次导出时才加载
+const loadFeedback = () => import('./ExportFeedback.tsx')
+const ExportFeedback = lazy(loadFeedback)
 
 type ExportFormat = 'gif' | Container | 'png'
 
@@ -116,9 +117,6 @@ interface Produced {
   status: string
   details: string
 }
-
-// 同一条通知反复更新，连点不会叠出好几条
-const EXPORT_TOAST_ID = 'headbop-export'
 
 function pickVideoMime() {
   if (typeof MediaRecorder === 'undefined') return null
@@ -474,30 +472,11 @@ export default function HeadbopStudio() {
   /** 交付文件：手机能分享走分享面板，iOS 应用内浏览器给预览，其余照常下载（export-delivery.ts） */
   function deliver(format: ExportFormat, file: File) {
     const label = FORMAT_LABEL[format]
-    void deliverFile(navigator, file, {
-      download: downloadFile,
-      downloaded: (f) =>
-        toast.success(m.headbop_export_downloaded({ format: label }, { locale }), {
-          id: EXPORT_TOAST_ID,
-          description: detailsRef.current.get(f),
-        }),
-      ready: (_f, save) =>
-        toast.success(m.headbop_export_ready({ format: label }, { locale }), {
-          id: EXPORT_TOAST_ID,
-          description: m.headbop_export_share_hint({}, { locale }),
-          // 保存入口一直留着，直到用户关掉
-          duration: Number.POSITIVE_INFINITY,
-          action: {
-            label: m.headbop_export_save({}, { locale }),
-            // 不随点击关闭：取消了分享面板还能再点一次
-            onClick: (e) => {
-              e.preventDefault()
-              save()
-            },
-          },
-        }),
-      preview: (f) => void openPreview(f, label),
-    })
+    void loadFeedback().then(({ deliverExport }) =>
+      deliverExport(file, label, detailsRef.current.get(file), locale, (f) =>
+        openPreview(f, label),
+      ),
+    )
   }
 
   async function openPreview(file: File, format: string) {
