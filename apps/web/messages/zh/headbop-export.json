@@ -6,5 +6,17 @@
   "headbop_export_bridge_sign_in": "用 Google 登录试试 AI",
   "headbop_export_bridge_sign_in_note": "符合条件的新账号可领 {credits} 个免费 AI 积分。",
   "headbop_export_bridge_open_ai": "打开 AI 工作室",
-  "headbop_export_png_failed": "无法导出 PNG，请重试。"
+  "headbop_export_png_failed": "无法导出 PNG，请重试。",
+  "headbop_export_toast_region": "通知（{hotkey}）",
+  "headbop_export_toast_announcement": "通知",
+  "headbop_export_toast_close": "关闭通知",
+  "headbop_export_downloaded": "已开始下载 {format}",
+  "headbop_export_ready": "{format} 已生成",
+  "headbop_export_share_hint": "点「保存」，再选择保存位置。",
+  "headbop_export_save": "保存",
+  "headbop_export_preview_title": "保存你的 {format}",
+  "headbop_export_preview_image_hint": "长按图片，选择「存储到“照片”」。",
+  "headbop_export_preview_video_hint": "请从「•••」或「分享」菜单用 Safari 打开此页，再下载视频。",
+  "headbop_export_preview_done": "完成",
+  "headbop_export_preview_alt": "{format} 预览"
 }

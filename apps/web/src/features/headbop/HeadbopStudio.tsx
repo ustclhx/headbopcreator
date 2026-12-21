@@ -1,10 +1,12 @@
 // Headbop 工作台：Canvas 预览 + 控制面板 + 导出（GIF / WebM / PNG / 分享链接）。
 // SSR 安全：首渲染只读路由里的查询串，不碰 window/document；Canvas 在 effect 里启动。
-import { Button, cn, Input, Switch, Tabs, TabsItem } from '@headbopcreator/ui'
+import { Button, cn, Input, Switch, Tabs, TabsItem, toast } from '@headbopcreator/ui'
 import { ScriptOnce, useLocation } from '@tanstack/react-router'
 import {
   type ChangeEvent,
+  lazy,
   type PointerEvent,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -37,6 +39,7 @@ import {
   resolveCharacterId,
 } from './characters/index.ts'
 import { Chip, Group, Range } from './controls.tsx'
+import type { ExportPreview } from './ExportFeedback.tsx'
 import {
   BACKGROUNDS,
   type BackgroundId,
@@ -50,6 +53,7 @@ import {
   STYLES,
   type StyleId,
 } from './engine.ts'
+import { deliverFile, downloadFile, ExportGate } from './export-delivery.ts'
 import { encodeGif } from './gif.ts'
 import { startGoogleSignIn } from './google-sign-in.ts'
 import { PostExportCard } from './PostExportCard.tsx'
@@ -92,16 +96,29 @@ interface PhotoState {
   body: boolean
 }
 
-function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 4000)
+// 通知条与应用内预览含动效库：第一次导出时才加载
+const ExportFeedback = lazy(() => import('./ExportFeedback.tsx'))
+
+type ExportFormat = 'gif' | Container | 'png'
+
+const FORMAT_LABEL: Record<ExportFormat, string> = {
+  gif: 'GIF',
+  png: 'PNG',
+  webm: 'WebM',
+  mp4: 'MP4',
 }
+
+/** 一次导出产出的文件；status 写进导出区，details 作为下载通知的说明 */
+interface Produced {
+  blob: Blob
+  name: string
+  withAudio: boolean
+  status: string
+  details: string
+}
+
+// 同一条通知反复更新，连点不会叠出好几条
+const EXPORT_TOAST_ID = 'headbop-export'
 
 function pickVideoMime() {
   if (typeof MediaRecorder === 'undefined') return null
@@ -128,12 +145,17 @@ export default function HeadbopStudio() {
   const [canMp4, setCanMp4] = useState(false)
   // 首轮按能写音轨处理，挂载后探测；不支持时导出区改说明为无声
   const [canAudio, setCanAudio] = useState(true)
-  const [busy, setBusy] = useState<null | 'gif' | Container | 'png'>(null)
+  const [busy, setBusy] = useState<null | ExportFormat>(null)
   const [status, setStatus] = useState('')
   // 本次页面免费导出成功过（文件已下载）；关闭提示卡后不再出现
   const [exported, setExported] = useState(false)
   const [bridgeDismissed, setBridgeDismissed] = useState(false)
   const [beatFlash, setBeatFlash] = useState(false)
+  // 第一次导出时挂载通知条与预览层
+  const [feedbackOn, setFeedbackOn] = useState(false)
+  const [preview, setPreview] = useState<ExportPreview | null>(null)
+  const gateRef = useRef(new ExportGate<ExportFormat>())
+  const detailsRef = useRef(new WeakMap<File, string>())
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const miniRef = useRef<HTMLCanvasElement>(null)
@@ -233,6 +255,22 @@ export default function HeadbopStudio() {
   })
   const soundRef = useRef(sound)
   soundRef.current = sound
+
+  // 画面、时长或声音变了，之前导出的文件不再对应当前设置：再点就重新导出
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 这些值只作为失效信号
+  useEffect(() => {
+    gateRef.current.invalidate()
+  }, [
+    settings,
+    mode,
+    photo,
+    exportBeats,
+    sound.choice,
+    sound.file,
+    sound.startSec,
+    sound.offsetMs,
+    sound.volume,
+  ])
 
   useEffect(() => {
     void canEncodeAudioTrack().then(setCanAudio)
@@ -419,7 +457,7 @@ export default function HeadbopStudio() {
    * pvuv 的 studio_export：文件已经下载才发，每次导出一次。audio 记写进文件的声音：
    * GIF、PNG 与没录进声音的视频都是 none，上传的音乐是 upload，内置节拍是 builtin。
    */
-  function reportExport(format: 'gif' | Container | 'png', withAudio: boolean) {
+  function reportExport(format: ExportFormat, withAudio: boolean) {
     setExported(true)
     trackPvuvEvent('studio_export', {
       format,
@@ -433,8 +471,89 @@ export default function HeadbopStudio() {
     })
   }
 
-  async function exportGif() {
-    setBusy('gif')
+  /** 交付文件：手机能分享走分享面板，iOS 应用内浏览器给预览，其余照常下载（export-delivery.ts） */
+  function deliver(format: ExportFormat, file: File) {
+    const label = FORMAT_LABEL[format]
+    void deliverFile(navigator, file, {
+      download: downloadFile,
+      downloaded: (f) =>
+        toast.success(m.headbop_export_downloaded({ format: label }, { locale }), {
+          id: EXPORT_TOAST_ID,
+          description: detailsRef.current.get(f),
+        }),
+      ready: (_f, save) =>
+        toast.success(m.headbop_export_ready({ format: label }, { locale }), {
+          id: EXPORT_TOAST_ID,
+          description: m.headbop_export_share_hint({}, { locale }),
+          // 保存入口一直留着，直到用户关掉
+          duration: Number.POSITIVE_INFINITY,
+          action: {
+            label: m.headbop_export_save({}, { locale }),
+            // 不随点击关闭：取消了分享面板还能再点一次
+            onClick: (e) => {
+              e.preventDefault()
+              save()
+            },
+          },
+        }),
+      preview: (f) => void openPreview(f, label),
+    })
+  }
+
+  async function openPreview(file: File, format: string) {
+    if (file.type.startsWith('video/')) {
+      setPreview({ src: URL.createObjectURL(file), kind: 'video', format })
+      return
+    }
+    const src = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(file)
+    })
+    setPreview({ src, kind: 'image', format })
+  }
+
+  function closePreview() {
+    setPreview((p) => {
+      if (p?.src.startsWith('blob:')) URL.revokeObjectURL(p.src)
+      return null
+    })
+  }
+
+  /**
+   * 所有导出入口的公共流程：同步上锁防连点；刚导出过同一格式就再交一次那份文件；
+   * 真正产出文件才统计一次 studio_export。
+   */
+  async function runExport(format: ExportFormat, produce: () => Promise<Produced | null>) {
+    const gate = gateRef.current
+    const decision = gate.begin(format, Date.now())
+    if (decision.kind === 'busy') return
+    setFeedbackOn(true)
+    if (decision.kind === 'repeat') {
+      deliver(format, decision.file)
+      return
+    }
+    setBusy(format)
+    let out: Produced | null = null
+    try {
+      out = await produce()
+    } finally {
+      gate.end()
+      setBusy(null)
+    }
+    if (!out) return
+    const file = new File([out.blob], out.name, { type: out.blob.type })
+    detailsRef.current.set(file, out.details)
+    gate.succeed(format, file, Date.now())
+    reportExport(format, out.withAudio)
+    setStatus(out.status)
+    deliver(format, file)
+  }
+
+  const exportGif = () => runExport('gif', produceGif)
+
+  async function produceGif(): Promise<Produced | null> {
     setStatus('Creating GIF…')
     try {
       const sc = sceneRef.current!
@@ -462,15 +581,17 @@ export default function HeadbopStudio() {
         },
         (r) => setStatus(`Creating GIF… ${Math.round(r * 100)}%`),
       )
-      download(blob, `${baseName}.gif`)
-      reportExport('gif', false)
-      setStatus(
-        `GIF saved · ${w} × ${h} px · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB${sound.choice === 'mute' ? '' : ' · no sound'}`,
-      )
+      const details = `${w} × ${h} px · ${n} frames · ${(blob.size / 1024).toFixed(0)} KB${sound.choice === 'mute' ? '' : ' · no sound'}`
+      return {
+        blob,
+        name: `${baseName}.gif`,
+        withAudio: false,
+        status: `GIF saved · ${details}`,
+        details,
+      }
     } catch {
       setStatus('Couldn’t export GIF. Try again or use another browser.')
-    } finally {
-      setBusy(null)
+      return null
     }
   }
 
@@ -484,7 +605,9 @@ export default function HeadbopStudio() {
     })
   }
 
-  async function exportClip(container: Container) {
+  const exportClip = (container: Container) => runExport(container, () => produceClip(container))
+
+  async function produceClip(container: Container): Promise<Produced | null> {
     const label = container === 'mp4' ? 'MP4' : 'WebM'
     const base = sceneRef.current!
     // 视频没有透明通道：透明背景换成白底
@@ -498,7 +621,6 @@ export default function HeadbopStudio() {
     const whiteNote = base.bg === 'transparent' ? ' (white background)' : ''
     // 优先离线逐帧编码：帧数、帧间隔与时长固定，不受设备忙或切后台影响；声音一起写进去
     if (canEncodeOffline()) {
-      setBusy(container)
       try {
         setStatus(`Creating ${label}…`)
         const audio = await sound.renderForExport(audioSeconds)
@@ -514,12 +636,16 @@ export default function HeadbopStudio() {
           onProgress: (r) => setStatus(`Creating ${label}… ${Math.round(r * 100)}%`),
         })
         if (result) {
-          download(result.blob, `${baseName}.${container}`)
-          reportExport(container, Boolean(audio && result.withAudio))
           const silent =
             audio && !result.withAudio ? ' · no sound (this browser can’t export audio)' : ''
-          setStatus(`${label} saved · ${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`)
-          return
+          const details = `${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`
+          return {
+            blob: result.blob,
+            name: `${baseName}.${container}`,
+            withAudio: Boolean(audio && result.withAudio),
+            status: `${label} saved · ${details}`,
+            details,
+          }
         }
       } catch {
         setStatus(
@@ -527,14 +653,12 @@ export default function HeadbopStudio() {
             ? 'Couldn’t export MP4. Try WebM or GIF instead.'
             : 'Couldn’t export WebM. Try GIF instead.',
         )
-        return
-      } finally {
-        setBusy(null)
+        return null
       }
     }
     if (container === 'mp4') {
       setStatus('This browser can’t export MP4. Try WebM or GIF instead.')
-      return
+      return null
     }
     // 不支持 WebCodecs 的浏览器：退回实时录制（无声）
     const mime = pickVideoMime()
@@ -543,9 +667,8 @@ export default function HeadbopStudio() {
       setStatus(
         'This browser can’t export WebM. Try Chrome, Edge, or Firefox—or download a GIF instead.',
       )
-      return
+      return null
     }
-    setBusy('webm')
     try {
       const canvas = document.createElement('canvas')
       canvas.width = size.w
@@ -614,27 +737,32 @@ export default function HeadbopStudio() {
         setStatus(
           'WebM export stopped because the tab was hidden. Keep this tab open and try again.',
         )
-        return
+        return null
       }
       // 实际耗时远超片长说明推帧严重落后，视频会卡顿变慢：不下载
       const blob = new Blob(chunks, { type: 'video/webm' })
       if (pushed < total || maxGap > 100 || elapsed > seconds * 1.5 || blob.size === 0) {
         setStatus('Couldn’t export WebM smoothly. Try again or download a GIF instead.')
-        return
+        return null
       }
-      download(blob, `${baseName}.webm`)
-      reportExport('webm', false)
       const silent = sound.choice === 'mute' ? '' : ' · no sound (this browser can’t export audio)'
-      setStatus(`WebM saved · ${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`)
+      const details = `${beats} beats · ${seconds.toFixed(1)}s${whiteNote}${silent}`
+      return {
+        blob,
+        name: `${baseName}.webm`,
+        withAudio: false,
+        status: `WebM saved · ${details}`,
+        details,
+      }
     } catch {
       setStatus('Couldn’t export WebM. Try GIF instead.')
-    } finally {
-      setBusy(null)
+      return null
     }
   }
 
-  async function exportPng() {
-    setBusy('png')
+  const exportPng = () => runExport('png', producePng)
+
+  async function producePng(): Promise<Produced | null> {
     try {
       const sc = sceneRef.current!
       const canvas = document.createElement('canvas')
@@ -647,13 +775,16 @@ export default function HeadbopStudio() {
       })
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
       if (!blob) throw new Error('png')
-      download(blob, `${baseName}-sticker.png`)
-      reportExport('png', false)
-      setStatus('PNG sticker saved')
+      return {
+        blob,
+        name: `${baseName}-sticker.png`,
+        withAudio: false,
+        status: 'PNG sticker saved',
+        details: '1024 × 1024 px',
+      }
     } catch {
       setStatus(m.headbop_export_png_failed({}, { locale }))
-    } finally {
-      setBusy(null)
+      return null
     }
   }
 
@@ -746,8 +877,9 @@ export default function HeadbopStudio() {
               type="button"
               variant="primary"
               className="ml-auto font-bold"
+              data-testid="studio-export-gif-top"
               disabled={busy !== null}
-              aria-busy={busy === 'gif'}
+              loading={busy === 'gif'}
               onClick={exportGif}
             >
               Download GIF
@@ -981,7 +1113,7 @@ export default function HeadbopStudio() {
               variant="outline"
               data-testid="studio-export-gif"
               disabled={busy !== null}
-              aria-busy={busy === 'gif'}
+              loading={busy === 'gif'}
               onClick={exportGif}
             >
               Download GIF
@@ -991,7 +1123,7 @@ export default function HeadbopStudio() {
               variant="secondary"
               data-testid="studio-export-png"
               disabled={busy !== null}
-              aria-busy={busy === 'png'}
+              loading={busy === 'png'}
               onClick={exportPng}
             >
               PNG sticker
@@ -1029,7 +1161,7 @@ export default function HeadbopStudio() {
               type="button"
               variant="secondary"
               disabled={busy !== null}
-              aria-busy={busy === 'webm'}
+              loading={busy === 'webm'}
               onClick={() => exportClip('webm')}
             >
               Download WebM
@@ -1039,7 +1171,7 @@ export default function HeadbopStudio() {
                 type="button"
                 variant="secondary"
                 disabled={busy !== null}
-                aria-busy={busy === 'mp4'}
+                loading={busy === 'mp4'}
                 onClick={() => exportClip('mp4')}
               >
                 Download MP4
@@ -1058,6 +1190,11 @@ export default function HeadbopStudio() {
           </p>
           {exported && !bridgeDismissed && (
             <PostExportCard aiOpen={AI_OPEN} onDismiss={() => setBridgeDismissed(true)} />
+          )}
+          {feedbackOn && (
+            <Suspense fallback={null}>
+              <ExportFeedback preview={preview} onClosePreview={closePreview} />
+            </Suspense>
           )}
           <ShareEarn
             text="I made a headbop animation with Headbop Creator"
