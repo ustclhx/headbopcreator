@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/generate-crawler-files.ts && vite dev",
-    "build": "node scripts/generate-crawler-files.ts && vite build && node scripts/inline-critical-css.mjs && node scripts/check-home-bundle.mjs && node scripts/check-client-server-only.mjs",
-    "deploy:staging": "node scripts/generate-crawler-files.ts && CLOUDFLARE_ENV=staging vite build && wrangler deploy",
+    "dev": "vite dev",
+    "build": "vite build && node scripts/inline-critical-css.mjs && node scripts/check-home-bundle.mjs && node scripts/check-client-server-only.mjs",
+    "deploy:staging": "CLOUDFLARE_ENV=staging vite build && wrangler deploy",
     "preview": "vite preview",
     "seed:headbop": "node --experimental-strip-types scripts/seed-headbop.ts",
     "check:links": "node scripts/check-links.mjs",
