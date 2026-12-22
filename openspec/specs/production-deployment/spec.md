@@ -16,6 +16,10 @@
 - **WHEN** 指定的提交不在 main 历史上
 - **THEN** 流水线失败，生产数据库与 Worker 均不变
 
+#### Scenario: 本站未运行手动预发
+- **WHEN** 手动选择 main 上已通过 CI 但没有预发记录的提交，并由审批人批准
+- **THEN** 流水线不要求预发成功记录，开始生产迁移与部署
+
 #### Scenario: 未获审批
 - **WHEN** 手动触发工作流但 production environment 审批未通过
 - **THEN** 流水线不获取生产凭据，也不执行迁移或部署
@@ -63,10 +67,14 @@
 - **THEN** 首页与定价页返回 200 且渲染主要内容，生产数据库中没有冒烟产生的用户或订单
 
 ### Requirement: 生产与 staging 凭据和资源隔离
-生产 MUST 使用独立的 Neon 项目、Hyperdrive、KV、Queues、Workflows、R2 与限流命名空间，MUST NOT 复用 staging 的数据库、资源 ID 或 secrets。生产迁移凭据 MUST 只存在于 `production` environment，PR 与 staging 流水线 MUST NOT 获得。
+生产 MUST 使用独立的 Neon 项目、Hyperdrive、KV、Queues、Workflows、R2 与限流命名空间；仓库带预发时 MUST NOT 复用 staging 的数据库、资源 ID 或 secrets。生产迁移凭据 MUST 只存在于 `production` environment，PR 流水线与 staging 流水线（如有）MUST NOT 获得。
 
 #### Scenario: PR 流水线
 - **WHEN** 一个 PR 或 main → staging 发布运行
+- **THEN** 其作业环境中不存在生产数据库凭据，也无法部署生产 Worker
+
+#### Scenario: 不带预发项目的 PR 流水线
+- **WHEN** 不带预发的项目运行 PR 或 main CI
 - **THEN** 其作业环境中不存在生产数据库凭据，也无法部署生产 Worker
 
 ### Requirement: 生产数据库备份与恢复演练
