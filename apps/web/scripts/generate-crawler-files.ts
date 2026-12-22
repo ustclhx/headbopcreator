@@ -1,8 +1,7 @@
 // 从 src/features/headbop/content.ts 生成 robots.txt、llms.txt、llms-full.txt、sitemap.xml 与 IndexNow 密钥文件，
-// 写入 public/（构建与开发前运行）。正文只在 content.ts 维护一份，这里只负责排版。
+// 写入 public/（由 Vite 插件在开发与构建启动时生成）。正文只在 content.ts 维护一份，这里只负责排版。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { isMain } from '../../../scripts/lib/is-main.mjs'
 import { CHARACTERS } from '../src/features/headbop/characters/index.ts'
 import {
   CONTACT_EMAIL,
@@ -154,7 +153,7 @@ export function sitemapXml(): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
 }
 
-if (isMain(import.meta.url)) {
+export function writeCrawlerFiles(): string[] {
   const dir = fileURLToPath(new URL('../public/', import.meta.url))
   mkdirSync(dir, { recursive: true })
   const files: Record<string, string> = {
@@ -165,5 +164,18 @@ if (isMain(import.meta.url)) {
     [`${INDEXNOW_KEY}.txt`]: INDEXNOW_KEY,
   }
   for (const [name, body] of Object.entries(files)) writeFileSync(`${dir}${name}`, body)
-  console.log(`crawler files: ${Object.keys(files).join(', ')}`)
+  return Object.keys(files)
+}
+
+/**
+ * 挂在 sitePlugins 里，任何 Vite 启动或构建（含 e2e 直接调用的 `vite dev --config …`）都先生成，
+ * 不依赖调用方记得先跑脚本。
+ */
+export function crawlerFiles() {
+  return {
+    name: 'headbop:crawler-files',
+    config() {
+      writeCrawlerFiles()
+    },
+  }
 }

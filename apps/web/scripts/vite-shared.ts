@@ -19,6 +19,7 @@ import { APP_AREA_PREFIXES } from '../src/features/i18n/app-area.ts'
 import { isPrerenderedPath, prerenderEntryPages } from '../src/features/marketing/prerender.ts'
 import { clientPureSchemas } from './client-pure-schemas.ts'
 import { clientTemplateConfig } from './client-template-config.ts'
+import { crawlerFiles } from './generate-crawler-files.ts'
 import { activeLocales, i18nMessages } from './i18n-project.ts'
 import { publicReadFunctionIds } from './public-read-function-ids.ts'
 import { webAlias } from './web-alias.ts'
@@ -77,6 +78,8 @@ export function sitePlugins(serverEntry?: string, target: PluginTarget = 'cloudf
   const { i18n, marketing } = templateConfig
   const locales = activeLocales(i18n)
   return [
+    // public/ 下的站点地图、robots 与 llms.txt
+    crawlerFiles(),
     webAlias(),
     mediabunnyNoNode(),
     // 公开读取函数 ID 集合：沿用框架默认函数 ID，构建时注入供语言中间件精确查表
