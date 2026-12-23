@@ -19,6 +19,8 @@ test('public pricing describes unavailable payments without a checkout success',
   page,
 }) => {
   await page.goto('/pricing')
+  // 冷缓存时积分包要等水合后重读（pricing.server.ts），dev 服务器水合本身就可能接近断言超时
+  await hydrated(page)
   // 首屏标题随套餐分组变化（订阅与积分包 / 只有订阅 / 只有积分包），只断言 h1 存在
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   // 本站定价页只卖积分包（routes/pricing.tsx 用 features/headbop/pricing-packs.tsx，没有模板的套餐卡与 FAQ）。
