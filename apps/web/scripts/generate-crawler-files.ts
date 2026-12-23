@@ -2,6 +2,7 @@
 // 写入 public/（由 Vite 插件在开发与构建启动时生成）。正文只在 content.ts 维护一份，这里只负责排版。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { indexNowKey } from '@headbopcreator/config'
 import { CHARACTERS } from '../src/features/headbop/characters/index.ts'
 import {
   CONTACT_EMAIL,
@@ -156,12 +157,15 @@ export function sitemapXml(): string {
 export function writeCrawlerFiles(): string[] {
   const dir = fileURLToPath(new URL('../public/', import.meta.url))
   mkdirSync(dir, { recursive: true })
+  // 本站静态部署也要能验证密钥，和生产提交脚本共用格式校验。
+  const key = indexNowKey({ INDEXNOW_KEY })
+  if (!key) throw new Error('请检查 content.ts 中的 IndexNow 密钥格式')
   const files: Record<string, string> = {
     'robots.txt': robotsTxt(),
     'llms.txt': llmsTxt(),
     'llms-full.txt': llmsFullTxt(),
     'sitemap.xml': sitemapXml(),
-    [`${INDEXNOW_KEY}.txt`]: INDEXNOW_KEY,
+    [`${key}.txt`]: key,
   }
   for (const [name, body] of Object.entries(files)) writeFileSync(`${dir}${name}`, body)
   return Object.keys(files)

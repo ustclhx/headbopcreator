@@ -15,7 +15,6 @@ const publicPaths = [
   '/sitemap.xml',
   '/robots.txt',
   '/llms.txt',
-  '/indexnow.txt',
   '/guides/',
   '/guides/$slug',
 ]
@@ -52,7 +51,6 @@ function mockRouteTree() {
       '/sitemap.xml',
       '/robots.txt',
       '/llms.txt',
-      '/indexnow.txt',
       '/guides/',
       '/guides/$slug',
     ]

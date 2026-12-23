@@ -153,7 +153,9 @@ test('地图发布过滤、robots 与 构建期 PNG 输出', async ({ request })
   }
   for (const path of ['/app', '/admin', '/api', 'draft-example', 'scheduled-example'])
     expect(xml).not.toContain(path)
-  const rules = await (await request.get('/robots.txt')).text()
+  const robots = await request.get('/robots.txt')
+  expect(robots.status()).toBe(200)
+  const rules = await robots.text()
   for (const path of ['/app', '/admin', '/api']) expect(rules).toContain(`Disallow: ${path}`)
   expect(/^Sitemap: https?:\/\/[^/]+\/sitemap-gallery\.xml$/m.test(rules)).toBe(
     Object.hasOwn(templateConfig.plugins, 'studio'),
