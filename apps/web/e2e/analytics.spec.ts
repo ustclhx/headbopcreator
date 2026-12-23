@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { CREDIT_PACKS } from '@headbopcreator/billing'
 import { expect, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
+import { INDEXNOW_KEY } from '../src/features/headbop/content.ts'
 import { fixtureDb, hydrated, loginOtp, message, register, simulateClientIp } from './fixtures.ts'
 import { localePath, otherLocales } from './locales.ts'
 import { stubTurnstile } from './turnstile.ts'
@@ -76,7 +77,12 @@ test('未配置 Plausible 时公开页没有分析脚本，站点资源可用', 
   expect(llmsText.startsWith(`# ${templateConfig.app.name}\n`)).toBe(true)
   expect(llmsText).toMatch(/^## \S/m)
   expect(llmsText).toContain(`](${templateConfig.app.url}/)`)
+  expect((await request.get('/llms-full.txt')).status()).toBe(200)
+  const keyFile = await request.get(`/${INDEXNOW_KEY}.txt`)
+  expect(keyFile.status()).toBe(200)
+  expect((await keyFile.text()) === INDEXNOW_KEY).toBe(true)
   expect((await request.get('/indexnow.txt')).status()).toBe(404)
+  expect((await request.get('/unknown-indexnow-key.txt')).status()).toBe(404)
 })
 
 test('答案页结论置顶并输出 FAQ 结构化数据，进入站点地图', async ({ page, request }) => {
