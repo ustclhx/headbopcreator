@@ -89,7 +89,10 @@ export function analyticsHeadScripts(
 ) {
   return [
     ...(plausible && !NOT_TRACKED.test(pathname) ? [plausibleScript(plausible)] : []),
-    ...(isAppAreaPath(pathname) || !beaconAllowed || !config.analytics.cloudflareToken.trim()
+    ...(import.meta.env.INCLUDE_CF_BEACON === false ||
+    isAppAreaPath(pathname) ||
+    !beaconAllowed ||
+    !config.analytics.cloudflareToken.trim()
       ? []
       : [
           { children: cloudflareGuardScript() },

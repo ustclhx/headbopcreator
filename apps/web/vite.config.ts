@@ -71,6 +71,22 @@ export default defineConfig(({ command }) => {
     define: {
       __APP_VERSION__: JSON.stringify(appVersion),
     },
+    environments: {
+      client: {
+        define: {
+          // 只在构建时裁掉配置未启用的统计脚本和拦截器。开发服务器可在测试中覆写模板配置。
+          ...(command === 'build' && {
+            'import.meta.env.INCLUDE_POSTHOG': templateConfig.features.analytics === 'posthog',
+            'import.meta.env.INCLUDE_CLARITY': Boolean(
+              templateConfig.analytics.clarityProjectId.trim(),
+            ),
+            'import.meta.env.INCLUDE_CF_BEACON': Boolean(
+              templateConfig.analytics.cloudflareToken.trim(),
+            ),
+          }),
+        },
+      },
+    },
     plugins: [
       ogImages(),
       // SSR 由 workerd 执行：Cloudflare 插件接管 Vite 的 ssr 环境

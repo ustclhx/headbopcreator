@@ -45,7 +45,9 @@ function trackingAllowed(): boolean {
 function providerAllowed(): boolean {
   const { analytics } = templateConfig.features
   if (analytics === false) return false
-  return analytics === 'posthog' ? mayCapture(templateConfig) : true
+  return import.meta.env.INCLUDE_POSTHOG !== false && analytics === 'posthog'
+    ? mayCapture(templateConfig)
+    : true
 }
 
 function firstTouchCookie() {
@@ -236,7 +238,10 @@ export function trackEvent(event: ClientAnalyticsEvent, input: { plan?: string }
   // 页面浏览由 f.js 自行统计；其余事件只在公开页面、解析到 site 时转发（规则见 pvuv.ts）
   if (event !== 'page_view') sendPvuvEvent(event, { ...props })
   const target = window as AnalyticsWindow
-  if (templateConfig.features.analytics === 'posthog') {
+  if (
+    import.meta.env.INCLUDE_POSTHOG !== false &&
+    templateConfig.features.analytics === 'posthog'
+  ) {
     // 页面浏览由 startPostHog 负责，避免重复计数。SDK 自带当前地址，还会把它存进会话属性，带令牌时连调用都不能有。
     if (event !== 'page_view' && !sawTokenAddress()) target.posthog?.capture(event, { ...props })
     return
