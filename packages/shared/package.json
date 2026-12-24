@@ -10,7 +10,8 @@
     "./fx": "./src/fx.ts",
     "./log": "./src/log.ts",
     "./pvuv-events": "./src/pvuv-events.ts",
-    "./lastmod": "./src/lastmod.ts"
+    "./lastmod": "./src/lastmod.ts",
+    "./route-path": "./src/route-path.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
