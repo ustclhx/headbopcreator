@@ -2,10 +2,15 @@
 // 浏览器脚本看不到不执行 JS 的 AI 助手与搜索引擎爬虫；Worker 在响应之后把命中的抓取异步报给 pvuv，
 // 由 pvuv 按爬虫官方 IP 段核验。上报失败、超时或未配置令牌都不影响页面响应，也不写日志。
 import { pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
+import {
+  isPvuvAppAreaPath,
+  pvuvPrefixEnds,
+  pvuvRoute,
+  pvuvRouteKeys,
+} from '@headbopcreator/shared/route-path'
 import { templateConfig } from '../../server/template-config.ts'
 import { APP_AREA_PREFIXES } from '../i18n/app-area.ts'
 import { PVUV_TOKEN_PATHS, rewritePvuvPath } from './pvuv-rewrite.ts'
-import { isPvuvAppAreaPath, pvuvPrefixEnds, pvuvRoute, pvuvRouteKeys } from './pvuv-route.ts'
 
 export const PVUV_CRAWLER_HITS_ORIGIN = 'https://api.pvuv.ai'
 

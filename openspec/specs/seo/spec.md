@@ -73,10 +73,10 @@
 - **THEN** 不包含 `/app`、`/admin` 与 `/api`
 
 ### Requirement: IndexNow 提交
-站点 SHALL 由 `crawlerFiles()` 在根目录的 `/<密钥>.txt` 公开现有验证值，生产发布配置同值的 `INDEXNOW_KEY` 后 SHALL 以 `/<密钥>.txt` 为 keyLocation 提交这一版新增、lastmod 变化或首次带上 lastmod 的本站地址，只提交给一个 IndexNow 端点；提交失败 MUST NOT 使发布失败。同一部署的全部域名 SHALL 共用这一密钥。变化的地址超过每站上限时 SHALL 告警，写明超出的地址不会在后续发布自动补交以及手动补交的命令。旧地址 `/indexnow.txt` 与未知密钥文件 MUST 返回 404；发布未配置密钥时 MUST NOT 提交。生成的密钥文件 MUST NOT 写入仓库，密钥文件路径 MUST NOT 出现在应用请求日志与错误上报中。
+站点 SHALL 由 `crawlerFiles()` 在根目录的 `/<密钥>.txt` 公开现有验证值，正式发布从目标版本的 `content.ts` 读取同值并设置 `INDEXNOW_KEY` 后 SHALL 以 `/<密钥>.txt` 为 keyLocation 提交这一版新增、lastmod 变化或首次带上 lastmod 的本站地址，只提交给一个 IndexNow 端点；提交失败 MUST NOT 使发布失败。同一部署的全部域名 SHALL 共用这一密钥。变化的地址超过每站上限时 SHALL 告警，写明超出的地址不会在后续发布自动补交以及手动补交的命令。旧地址 `/indexnow.txt` 与未知密钥文件 MUST 返回 404；发布未配置密钥时 MUST NOT 提交。生成的密钥文件 MUST NOT 写入仓库，密钥文件路径 MUST NOT 出现在应用请求日志与错误上报中。
 
 #### Scenario: 未配置密钥
-- **WHEN** 没有配置 `INDEXNOW_KEY`
+- **WHEN** 处于测试阶段或发布流程没有取得有效的 `INDEXNOW_KEY`
 - **THEN** 静态密钥文件仍可访问，发布步骤跳过提交
 
 #### Scenario: 标准密钥文件

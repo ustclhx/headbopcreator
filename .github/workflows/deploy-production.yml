@@ -153,12 +153,21 @@ jobs:
           bash "$RELEASE_TOOLS/../deploy/sentry-release.sh" upload
 
       # IndexNow 只提交这一版新增和 lastmod 变化的网址（docs/analytics.md §6）：部署前记下线上站点地图，
-      # 部署后对比提交。脚本取自 main 的发布工具，失败只告警；未配置 INDEXNOW_KEY 时跳过。
+      # 部署后对比提交。只在正式上线后使用目标版本生成静态验证文件的公开值，回滚到没有该值的版本时跳过。
+      - name: Read public IndexNow key from the release
+        if: env.RELEASE_PHASE != 'testing'
+        continue-on-error: true
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs'
+          import { INDEXNOW_KEY } from './apps/web/src/features/headbop/content.ts'
+          import { indexNowKey } from './packages/config/src/indexnow.ts'
+          const key = indexNowKey({ INDEXNOW_KEY })
+          if (key) appendFileSync(process.env.GITHUB_ENV, `INDEXNOW_KEY=${key}\n`)
+          NODE
       - name: Snapshot sitemap for IndexNow
         continue-on-error: true
         timeout-minutes: 5
-        env:
-          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
         run: node "$RELEASE_TOOLS/submit-indexnow.mjs" snapshot "$RUNNER_TEMP/indexnow-before.json" "$PRODUCTION_URL"
 
       - name: Migrate production database
@@ -241,8 +250,6 @@ jobs:
       - name: Submit new and updated URLs to IndexNow
         continue-on-error: true
         timeout-minutes: 5
-        env:
-          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
         run: node "$RELEASE_TOOLS/submit-indexnow.mjs" changed "$RUNNER_TEMP/indexnow-before.json" "$PRODUCTION_URL"
 
       - name: Upload smoke traces
