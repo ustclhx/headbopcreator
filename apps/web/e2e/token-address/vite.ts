@@ -3,7 +3,8 @@ import { defineConfig, normalizePath, type Plugin } from 'vite'
 import appConfig from '../../vite.config.ts'
 import { siteverifyFixture } from '../siteverify-fixture.ts'
 
-// 带令牌地址 e2e 的 dev 配置：只在这个开发服务器里给 template.config.ts 填上 Cloudflare 统计令牌与 Clarity 项目，其余保持原样。
+// 带令牌地址 e2e 的 dev 配置：只在这个开发服务器里给 template.config.ts 填上 Cloudflare 统计令牌与 Clarity 项目。
+// 本站日常只用验证码和 Google 登录，隔离用例需打开邮箱密码才能验证登录、注册表单，提交由用例拦截。
 // 服务端与浏览器端都读这个值，两边加载的那份都改。
 const configFile = normalizePath(
   fileURLToPath(new URL('../../../../template.config.ts', import.meta.url)),
@@ -16,7 +17,7 @@ const enableCloudflareAnalytics: Plugin = {
     if (!/^export default /m.test(code)) throw new Error('template.config.ts 没有默认导出')
     return {
       code: `${code.replace(/^export default /m, 'const original = ')}
-export default { ...original, analytics: { ...original.analytics, cloudflareToken: 'e2e-token', clarityProjectId: 'e2eclarity' } }`,
+export default { ...original, auth: { ...original.auth, emailPassword: true }, analytics: { ...original.analytics, cloudflareToken: 'e2e-token', clarityProjectId: 'e2eclarity' } }`,
       map: null,
     }
   },

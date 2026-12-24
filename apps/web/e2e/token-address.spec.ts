@@ -284,13 +284,13 @@ for (const [name, address] of [
     // 回到带令牌的页面，从那里整页打开普通页面：脚本照常一个、照常上报，来源只有域名
     await page.goto(address)
     await hydrated(page)
-    await page.evaluate(() => window.location.assign('/legal/privacy'))
-    await page.waitForURL('**/legal/privacy')
+    await page.evaluate(() => window.location.assign('/privacy'))
+    await page.waitForURL('**/privacy')
     await hydrated(page)
     expect(script.requests).toBe(1)
-    await expect.poll(all).toMatch(/"location":"[^"]*\/legal\/privacy"/)
-    await expect.poll(all).toMatch(/"clarity":"start","at":"[^"]*\/legal\/privacy"/)
-    await expect.poll(all).toMatch(/"u":"[^"]*\/legal\/privacy"/)
+    await expect.poll(all).toMatch(/"location":"[^"]*\/privacy"/)
+    await expect.poll(all).toMatch(/"clarity":"start","at":"[^"]*\/privacy"/)
+    await expect.poll(all).toMatch(/"u":"[^"]*\/privacy"/)
     expect(await page.evaluate(() => document.referrer)).toBe(`${new URL(page.url()).origin}/`)
     expect(await all()).not.toContain(TOKEN)
   })
@@ -312,7 +312,7 @@ for (const [name, address] of [
     const download = gate()
     await holdHydration(page, download.opened)
     await page.reload({ waitUntil: 'commit' })
-    const link = page.locator('footer a[href$="/legal/privacy"]')
+    const link = page.locator('footer a[href$="/privacy"]')
     await expect(link).toBeAttached({ timeout: 30_000 })
     const popped = page.waitForEvent('console', (message) => message.text() === 'e2e-popstate')
     await page.evaluate(() => history.back())
@@ -320,14 +320,14 @@ for (const [name, address] of [
     expect(page.url()).toContain(TOKEN)
     await expect(page.locator('html[data-hydrated]')).toHaveCount(0)
     await link.evaluate((element: HTMLAnchorElement) => element.click())
-    await page.waitForURL('**/legal/privacy', { waitUntil: 'commit' })
+    await page.waitForURL('**/privacy', { waitUntil: 'commit' })
     download.open()
     await hydrated(page)
     expect(await page.evaluate(() => document.referrer)).toBe(`${new URL(page.url()).origin}/`)
     for (const report of [
-      /"u":"[^"]*\/legal\/privacy"/,
-      /"location":"[^"]*\/legal\/privacy"/,
-      /"clarity":"start","at":"[^"]*\/legal\/privacy"/,
+      /"u":"[^"]*\/privacy"/,
+      /"location":"[^"]*\/privacy"/,
+      /"clarity":"start","at":"[^"]*\/privacy"/,
     ])
       await expect.poll(all).toMatch(report)
     expect(await all()).not.toContain(TOKEN)
