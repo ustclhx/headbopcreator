@@ -125,4 +125,4 @@ APP_VERSION 使用同一个完整提交 SHA，CI 已负责注入。预发可以�
 - 在 Bing Webmaster 从 GSC 导入已验证站点，或手工添加 `https://headbopcreator.com` 并按提示验证。在 Sitemaps 确认已导入或提交 `https://headbopcreator.com/sitemap.xml`。 [添加与验证](https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b)（2026-12-02 核对）
 - 统计服务的后台操作见 [手工兜底](docs/runbooks/growth-provision.md#步骤与手工兜底)。
 
-IndexNow 可选。本站由 `crawlerFiles()` 生成公开密钥文件。生产发布流程需要与该文件同值的 `INDEXNOW_KEY` CI secret。用增长命令补交时，将该值提供给本机进程。 [IndexNow 文档](https://www.indexnow.org/documentation)（2026-12-02 核对）
+IndexNow 可选。本站由 `crawlerFiles()` 生成公开密钥文件。正式发布流程自动从目标版本的 `content.ts` 读取同一公开值，测试阶段跳过提交。用增长命令补交时，将该值提供给本机进程。 [IndexNow 文档](https://www.indexnow.org/documentation)（2026-12-02 核对）

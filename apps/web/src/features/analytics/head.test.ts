@@ -170,6 +170,8 @@ describe('Cloudflare 守门代码', () => {
 
   it('查询参数判断与 isTokenAddress 一致', () => {
     for (const [address, expected] of [
+      ['/?c=cat&ref=abcd2345', true],
+      ['/login?redirect=%2F%3Fref%3Dabcd2345', true],
       ['/reset-password?token=T', true],
       ['/reset-password?error=INVALID_TOKEN', false],
       ['/zh/accept-invitation?id=1', true],

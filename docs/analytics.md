@@ -47,7 +47,7 @@
 
 分享页 `/s/…` 与分享卡片 `/share-card/…` 的令牌在路径里，前缀之后整段换成 `:token`（`/zh/s/sample/令牌` → `/zh/s/:token`），带语言前缀、大小写与编码写法都认；编码斜杠、连续斜杠等对不齐段的写法整条换成 `/:token`。页面地址、首触 Cookie、注册归因、浏览器与 jobs 发送的 `landing_path` 都经过 `packages/shared/src/analytics.ts` 的 `analyticsPath`；读取旧 Cookie 与发送前再过一遍，规则生效前写下的原始路径也不会发出去，不需要迁移数据。
 
-另一些页面的令牌在查询参数里：重置密码 `?token=`、空间邀请 `/accept-invitation?id=`、登录与注册 `redirect=` 里套着的这些地址、临时对话 `/app/…/chat/context?token=`、PayPal 回跳 `?token=`、Stripe 回跳 `?providerRef=`。Plausible 的地址本来就只留 UTM，pvuv 不进这些页面；会自己读完整地址的脚本用同一判定（`route-path.ts` 的 `isTokenAddress`，包含上面的分享路径）处理：
+另一些页面的令牌在查询参数里：重置密码 `?token=`、空间邀请 `/accept-invitation?id=`、登录与注册 `redirect=` 里套着的这些地址、临时对话 `/app/…/chat/context?token=`、PayPal 回跳 `?token=`、Stripe 回跳 `?providerRef=`。Plausible 的地址本来就只留 UTM，pvuv 不进这些页面。本站的分享奖励链接也保护 `?ref=` 邀请码，pvuv 仍可统计公开页，但会去掉这个参数。站内邀请归因仍从当前地址读取邀请码。会自己读完整地址的脚本用同一判定（`route-path.ts` 的 `isTokenAddress`，包含上面的分享路径）处理：
 
 | 来源 | 会带什么 | 在带令牌的地址上 |
 |---|---|---|
@@ -180,7 +180,7 @@ pvuv 同样由 `check-wrangler-envs` 校验映射格式和环境间 site ID 隔�
 ## 6. llms.txt、IndexNow 与答案页
 
 - `/llms.txt`：由公开页面清单生成，只列默认语言，门禁校验其中链接属于本站。关闭营销站时不存在。
-- IndexNow：本站沿用 `apps/web/src/features/headbop/content.ts` 的公开验证值。开发、构建和端到端测试启动时，`crawlerFiles()` 用提交脚本共用的 `indexNowKey` 校验格式（8–128 位字母、数字或连字符），只生成 `/<密钥>.txt`，正文只有密钥。`/indexnow.txt` 返回 404。生产部署的 GitHub secret `INDEXNOW_KEY` 必须与该文件一致，未配置或格式不合规时跳过提交。提交时 `keyLocation` 指向标准文件。应用请求日志和错误上报把这类地址记作 `/{key}.txt`；Cloudflare 平台自带的调用日志仍会记录原始地址，代码管不到。[协议文档](https://www.indexnow.org/documentation)（2026-12-23 核对）
+- IndexNow：本站沿用 `apps/web/src/features/headbop/content.ts` 的公开验证值。开发、构建和端到端测试启动时，`crawlerFiles()` 用提交脚本共用的 `indexNowKey` 校验格式（8–128 位字母、数字或连字符），只生成 `/<密钥>.txt`，正文只有密钥。`/indexnow.txt` 返回 404。正式发布工作流从目标版本的同一文件读取公开值，校验后传给提交脚本的 `INDEXNOW_KEY` 环境变量。测试阶段、缺值或格式不合规时跳过提交。`manual-production.mjs` 不调用提交脚本。提交时 `keyLocation` 指向标准文件。应用请求日志和错误上报把这类地址记作 `/{key}.txt`；Cloudflare 平台自带的调用日志仍会记录原始地址，代码管不到。[协议文档](https://www.indexnow.org/documentation)（2026-12-23 核对）
 - 一个部署服务多个域名时，全部域名共用 `INDEXNOW_KEY`，每个域名都在自己的 `/<密钥>.txt` 返回它。不同域名可以共用一把密钥（[Yandex 说明](https://yandex.com/support/webmaster/en/indexnow/key)：“you can reuse the same key on two or more domains”）；同一域名下的各子域名，官方建议各用各的密钥（同页与 [FAQ](https://www.indexnow.org/faq)），模板目前不支持分开。协议正文只要求密钥文件放在被提交的主机上，没有写共用会被拒。以上 2026-12-23 核对。
 - 生产发布只给主站（`deploy-production.yml` 里的 `PRODUCTION_URL`）自动提交；同一部署的其他域名不会自动提交，新增和更新的网址靠搜索引擎自己抓取站点地图发现。这些域名上线当天可手动全量提交一次，见下方「全量提交」。
 - 只提交给 `api.indexnow.org` 一个端点，不再另外提交必应：协议规定参与的搜索引擎自动共享收到的网址，FAQ 要求从端点里只选一个提交，必应自己的说明页也用 `api.indexnow.org` 举例（[协议文档](https://www.indexnow.org/documentation)、[FAQ](https://www.indexnow.org/faq)、[必应说明](https://www.bing.com/indexnow/getstarted)，2026-12-23 核对）。
