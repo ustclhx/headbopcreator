@@ -14,7 +14,7 @@ import {
   sameSiteLocales,
 } from './metadata.ts'
 import { publicPages } from './pages.ts'
-import { isNoindexPath, PRIVATE_PATHS, ROBOTS_DISALLOW_PATHS } from './private-paths.ts'
+import { isNoindexPath, PRIVATE_PATHS } from './private-paths.ts'
 import {
   articleData,
   faqData,
@@ -276,8 +276,7 @@ describe('公开页面 SEO（4.1–4.3）', () => {
     expect(robots(origin)).toContain(`Sitemap: ${origin}/sitemap.xml`)
   })
 
-  it('只有 /login 暂时允许抓取，/create 恢复禁止抓取，两个页面仍然禁止索引', () => {
-    expect(ROBOTS_DISALLOW_PATHS).toEqual(PRIVATE_PATHS.filter((path) => path !== '/login'))
+  it('/create 与 /login 禁止抓取，两个页面仍然禁止索引', () => {
     for (const path of ['/create', '/login']) {
       expect(isNoindexPath(path)).toBe(true)
       expect(privateMeta(path)).toContainEqual({ name: 'robots', content: 'noindex, nofollow' })
@@ -296,10 +295,9 @@ describe('公开页面 SEO（4.1–4.3）', () => {
         ...(enabled ? config.i18n.locales.map((locale) => `/${locale.toLowerCase()}`) : []),
       ]
       for (const prefix of prefixes) {
-        for (const path of ROBOTS_DISALLOW_PATHS)
-          expect(lines).toContain(`Disallow: ${prefix}${path}`)
+        for (const path of PRIVATE_PATHS) expect(lines).toContain(`Disallow: ${prefix}${path}`)
         expect(lines).toContain(`Disallow: ${prefix}/create`)
-        expect(lines).not.toContain(`Disallow: ${prefix}/login`)
+        expect(lines).toContain(`Disallow: ${prefix}/login`)
       }
     } finally {
       i18n.enabled = original
