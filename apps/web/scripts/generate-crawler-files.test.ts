@@ -11,20 +11,20 @@ import {
 } from '../src/features/headbop/content.ts'
 import { GIF_PAGE } from '../src/features/headbop/gif-page.ts'
 import { PHOTO_PAGE } from '../src/features/headbop/photo-page.ts'
-import { ROBOTS_DISALLOW_PATHS } from '../src/features/seo/private-paths.ts'
+import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
 import { llmsFullTxt, llmsTxt, robotsTxt, sitemapXml } from './generate-crawler-files.ts'
 
 describe('robots.txt（public/ 静态文件）', () => {
-  it('每个抓取器分组都禁止抓取 /create 等私有路径，只暂时放行 /login', () => {
+  it('每个抓取器分组都禁止抓取全部私有路径（含 /create 与 /login）', () => {
     const groups = robotsTxt()
       .split(/^User-agent: /m)
       .slice(1)
     expect(groups.length).toBeGreaterThan(1)
     for (const group of groups) {
       const lines = group.split('\n')
-      for (const path of ROBOTS_DISALLOW_PATHS) expect(lines).toContain(`Disallow: ${path}`)
+      for (const path of PRIVATE_PATHS) expect(lines).toContain(`Disallow: ${path}`)
       expect(lines).toContain('Disallow: /create')
-      expect(lines).not.toContain('Disallow: /login')
+      expect(lines).toContain('Disallow: /login')
     }
   })
 })

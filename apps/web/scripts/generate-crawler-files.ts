@@ -20,7 +20,7 @@ import { exampleSound, exampleTags } from '../src/features/headbop/examples.ts'
 import { EXAMPLES } from '../src/features/headbop/examples-list.ts'
 import { fullPages } from '../src/features/headbop/full-pages.ts'
 import { PRESETS } from '../src/features/headbop/presets.ts'
-import { ROBOTS_DISALLOW_PATHS } from '../src/features/seo/private-paths.ts'
+import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
 
 const url = (path: string) => `${SITE_URL}${path}`
 
@@ -40,7 +40,7 @@ const AI_CRAWLERS = [
 // 抓取器只认最匹配自己的那一组，AI 抓取器各自一组时也要带上禁止抓取的路径
 const robotsGroup = (agent: string) => [
   `User-agent: ${agent}`,
-  ...ROBOTS_DISALLOW_PATHS.map((path) => `Disallow: ${path}`),
+  ...PRIVATE_PATHS.map((path) => `Disallow: ${path}`),
   'Allow: /',
   '',
 ]

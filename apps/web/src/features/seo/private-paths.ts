@@ -14,14 +14,6 @@ export const PRIVATE_PATHS = [
   '/accept-invitation',
 ] as const
 
-// 曾被收录的路径暂时允许抓取，让搜索引擎读到 noindex 后退库；GSC 确认退库后从这里移除即可恢复 Disallow。
-// /create 已退库并恢复 Disallow，/login 待复查。
-export const ROBOTS_CRAWLABLE_NOINDEX_PATHS = ['/login'] as const
-
-export const ROBOTS_DISALLOW_PATHS = PRIVATE_PATHS.filter(
-  (path) => !ROBOTS_CRAWLABLE_NOINDEX_PATHS.some((entry) => entry === path),
-)
-
 /** 页面 meta 与响应头都输出 noindex 的路径（含子路径）；页面头由根路由统一输出，不在各路由重复写 */
 export function isNoindexPath(pathname: string): boolean {
   // 路由器不区分大小写、也会解码百分号编码（/Login、/%6Cogin 都落到登录页），这里先规范化再比对
