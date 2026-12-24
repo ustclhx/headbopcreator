@@ -8,6 +8,7 @@ import {
   Label,
 } from '@headbopcreator/ui'
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react'
+import { useSettledRead } from '../../billing/use-settled-read.ts'
 import { ShareEarn } from '../../referral/share-earn.tsx'
 import { SELECTED_TILE, STUDIO } from '../art-colors.ts'
 import {
@@ -18,7 +19,7 @@ import {
   submitTask,
   uploadImage,
 } from './client.ts'
-import type { getHeadbopCreate } from './create.functions.ts'
+import { getHeadbopCreate } from './create.functions.ts'
 import {
   AI_CONSENT,
   AI_MODES,
@@ -92,6 +93,18 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
   const [task, setTask] = useState<AiTask | null>(null)
   const [credits, setCredits] = useState(page.credits)
   const poller = useRef<{ stop: () => void } | null>(null)
+  // 后一轮已预扣时，不用上一轮迟到的余额覆盖它。读取失败时保留本地估算。
+  const refreshCredits = useSettledRead(
+    async () => {
+      const source = poller.current
+      const balance = await getHeadbopCreate({ data: {} })
+      return { source, balance }
+    },
+    ({ source, balance }) => {
+      if (source === poller.current && balance.workspaceId === page.workspaceId)
+        setCredits(balance.credits)
+    },
+  )
   // 已上传的照片不重复上传；提交闸防连点，结果不确定时保留请求键，重试时服务端返回同一个任务
   const uploaded = useRef<{ file: File; id: string } | null>(null)
   const [gate] = useState(createSubmitGate)
@@ -162,6 +175,7 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
               setCredits((c) => c + config.credits)
               setError(errorText(next.errorCode ?? ''))
             }
+            refreshCredits()
           }
         },
         onError: () => {
