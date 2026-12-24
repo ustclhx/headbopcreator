@@ -1,5 +1,6 @@
 // Worker 入口（wrangler.jsonc 的 main）。
-// 每个请求先经项目闸门（server/project-gate.ts，项目自有），再查预渲染静态资源，命中直接返回；
+// 静态文件（server/static-files.ts）由静态层直接返回，缺失的才到这里，回不缓存的 404。
+// 其他请求先经项目闸门（server/project-gate.ts，项目自有），再查预渲染静态资源，命中直接返回；
 // 其余请求在交给 TanStack Start 处理之前校验环境变量与核心绑定，缺失或非法时返回 500。
 // 启用插件声明的绑定按插件单独校验，缺失只让该插件入口返回 503（env.ts）。
 // /admin/** 的请求先经角色守卫，非 admin 与不存在的页面得到相同的 404（features/admin/gate.ts）。
