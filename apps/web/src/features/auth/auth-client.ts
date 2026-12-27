@@ -86,7 +86,7 @@ export function renewSession(now = Date.now()): void {
     .catch(() => {})
 }
 
-/** 回到应用区或帐户页时接回登录页地址末尾的片段（#…）；片段不放进 redirect 查询参数 */
+/** 回到应用区、帐户页或插件公开页时接回登录页地址末尾的片段（#…）；片段不放进 redirect 查询参数 */
 export function signInCallbackURL() {
   const destination = signInDestination(window.location.search)
   const hash = window.location.hash ?? ''
