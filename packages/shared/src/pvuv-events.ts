@@ -15,7 +15,12 @@ export const PVUV_EVENT_TIMEOUT_MS = 5000
 const SITE_ID = /^[A-Za-z0-9_-]{1,64}$/
 const EVENT_ID = /^[0-9a-f]{64}$/
 
-export const PVUV_SERVER_EVENTS = ['sign_up', 'share_credit_granted', 'checkout_start'] as const
+export const PVUV_SERVER_EVENTS = [
+  'sign_up',
+  'share_credit_granted',
+  'checkout_start',
+  'checkout_fail',
+] as const
 export type PvuvServerEventName = (typeof PVUV_SERVER_EVENTS)[number]
 
 export type PvuvProps = Readonly<Record<string, string | number | boolean>>

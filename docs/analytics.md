@@ -226,7 +226,7 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 
 ### 漏斗事件
 
-首页的「免费导出 → 点 AI → 注册 → 分享 → 下单」漏斗在 pvuv 里看。AI 生成完成与付款成功两步还没有接入：这两步没有浏览器请求，要可靠地关联到下单、提交的访客，之后作为模板的通用能力单独做。事件名与属性固定，属性只带下表字段，不带邮箱、姓名、用户 ID 或 IP。
+首页的「免费导出 → 点 AI → 注册 → 分享 → 下单」漏斗，以及 `/create` 的「上传 → 提交 → 建单 → 余额不足 → 点购买 → 结账」漏斗在 pvuv 里看。AI 生成完成与付款成功两步还没有接入：这两步没有浏览器请求，要可靠地关联到下单、提交的访客，之后作为模板的通用能力单独做。事件名与属性固定，属性只带下表字段，不带邮箱、姓名、用户 ID 或 IP。
 
 | 事件 | 来源 | 触发位置 | 属性 |
 |---|---|---|---|
@@ -238,15 +238,34 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 | `sign_up` | web | 新用户创建并提交后（Better Auth `create.after`），缺少有效访客标识时可在登录后补报一次 | 当场上报带 `entry`：`google` / `email_otp` / `github`（按创建用户的接口路径）；`has_referral`：注册时带了邀请码 |
 | `checkout_start` | web | 结账会话创建成功后（`checkoutCustomer`） | `plan`（套餐键）、`amount`（最小单位整数）、`currency` |
 | `share_credit_granted` | web | 分享奖励积分实际入账后（`claimShareCredits`） | `credits` |
+| `upload` | 浏览器 | `/create` 照片上传完成；同一张照片重试时不重复 | `mode`：`avatar` / `video` |
+| `generate_start` | 浏览器 | `/create` 发出提交请求；结果由随后的 `task_created`、`generate_fail` 或 `paywall_view` 说明 | `mode` |
+| `generate_fail` | 浏览器 | `/create` 上传失败、提交被拒，或没收到答复 | `mode`；`stage`：`upload` / `submit`；`reason`：见下表 |
+| `task_created` | 浏览器 | `/create` 收到服务端建好的任务 | `mode` |
+| `paywall_view` | 浏览器 | `/create` 显示余额不足，或服务端以余额不足拒收。每次打开页面只记一次；生成途中预扣的积分不算 | `mode`；`reason`：`insufficient_credits` |
+| `buy_click` | 浏览器 | 点击 `/create` 的两处购买链接，或 `/pricing` 某一档的 Buy | `from`：`create_balance`（顶部余额旁）/ `create_paywall`（按钮位置）/ `pricing`；`plan`（套餐键，只有 `pricing` 带） |
+| `checkout_fail` | web | 结账会话没建成（`checkoutCustomer`，`/buy` 与账单页共用），或 `/buy` 在结账之前失败（`reportBuyFail`） | `reason`：`price_unavailable` / `catalog_unavailable` / `provider_unavailable` / `account_restricted` / `session_failed`；`plan`（库里有这一档才带） |
 
-浏览器事件经 `trackPvuvEvent`（`apps/web/src/features/analytics/track.ts`）进 `f.js` 的队列，门禁与页面统计相同：未配置 pvuv（本地、测试与 staging）、DNT / GPC、应用区（`/account`、`/app` 等）与敏感页都不发，所以个人页上的分享与「Copy invite link」不计入。登录的管理员、测试账号、封禁账号与管理员模拟登录在公开页也不发：第一次要发时向服务端问一次排除标记（`exclusion.functions.ts`，判定与服务端事件相同），只有明确没有登录才按访客；查询出错或断网时这次不发，下一次事件再查。
+`/create` 的 `generate_fail` 原因码（类型在 `packages/shared/src/analytics.ts`，错误码到原因码的对应在 `apps/web/src/features/headbop/ai/create-funnel.ts`）：
+
+| `reason` | 含义 |
+|---|---|
+| `moderation_rejected` / `moderation_unavailable` | 照片审核拒绝（422）/ 审核服务不可用（503） |
+| `network` | 断网、超时或连接中断，没收到服务端答复。浏览器处于断网状态时，恢复联网后才发；期间关闭页面就记不到 |
+| `photo_invalid` | 照片格式、大小或尺寸不合格 |
+| `rate_limited` / `storage_full` / `read_only` / `terms_outdated` / `signed_out` / `ai_unavailable` | 限流 / 存储已满 / 账号只读 / 条款已更新 / 登录失效 / AI 关闭 |
+| `server_error` / `rejected` / `unknown` | 服务端出错 / 其他拒收 / 浏览器内的其他错误 |
+
+`/create` 的事件不含任务的最终结果，成功与失败看数据库的任务记录。`/pricing` 与 `/create` 都会发 `paywall_view`，按 `reason` 区分：只有余额不足带 `reason`。点击用 `buy_click` 而不是 `checkout_start`，后者在 pvuv 里只表示结账会话已建好。
+
+浏览器事件经 `trackPvuvEvent`（`apps/web/src/features/analytics/track.ts`）进 `f.js` 的队列，门禁与页面统计相同：未配置 pvuv（本地、测试与 staging）、DNT / GPC、应用区（`/account`、`/app` 等）与敏感页都不发，所以个人页上的分享与「Copy invite link」不计入。登录的管理员、测试账号、封禁账号与管理员模拟登录在公开页也不发：第一次要发时向服务端问一次排除标记（`exclusion.functions.ts`，判定与服务端事件相同），只有明确没有登录才按访客；查询出错或断网时这次不发，下一次事件再查。`/create` 与 `/pricing` 打开时就先问好（`preparePvuvEvents`），否则点购买后整页跳走，事件等不到查询结果。
 
 服务端事件按 [pvuv 服务端事件](https://api.pvuv.ai/docs/server-events.md)（2026-12-15 核对）发到 `POST https://api.pvuv.ai/v1/sites/{site}/events`，与爬虫上报共用只写令牌 `PVUV_INGEST_TOKEN`：
 
 - 投递：业务提交之后，web 把事件放进 jobs 已有的事件队列（`EVENTS_QUEUE`，与计费后处理、运营通知同一队列），jobs 的消费者发送（`apps/jobs/src/notifications/pvuv.ts`）。按 pvuv 的应答正文判断：接收或判为重复即确认；拒收（逐条 `rejected`，或 400、401 等）不重试、只记日志；网络错误、超时、429、5xx 按队列退避重试，6 次仍失败进死信（落库并发运营告警）。入队失败只记日志，不影响注册、结账与领奖的结果。
 - 死信：无论是消费者主动写入，还是平台在重试耗尽后自动转入，写库前都移除 pvuv 消息中的 `visitorId`，保留事件名、失败分类和尝试次数等排障信息。计费等其他消息原样保存。
 - 同意：当场入队、登记待报和补报共用同一判断，尊重 DNT、GPC 与 [pvuv 脚本](https://www.pvuv.ai/f.js) 的拒绝设置（`_pv_c=0`，2026-12-18 核对）。服务端使用可信边缘请求的欧盟标记和地区代码。欧盟标记为真、地区属于欧洲经济区、英国、瑞士或单独编码的欧盟地区（GP、GF、MQ、MF、RE、YT、AX），以及地区不明（含缺失、XX、T1）时，都要求明确同意（`_pv_c=1`）。即使已有 `_pv_id`，未通过检查也不登记、不入队、不记统计日志。
-- 事件 id：入队时生成的 64 位十六进制，随队列消息重试不变，由 pvuv 丢弃重复；不依赖任何服务端密钥，不含用户 id 或订单号。当场上报的 `sign_up` 与 `share_credit_granted` 用随机数；`checkout_start` 用 `SHA-256("pvuv:checkout_start:结账幂等键")`，幂等键是页面为这次购买生成的随机 UUID，同一操作的重试得到同一 id。
+- 事件 id：入队时生成的 64 位十六进制，随队列消息重试不变，由 pvuv 丢弃重复；不依赖任何服务端密钥，不含用户 id 或订单号。当场上报的 `sign_up`、`share_credit_granted` 与 `reportBuyFail` 发的 `checkout_fail` 用随机数；`checkout_start` 与 `checkoutCustomer` 发的 `checkout_fail` 用 `SHA-256("pvuv:事件名:结账幂等键")`，幂等键是页面为这次购买生成的随机 UUID，同一操作的重试得到同一 id。
 - 访客：只用 pvuv 自己的 `_pv_id` Cookie（`visitor_id`），按 f.js 的格式只收小写 UUID v4，其他值丢弃；不调用 `identify`、不发 `user_id`。结账和分享奖励只用当次请求的 Cookie，缺失时跳过。注册当场上报，或在登录后首个允许统计且拿到有效标识的页面补报一次。只用上报请求的 Cookie，不在本库保存访客，不查历史记录。测试账号、管理员与封禁账号不发。
 - site：按这次请求的访问域名取 `PVUV_SITES`，未登记的域名用 `PVUV_SITE`，都没有就不发，不另设兜底。目前只配置了单站。
 - 开关：web 需要 `PVUV_SITE`（或 `PVUV_SITES`）与 `PVUV_INGEST_TOKEN` 才入队；jobs 需要 `PVUV_INGEST_TOKEN` 才发送，没有时确认丢弃。生产需要 web 与 jobs 都设置 `PVUV_INGEST_TOKEN` secret（`wrangler secret put PVUV_INGEST_TOKEN --env production`，在 `apps/web`、`apps/jobs` 各执行一次）。生产的事件队列 `headbopcreator-events-production` 与死信队列 `headbopcreator-events-dlq-production` 要在发布前建好。自托管部署暂不上报。

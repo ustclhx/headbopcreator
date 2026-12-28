@@ -1,6 +1,6 @@
 import { createFileRoute, notFound as featureNotFound, useRouter } from '@tanstack/react-router'
 import { type ReactNode, useEffect } from 'react'
-import { trackEvent } from '../features/analytics/track.ts'
+import { preparePvuvEvents, trackEvent, trackPvuvEvent } from '../features/analytics/track.ts'
 import { CreditPacks, PacksHero } from '../features/headbop/pricing-packs.tsx'
 import { MarketingShell } from '../features/marketing/marketing-shell.tsx'
 import { StaticPageBreadcrumb, staticTrail } from '../features/marketing/page-links.tsx'
@@ -64,7 +64,10 @@ function PricingPage() {
   const router = useRouter()
   const { catalog, status } = useLivePricing(Route.useLoaderData(), readPricing)
   const settled = status === 'ready'
-  useEffect(() => trackEvent('paywall_view'), [])
+  useEffect(() => {
+    trackEvent('paywall_view')
+    preparePvuvEvents()
+  }, [])
   const groups = groupPricingPlans(marketingPlans(catalog))
   return (
     <PricingFrame>
@@ -72,6 +75,7 @@ function PricingPage() {
         <CreditPacks
           packs={groups.creditPacks}
           paymentsAvailable={catalog.providers.some((provider) => provider.available)}
+          onBuy={(plan) => trackPvuvEvent('buy_click', { from: 'pricing', plan })}
         />
       ) : status === 'unavailable' ? (
         // 冷缓存重读用尽仍没有正式目录：不展示构建快照里的示例金额，交给访客重试（重新读取并调度刷新）

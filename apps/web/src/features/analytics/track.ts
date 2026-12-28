@@ -4,6 +4,7 @@ import {
   analyticsProps,
   analyticsUrl,
   type ClientAnalyticsEvent,
+  type CreateFunnelEvents,
   captureFirstTouch,
   encodeFirstTouch,
   FIRST_TOUCH_COOKIE,
@@ -199,18 +200,33 @@ function excludedAccount(): Promise<boolean> {
   })
 }
 
+const pvuvEventsAllowed = () =>
+  templateConfig.features.analytics !== false && trackingAllowed() && pvuvEventsActive()
+
+/** 打开页面时先查好排除标记：点击后整页跳走的事件等不到点击之后才开始的查询 */
+export function preparePvuvEvents() {
+  if (pvuvEventsAllowed()) void excludedAccount()
+}
+
 /**
  * 漏斗事件只发给 pvuv，属性只带事件约定的字段（不附加首触来源等通用属性）。门禁与 startPvuv 相同：
  * features.analytics 关闭、DNT / GPC、未配置 pvuv（本地与测试环境）、应用区与敏感页都不发（规则见 pvuv.ts 的 sendPvuvEvent），
  * 登录的管理员与测试账号、以及查不清账号的这一次也不发。统计出错不影响页面功能。
  */
+export function trackPvuvEvent<E extends keyof CreateFunnelEvents>(
+  event: E,
+  props: CreateFunnelEvents[E],
+): void
 export function trackPvuvEvent(
   event: PvuvFunnelEvent,
+  props?: Readonly<Record<string, string>>,
+): void
+export function trackPvuvEvent(
+  event: PvuvFunnelEvent | keyof CreateFunnelEvents,
   props: Readonly<Record<string, string>> = {},
 ) {
   try {
-    if (templateConfig.features.analytics === false || !trackingAllowed() || !pvuvEventsActive())
-      return
+    if (!pvuvEventsAllowed()) return
     void excludedAccount()
       .then((skip) => {
         if (!skip) sendPvuvEvent(event, props)

@@ -23,6 +23,49 @@ export const SERVER_ONLY_EVENTS = ['sign_up', 'payment_success'] as const
 export type ServerAnalyticsEventName = (typeof SERVER_ONLY_EVENTS)[number]
 export type ClientAnalyticsEvent = Exclude<AnalyticsEvent, ServerAnalyticsEventName>
 
+/** /create 提交失败的原因码。只有这些取值能外发：新的服务端错误码先归进来，不直接上报错误码或原文 */
+export type GenerateFailReason =
+  | 'moderation_rejected'
+  | 'moderation_unavailable'
+  | 'network'
+  | 'photo_invalid'
+  | 'rate_limited'
+  | 'storage_full'
+  | 'read_only'
+  | 'terms_outdated'
+  | 'signed_out'
+  | 'ai_unavailable'
+  | 'server_error'
+  | 'rejected'
+  | 'unknown'
+
+/**
+ * /create 到购买的漏斗事件（docs/analytics.md §8），经 trackPvuvEvent 只发给 pvuv。
+ * 属性全部是有限取值，不放用户 ID、文件名、照片地址、任务 ID 或错误原文。
+ */
+export interface CreateFunnelEvents {
+  upload: { mode: 'avatar' | 'video' }
+  generate_start: { mode: 'avatar' | 'video' }
+  generate_fail: {
+    mode: 'avatar' | 'video'
+    stage: 'upload' | 'submit'
+    reason: GenerateFailReason
+  }
+  task_created: { mode: 'avatar' | 'video' }
+  paywall_view: { mode: 'avatar' | 'video'; reason: 'insufficient_credits' }
+  buy_click: { from: 'create_balance' | 'create_paywall' } | { from: 'pricing'; plan: string }
+}
+
+/** 服务端事件 checkout_fail 的原因码 */
+export const CHECKOUT_FAIL_REASONS = [
+  'price_unavailable',
+  'catalog_unavailable',
+  'provider_unavailable',
+  'account_restricted',
+  'session_failed',
+] as const
+export type CheckoutFailReason = (typeof CHECKOUT_FAIL_REASONS)[number]
+
 /** 属性无值时的显式缺省，便于在仪表盘中与「没带这个属性」的历史数据区分。 */
 export const ANALYTICS_UNSET = '(none)'
 

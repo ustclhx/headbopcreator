@@ -3,7 +3,7 @@
 // 这里从不抛错，入队失败只记日志，不影响业务结果。
 import { normalizeSiteHost, pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
 import { type Database, plan, planPrice, pvuvCountedUser } from '@headbopcreator/db'
-import { readCookie } from '@headbopcreator/shared/analytics'
+import { type CheckoutFailReason, readCookie } from '@headbopcreator/shared/analytics'
 import { log, withRequestId } from '@headbopcreator/shared/log'
 import {
   isPvuvSiteId,
@@ -209,4 +209,40 @@ export async function checkoutStartDraft(
     onceKey: input.idempotencyKey,
     props: { plan: price.plan, amount: price.amount, currency: price.currency.toUpperCase() },
   }
+}
+
+const CHECKOUT_FAIL_BY_CODE: Readonly<Record<string, CheckoutFailReason>> = {
+  BILLING_PRICE_UNAVAILABLE: 'price_unavailable',
+  BILLING_PROVIDER_DISABLED: 'provider_unavailable',
+  BILLING_PROVIDER_UNAVAILABLE: 'provider_unavailable',
+  WORKSPACE_READ_ONLY: 'account_restricted',
+  BILLING_OWNER_REQUIRED: 'account_restricted',
+}
+
+/** checkout_fail：结账会话没建成。套餐键从价格行读，错误码归成有限的原因码，不外发错误码与原文 */
+export async function checkoutFailDraft(
+  db: Database,
+  input: { planPriceId: string; idempotencyKey: string; code: string },
+): Promise<PvuvDraft> {
+  const price = await checkoutStartDraft(db, input)
+  return {
+    onceKey: input.idempotencyKey,
+    props: {
+      reason: CHECKOUT_FAIL_BY_CODE[input.code] ?? 'session_failed',
+      ...(price?.props.plan ? { plan: price.props.plan } : {}),
+    },
+  }
+}
+
+/** /buy 在结账之前失败：套餐键来自地址栏，只有库里真有这一档才带上 */
+export async function buyFailDraft(
+  db: Database,
+  input: { plan: string; reason: CheckoutFailReason },
+): Promise<PvuvDraft> {
+  const [known] = await db
+    .select({ plan: plan.key })
+    .from(plan)
+    .where(eq(plan.key, input.plan))
+    .limit(1)
+  return { props: { reason: input.reason, ...(known ? { plan: known.plan } : {}) } }
 }

@@ -45,6 +45,24 @@ describe('trackPvuvEvent', () => {
     expect(mocks.exclusion).toHaveBeenCalledOnce()
   })
 
+  it('打开页面时先查好账号：之后的点击不再等查询；当前页不转发时不查', async () => {
+    const trackPvuvEvent = await track()
+    const { preparePvuvEvents } = await import('./track.ts')
+    mocks.active.mockReturnValue(false)
+    preparePvuvEvents()
+    await flush()
+    expect(mocks.exclusion).not.toHaveBeenCalled()
+    mocks.active.mockReturnValue(true)
+    preparePvuvEvents()
+    await vi.waitFor(() => expect(mocks.exclusion).toHaveBeenCalledOnce())
+    await flush()
+    trackPvuvEvent('buy_click', { from: 'pricing', plan: 'credits_100' })
+    // 只隔微任务就发出，赶在整页跳走之前
+    for (let i = 0; i < 5; i += 1) await Promise.resolve()
+    expect(mocks.send).toHaveBeenCalledWith('buy_click', { from: 'pricing', plan: 'credits_100' })
+    expect(mocks.exclusion).toHaveBeenCalledOnce()
+  })
+
   it('会话标记为不计入（管理员、测试账号）时不转发', async () => {
     mocks.exclusion.mockResolvedValue({ excluded: true })
     const trackPvuvEvent = await track()

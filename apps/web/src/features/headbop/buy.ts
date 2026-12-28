@@ -1,15 +1,6 @@
+import type { CheckoutFailReason } from '@headbopcreator/shared/analytics'
 import { isRedirect } from '@tanstack/react-router'
-
-/** 积分包键的形状；是否在售另查目录。形状不符的值当作没带，避免把任意文本带进登录回跳 */
-const PLAN_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/
-
-export function buyPlanKey(value: unknown): string | undefined {
-  return typeof value === 'string' && PLAN_KEY.test(value) ? value : undefined
-}
-
-export function buyPath(plan?: string) {
-  return plan ? `/buy?plan=${plan}` : '/buy'
-}
+import { buyPath } from './buy-path.ts'
 
 export type BuyTarget =
   | { kind: 'login'; href: string }
@@ -31,6 +22,8 @@ export interface BuyDeps {
     planPriceId: string
     idempotencyKey: string
   }) => Promise<{ ok: true; result: { url: string } } | { ok: false; error: string }>
+  /** 没走到结账函数就失败时记一条统计；结账函数返回的失败由它自己记（customer.functions.ts） */
+  reportFail: (input: { plan: string; reason: CheckoutFailReason }) => Promise<unknown>
 }
 
 /**
@@ -51,13 +44,19 @@ export async function resolveBuy(plan: string | undefined, deps: BuyDeps): Promi
   }
   const billing = { kind: 'billing', slug } as const
   if (!plan) return billing
+  const failed = async (reason: CheckoutFailReason) => {
+    await deps.reportFail({ plan, reason }).catch(() => {})
+    return billing
+  }
+  let reason: CheckoutFailReason = 'catalog_unavailable'
   try {
     const catalog = await deps.catalog()
     const pack = catalog.plans.find((p) => p.key === plan && p.type === 'credit_pack')
     const price =
       pack &&
       catalog.prices.find((p) => p.planId === pack.id && p.provider === 'stripe' && p.available)
-    if (!price) return billing
+    if (!price) return failed('price_unavailable')
+    reason = 'session_failed'
     const result = await deps.checkout({
       slug,
       planPriceId: price.id,
@@ -67,6 +66,6 @@ export async function resolveBuy(plan: string | undefined, deps: BuyDeps): Promi
   } catch (error) {
     // 会话在结账前失效：重新登录后回到同一个购买地址
     if (isRedirect(error)) return login
-    return billing
+    return failed(reason)
   }
 }
