@@ -98,7 +98,7 @@ export const PHOTO_PAGE: SitePage = {
     {
       heading: 'Your photo stays on your device',
       paragraphs: [
-        'Your browser crops the image and makes the animation and exports on your device. The maker clears the photo when you close the tab.',
+        'Your browser crops the image and makes the animation and exports on your device. The free 2D maker uses no AI, requires no account, and doesn’t upload your photo or audio. The maker clears the photo when you close the tab.',
         'Copy share link saves the motion, tempo, and other settings. The link opens with a built-in character and leaves out your photo and sound. Send the exported file to share the animation itself.',
         'Ask permission before animating someone else’s photo. Read our [privacy policy](/privacy) for more about how the site handles data.',
       ],
