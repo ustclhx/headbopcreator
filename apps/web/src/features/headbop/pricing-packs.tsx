@@ -2,7 +2,7 @@ import { buttonVariants, cn } from '@headbopcreator/ui'
 import { templateConfig } from '../../server/template-config.ts'
 import type { PricingPlan } from '../marketing/pricing-data.ts'
 import { formatPrice } from '../marketing/sections/pricing.tsx'
-import { buyPath } from './buy.ts'
+import { buyPath } from './buy-path.ts'
 import { AI_CREDITS } from './content.ts'
 
 /** 定价页首屏：标题与一行用量说明（只讲赠送额度、每次用量和有效期） */
@@ -25,9 +25,12 @@ export function PacksHero() {
 export function CreditPacks({
   packs,
   paymentsAvailable,
+  onBuy,
 }: {
   packs: readonly PricingPlan[]
   paymentsAvailable: boolean
+  /** 点某档 Buy 时记统计；由定价页传入：本文件随路由的等待画面进首页包，不引入统计代码 */
+  onBuy: (plan: string) => void
 }) {
   return (
     <div className="grid gap-3">
@@ -55,6 +58,7 @@ export function CreditPacks({
                   rel="nofollow"
                   className={cn(buttonVariants({ size: 'sm' }), 'sm:w-full')}
                   aria-label={`Buy ${pack.credits} credits`}
+                  onClick={() => onBuy(pack.key)}
                 >
                   Buy
                 </a>

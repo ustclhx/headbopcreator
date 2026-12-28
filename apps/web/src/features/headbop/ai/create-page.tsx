@@ -8,6 +8,7 @@ import {
   Label,
 } from '@headbopcreator/ui'
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react'
+import { preparePvuvEvents, trackPvuvEvent } from '../../analytics/track.ts'
 import { useSettledRead } from '../../billing/use-settled-read.ts'
 import { ShareEarn } from '../../referral/share-earn.tsx'
 import { SELECTED_TILE, STUDIO } from '../art-colors.ts'
@@ -20,6 +21,7 @@ import {
   uploadImage,
 } from './client.ts'
 import { getHeadbopCreate } from './create.functions.ts'
+import { createFunnel } from './create-funnel.ts'
 import {
   AI_CONSENT,
   AI_MODES,
@@ -108,9 +110,11 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
   // 已上传的照片不重复上传；提交闸防连点，结果不确定时保留请求键，重试时服务端返回同一个任务
   const uploaded = useRef<{ file: File; id: string } | null>(null)
   const [gate] = useState(createSubmitGate)
+  const [funnel] = useState(createFunnel)
   const termsId = useId()
   const config = AI_MODES[mode]
 
+  useEffect(preparePvuvEvents, [])
   useEffect(() => () => poller.current?.stop(), [])
   useEffect(
     () => () => {
@@ -135,6 +139,7 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
 
   async function generate() {
     if (!file && !sourceFileId) return
+    let stage: 'upload' | 'submit' = 'upload'
     try {
       const taskId = await gate.run(
         async () => {
@@ -147,21 +152,26 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
             if (uploaded.current?.file !== photo) {
               const prepared = await preparePhotoForUpload(photo)
               uploaded.current = { file: photo, id: await uploadImage(page.workspaceId, prepared) }
+              trackPvuvEvent('upload', { mode })
             }
             fileId = uploaded.current.id
           }
           return { workspaceId: page.workspaceId, mode, fileId }
         },
-        (attempt) =>
-          submitTask({
+        (attempt) => {
+          stage = 'submit'
+          trackPvuvEvent('generate_start', { mode })
+          return submitTask({
             workspaceId: page.workspaceId,
             ...attempt,
             termsVersion: HEADBOP_TERMS_VERSION,
             consent: true,
-          }),
+          })
+        },
       )
       // 上一次「生成」还没答复：这次点击不发请求
       if (taskId === undefined) return
+      trackPvuvEvent('task_created', { mode })
       setCredits((c) => Math.max(0, c - config.credits))
       poller.current?.stop()
       poller.current = pollTask({
@@ -185,6 +195,7 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
       })
     } catch (err) {
       setBusy(false)
+      funnel.fail(mode, stage, err)
       if (err instanceof AiRequestError)
         // 照片审核的拦截原因由服务端写好（含未扣积分）
         setError(err.code === 'PHOTO_BLOCKED' && err.message ? err.message : errorText(err.code))
@@ -195,6 +206,11 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
   const output = task?.status === 'succeeded' ? task.files[0] : undefined
   const running = busy || task?.status === 'queued' || task?.status === 'running'
   const lowCredits = credits < config.credits
+  // 生成中先扣掉的积分失败会退回，等结束后仍不够才算余额不足
+  const paywalled = lowCredits && !running && !page.readOnly
+  useEffect(() => {
+    if (paywalled) funnel.paywall(mode)
+  }, [paywalled, mode, funnel])
 
   function useAvatarForVideo() {
     if (!output) return
@@ -217,7 +233,11 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
         <h1 className="font-semibold text-heading-lg">AI Studio</h1>
         <p className="text-muted-foreground">
           {creditsText(credits)} left ·{' '}
-          <a href="/pricing" className="underline underline-offset-2">
+          <a
+            href="/pricing"
+            className="underline underline-offset-2"
+            onClick={() => trackPvuvEvent('buy_click', { from: 'create_balance' })}
+          >
             Get more credits
           </a>
         </p>
@@ -302,7 +322,11 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
           ) : lowCredits ? (
             <p>
               Not enough credits.{' '}
-              <a href="/pricing" className="font-semibold underline underline-offset-2">
+              <a
+                href="/pricing"
+                className="font-semibold underline underline-offset-2"
+                onClick={() => trackPvuvEvent('buy_click', { from: 'create_paywall' })}
+              >
                 Buy credits
               </a>
             </p>

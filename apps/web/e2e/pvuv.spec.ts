@@ -1,7 +1,13 @@
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { grant } from '@headbopcreator/credits'
+import { createDb } from '@headbopcreator/db'
+import { readLocalEnv } from '@headbopcreator/db/worktree-env'
 import { expect, type Page, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
+import { actor } from './billing-actions-helper.ts'
+import { fixtureDb, hydrated, register, simulateClientIp } from './fixtures.ts'
 
 /**
  * pvuv 敏感地址（add-growth-autoprovision 决策 7）：有 pvuv 配置时，打开带令牌 / 一次性 id 的页面，再客户端跳到普通公开页，
@@ -461,4 +467,171 @@ test('首页漏斗事件：导出、切到 AI、分享与复制链接只带约�
       ),
     )
   }
+})
+
+/** 登录一个计入统计的账号：e2e 邮箱域名注册时会自动标成测试账号，漏斗事件不发，这里在隔离库里取消标记 */
+async function countedAccount(page: Page, credits = 0) {
+  const email = `pvuv-create-${randomUUID()}@example.com`
+  await simulateClientIp(page)
+  await register(page, email)
+  // 模拟的来源头只给注册限流用：留着会带到 www.pvuv.ai，被 Cloudflare 以 403 拒绝，f.js 加载不了
+  await page.context().setExtraHTTPHeaders({})
+  const { userId, workspaceId } = await actor(email)
+  const sql = fixtureDb()
+  try {
+    await sql`update "user" set test_account=false where id=${userId}`
+  } finally {
+    await sql.end()
+  }
+  if (credits) {
+    const db = createDb({ connectionString: String(readLocalEnv('DATABASE_URL')) })
+    try {
+      await grant(db, {
+        workspaceId,
+        source: 'admin',
+        sourceRef: randomUUID(),
+        amount: credits,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      })
+    } finally {
+      await db.$client.end()
+    }
+  }
+  return { email, userId, workspaceId }
+}
+
+const CREATE_EVENTS = [
+  'upload',
+  'generate_start',
+  'generate_fail',
+  'task_created',
+  'paywall_view',
+  'buy_click',
+]
+
+/** 按发生顺序取出漏斗事件；设 EVIDENCE_DIR 时留存正文（验收证据，不进仓库） */
+function createFunnelEvents(reports: readonly string[], evidence: string) {
+  const events = parseReports(reports).filter((event) => CREATE_EVENTS.includes(String(event.e)))
+  if (process.env.EVIDENCE_DIR) {
+    mkdirSync(process.env.EVIDENCE_DIR, { recursive: true })
+    writeFileSync(join(process.env.EVIDENCE_DIR, evidence), JSON.stringify(events, null, 2))
+  }
+  return events.map((event) => [event.e, event.p ?? {}])
+}
+
+test('/create：上传后审核拒绝，再断网重试，按阶段与原因码分开记，不带账号与文件信息', async ({
+  page,
+}) => {
+  test.setTimeout(240_000)
+  const { reports, waitForReport } = await interceptPvuv(page)
+  const account = await countedAccount(page, 20)
+  await page.route('**/api/files/uploads', (route) =>
+    route.fulfill({ json: { fileId: 'e2e-file-id', uploadUrl: '/fake-upload', headers: {} } }),
+  )
+  await page.route('**/fake-upload', (route) => route.fulfill({ status: 200 }))
+  await page.route('**/api/files/e2e-file-id/complete', (route) =>
+    route.fulfill({ json: { id: 'e2e-file-id', status: 'ready' } }),
+  )
+  let submits = 0
+  await page.route('**/api/headbop/generate', (route) => {
+    submits += 1
+    return submits === 1
+      ? route.fulfill({
+          status: 422,
+          json: { error: { code: 'PHOTO_BLOCKED', message: 'e2e-raw-error' } },
+        })
+      : route.abort('internetdisconnected')
+  })
+  await page.goto('/create')
+  await hydrated(page)
+  await expect(pvuvScript(page)).toHaveCount(1, { timeout: 60_000 })
+  await page
+    .locator('main input[type=file]')
+    .setInputFiles('public/examples/ai-avatar-input-shiba.webp')
+  await page.getByRole('checkbox').click()
+  const generate = page.locator('main button[aria-busy="false"]')
+  await generate.click()
+  await waitForReport('generate_fail')
+  await generate.click()
+  await waitForReport('generate_fail')
+  await page.goto('about:blank')
+
+  expect(createFunnelEvents(reports, 'pvuv-create-rejected.json')).toEqual([
+    ['upload', { mode: 'avatar' }],
+    ['generate_start', { mode: 'avatar' }],
+    ['generate_fail', { mode: 'avatar', stage: 'submit', reason: 'moderation_rejected' }],
+    ['generate_start', { mode: 'avatar' }],
+    ['generate_fail', { mode: 'avatar', stage: 'submit', reason: 'network' }],
+  ])
+  for (const secret of [...Object.values(account), 'e2e-file-id', 'e2e-raw-error', 'shiba'])
+    expect(reports.join('\n')).not.toContain(secret)
+})
+
+test('/create 余额不足到点购买：余额不足只记一次，两处点击分别记；离开页面前发出', async ({
+  page,
+}) => {
+  test.setTimeout(240_000)
+  const { reports, waitForReport } = await interceptPvuv(page)
+  const account = await countedAccount(page)
+  // 点击后整页跳走，事件在 pagehide 时用 sendBeacon 发出，Playwright 拦不到：
+  // 在页面里截下改写后的正文存进本站 localStorage，跳转后再读
+  await page.addInitScript(() => {
+    const send = Navigator.prototype.sendBeacon
+    Navigator.prototype.sendBeacon = function (url, body) {
+      if (!String(url).startsWith('https://in.pvuv.ai/')) return send.call(this, url, body)
+      const saved = JSON.parse(localStorage.getItem('e2e-beacons') ?? '[]') as unknown[]
+      localStorage.setItem('e2e-beacons', JSON.stringify([...saved, String(body)]))
+      return true
+    }
+  })
+  // 不建结账会话、不访问支付方
+  await page.route('**/buy?plan=*', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>buy</title>' }),
+  )
+  await page.goto('/create')
+  await hydrated(page)
+  await expect(pvuvScript(page)).toHaveCount(1, { timeout: 60_000 })
+  // 切到视频再切回，同样余额不足，不重复记
+  const modes = page.locator('main fieldset button')
+  await modes.nth(1).click()
+  await modes.nth(0).click()
+  await waitForReport('paywall_view')
+  // 第 2 个购买链接在生成按钮的位置
+  await page.locator('main a[href="/pricing"]').nth(1).click()
+  await page.waitForURL('**/pricing')
+  await hydrated(page)
+  // 定价页自己的 paywall_view 发出，说明 f.js 已在运行；脚本执行前就离开的页面本来就不统计
+  await waitForReport('paywall_view')
+  const buy = page.locator('main a[href^="/buy?plan="]').first()
+  const plan = new URL(String(await buy.getAttribute('href')), 'http://localhost').searchParams.get(
+    'plan',
+  )
+  await buy.click()
+  await page.waitForURL('**/buy?plan=*')
+  reports.push(
+    ...((await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('e2e-beacons') ?? '[]'),
+    )) as string[]),
+  )
+  await page.goto('about:blank')
+
+  const events = createFunnelEvents(reports, 'pvuv-create-paywall.json')
+  // 定价页自己的 paywall_view 不带原因码
+  expect(
+    events.filter(([, props]) => (props as { reason?: string }).reason === 'insufficient_credits'),
+  ).toEqual([['paywall_view', { mode: 'avatar', reason: 'insufficient_credits' }]])
+  expect(events.filter(([name]) => name === 'buy_click')).toEqual([
+    ['buy_click', { from: 'create_paywall' }],
+    ['buy_click', { from: 'pricing', plan }],
+  ])
+  for (const secret of Object.values(account)) expect(reports.join('\n')).not.toContain(secret)
+})
+
+test('/buy 买不在售的积分包：照常回账单页，页面不加载统计脚本', async ({ page }) => {
+  test.setTimeout(120_000)
+  await interceptPvuv(page)
+  await countedAccount(page)
+  await page.goto('/buy?plan=credits_none')
+  await expect(page).toHaveURL(/\/app\/[^/]+\/billing$/)
+  await expect(pvuvConfig(page)).toHaveCount(0)
 })

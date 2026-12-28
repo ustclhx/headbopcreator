@@ -167,7 +167,7 @@ it.each([checkoutCustomer, replayAdminWebhook])(
   'payment actions preserve their result format and set HTTP 503',
   async (action) => {
     const result = await (action as unknown as (input: unknown) => Promise<unknown>)({
-      context: { db: mocks.db, workspaceReadOnly: false },
+      context: { db: mocks.db, workspaceReadOnly: false, user: { id: 'user' } },
       data: {},
     })
     expect(result).toEqual({ ok: false, error: 'BILLING_UNAVAILABLE' })

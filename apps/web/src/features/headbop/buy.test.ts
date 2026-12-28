@@ -1,6 +1,7 @@
 import { redirect } from '@tanstack/react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { type BuyDeps, buyPlanKey, resolveBuy } from './buy.ts'
+import { type BuyDeps, resolveBuy } from './buy.ts'
+import { buyPlanKey } from './buy-path.ts'
 
 const catalog = {
   plans: [
@@ -44,6 +45,7 @@ function deps(overrides: Partial<BuyDeps> = {}) {
       ok: true as const,
       result: { url: 'https://checkout.stripe.com/c/pay/cs_test_1' },
     })),
+    reportFail: vi.fn(async () => {}),
     ...overrides,
   }
 }
@@ -86,6 +88,28 @@ describe('定价页 Buy 直达收银台', () => {
     const d = deps()
     await expect(resolveBuy(plan, d)).resolves.toEqual({ kind: 'billing', slug: 'u-1' })
     expect(d.checkout).not.toHaveBeenCalled()
+    // 没带积分包只是去账单页，不算结账失败
+    expect(vi.mocked(d.reportFail).mock.calls).toEqual(
+      plan ? [[{ plan, reason: 'price_unavailable' }]] : [],
+    )
+  })
+
+  it('失败原因各记一次：结账函数返回的失败由它自己记；统计出错不影响回账单页', async () => {
+    const billing = { kind: 'billing', slug: 'u-1' }
+    const down = () => vi.fn(async () => Promise.reject(new Error('down')))
+    for (const [overrides, calls] of [
+      [{ catalog: down() }, [[{ plan: 'credits_small', reason: 'catalog_unavailable' }]]],
+      [{ checkout: down() }, [[{ plan: 'credits_small', reason: 'session_failed' }]]],
+      [{ checkout: vi.fn(async () => ({ ok: false as const, error: 'X' })) }, []],
+      [{ checkout: vi.fn(async () => Promise.reject(redirect({ href: '/login' }))) }, []],
+    ] as [Partial<BuyDeps>, unknown[]][]) {
+      const d = deps(overrides)
+      await resolveBuy('credits_small', d)
+      expect(vi.mocked(d.reportFail).mock.calls).toEqual(calls)
+    }
+    await expect(
+      resolveBuy('credits_small', deps({ catalog: down(), reportFail: down() })),
+    ).resolves.toEqual(billing)
   })
 
   it('结账失败或报错：回到账单页；会话失效：重新登录后回到购买地址', async () => {

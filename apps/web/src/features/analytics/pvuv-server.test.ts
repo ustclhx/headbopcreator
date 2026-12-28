@@ -1,4 +1,5 @@
 import type { Database } from '@headbopcreator/db'
+import { AppError } from '@headbopcreator/shared'
 import { pvuvEventId } from '@headbopcreator/shared/pvuv-events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type WebRuntime, withWebRuntime } from '../../server/runtime.ts'
@@ -52,6 +53,7 @@ vi.mock('../../server/middleware.ts', () => ({
 vi.mock('../../server/feature-gates.ts', () => ({ withBilling: {}, withCredits: {} }))
 
 import { checkoutCustomer } from '../billing/customer.functions.ts'
+import { reportBuyFail } from '../headbop/buy.functions.ts'
 import { claimShareCredits } from '../referral/referral.functions.ts'
 import { reportPvuvEvent } from './pvuv-server.ts'
 import { resumePvuvSignUp } from './pvuv-signup.functions.ts'
@@ -442,7 +444,54 @@ describe('checkout_start', () => {
     expect(JSON.stringify(h.queued())).not.toContain(idempotencyKey)
   })
 
-  it('建结账失败不入队；入队失败不影响返回的收银台地址', async () => {
+  it.each([
+    ['价格不可用', new AppError('BILLING_PRICE_UNAVAILABLE', 'secret text'), 'price_unavailable'],
+    [
+      '渠道不可用',
+      new AppError('BILLING_PROVIDER_DISABLED', 'secret text'),
+      'provider_unavailable',
+    ],
+    ['没登记的错误', new Error('secret text'), 'session_failed'],
+  ])('建结账失败（%s）入队 checkout_fail，只带原因码与套餐键', async (_l, error, reason) => {
+    const h = harness()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.createCheckout.mockRejectedValueOnce(error)
+    expect(await h.run(call)).toMatchObject({ ok: false })
+    await h.settle()
+    expect(h.queued()).toEqual([
+      expect.objectContaining({
+        event: {
+          name: 'checkout_fail',
+          id: await pvuvEventId('checkout_fail', idempotencyKey),
+          props: { reason, plan: 'pack-100' },
+          ts: expect.any(Number),
+        },
+      }),
+    ])
+    expect(JSON.stringify(h.queued())).not.toContain('secret')
+  })
+
+  it('/buy 在结账之前失败：入队 checkout_fail；测试账号与管理员不发', async () => {
+    const h = harness()
+    const report = () =>
+      handlerOf(reportBuyFail)({
+        context: { user: { id: 'u1' } },
+        data: { plan: 'anything-from-url', reason: 'price_unavailable' },
+      })
+    await h.run(report)
+    mocks.counted.mockResolvedValueOnce(false)
+    await h.run(report)
+    await h.settle()
+    // 套餐键取自库里的行，不外发地址栏里的值
+    expect(h.queued()).toMatchObject([
+      {
+        event: { name: 'checkout_fail', props: { reason: 'price_unavailable', plan: 'pack-100' } },
+      },
+    ])
+    expect(JSON.stringify(h.queued())).not.toContain('anything-from-url')
+  })
+
+  it('建结账失败不算 checkout_start；入队失败不影响返回的收银台地址', async () => {
     const h = harness(
       {},
       vi.fn(async () => {
@@ -453,7 +502,8 @@ describe('checkout_start', () => {
     mocks.createCheckout.mockRejectedValueOnce(new Error('provider down'))
     expect(await h.run(call)).toMatchObject({ ok: false })
     await h.settle()
-    expect(h.send).not.toHaveBeenCalled()
+    expect(h.queued()).toMatchObject([{ event: { name: 'checkout_fail' } }])
+    h.send.mockClear()
 
     mocks.createCheckout.mockResolvedValueOnce({ url: 'https://checkout.test/s' })
     expect(await h.run(call)).toEqual({ ok: true, result: { url: 'https://checkout.test/s' } })

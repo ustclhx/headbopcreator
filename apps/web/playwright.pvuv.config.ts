@@ -12,9 +12,21 @@ export default defineConfig({
   ...base,
   testIgnore: [],
   testMatch: 'pvuv.spec.ts',
+  globalSetup: './e2e/pvuv-catalog-setup.ts',
+  // 离页时 sendBeacon 的请求 Playwright 可能拦不到：把上报域名指到本机不监听的端口，任何情况下都到不了真实服务
+  use: {
+    ...base.use,
+    launchOptions: { args: ['--host-resolver-rules=MAP in.pvuv.ai 127.0.0.1:9'] },
+  },
   webServer: {
     ...server,
     command: server?.command ?? 'pnpm dev',
-    env: { ...server?.env, PVUV_SITE: 'site_e2e' },
+    env: {
+      ...server?.env,
+      PVUV_SITE: 'site_e2e',
+      // 假的支付密钥：只让定价页显示可买，用例在浏览器里拦下 /buy，不会请求支付方
+      STRIPE_SECRET_KEY: 'sk_test_fixture',
+      STRIPE_WEBHOOK_SECRET: 'whsec_fixture',
+    },
   },
 })

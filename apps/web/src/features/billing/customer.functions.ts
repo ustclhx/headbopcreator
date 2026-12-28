@@ -17,7 +17,7 @@ import { withBilling, withCredits } from '../../server/feature-gates.ts'
 import { withRealSession, withWorkspace } from '../../server/middleware.ts'
 import { getWebRuntime } from '../../server/runtime.ts'
 import { templateConfig } from '../../server/template-config.ts'
-import { checkoutStartDraft, reportPvuvEvent } from '../analytics/pvuv-server.ts'
+import { checkoutFailDraft, checkoutStartDraft, reportPvuvEvent } from '../analytics/pvuv-server.ts'
 import {
   checkoutReceived,
   creditPageSchema,
@@ -132,8 +132,8 @@ export const checkoutCustomer = createServerFn({ method: 'POST' })
       expectedOldSubscriptionId: z.uuid().optional(),
     }),
   )
-  .handler(({ context, data }) =>
-    safe(context.workspaceReadOnly, async () => {
+  .handler(async ({ context, data }) => {
+    const outcome = await safe(context.workspaceReadOnly, async () => {
       const result = await createCheckout(service(context.db), {
         ip: getWebRuntime().requestMeta.clientIp,
         provider: data.provider,
@@ -160,8 +160,22 @@ export const checkoutCustomer = createServerFn({ method: 'POST' })
           }),
       })
       return { url: result.url }
-    }),
-  )
+    })
+    // 失败后页面停在（或跳回）不加载统计脚本的账单页，由服务端记
+    if (!outcome.ok)
+      void reportPvuvEvent({
+        eventName: 'checkout_fail',
+        headers: () => getRequest().headers,
+        userId: context.user.id,
+        draft: (db) =>
+          checkoutFailDraft(db, {
+            planPriceId: data.planPriceId,
+            idempotencyKey: data.idempotencyKey,
+            code: outcome.error,
+          }),
+      })
+    return outcome
+  })
 export const manageCustomerSubscription = createServerFn({ method: 'POST' })
   .middleware([withBilling, withWorkspace, withRealSession])
   .inputValidator(

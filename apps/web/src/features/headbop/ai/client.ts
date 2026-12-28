@@ -23,8 +23,17 @@ export class AiRequestError extends Error {
   }
 }
 
+/** 请求没有到达服务端或没收到答复：断网、超时、连接中断 */
+export class AiNetworkError extends Error {}
+
+function send(url: string, init: RequestInit) {
+  return fetch(url, init).catch((cause: unknown) => {
+    throw new AiNetworkError('AI_NETWORK_FAILED', { cause })
+  })
+}
+
 async function request(path: string, init?: RequestInit): Promise<unknown> {
-  const response = await fetch(path, { ...init, cache: 'no-store' })
+  const response = await send(path, { ...init, cache: 'no-store' })
   const body: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     const error = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error
@@ -54,7 +63,7 @@ export async function uploadImage(workspaceId: string, file: File): Promise<stri
     mime: file.type,
     size: file.size,
   })) as { fileId: string; uploadUrl: string; headers: Record<string, string> }
-  const put = await fetch(declared.uploadUrl, {
+  const put = await send(declared.uploadUrl, {
     method: 'PUT',
     headers: declared.headers,
     body: file,
