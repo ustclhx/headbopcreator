@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { INDEXNOW_KEY } from '../headbop/content.ts'
 import { crawlerHit, reportCrawlerHit } from './crawler-hits.ts'
 
 const GPTBOT =
@@ -67,8 +68,8 @@ describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
   })
 
   it('编码、带语言前缀与大小写变体的路由段按解码后的路由判断', () => {
-    expect(pathOf(`/%73/sample/${token}`)).toBe('/%73/:token')
-    expect(pathOf(`/zh/%73/sample/${token}`)).toBe('/zh/%73/:token')
+    expect(pathOf(`/%73/sample/${token}`)).toBe('/{nonstandard}')
+    expect(pathOf(`/zh/%73/sample/${token}`)).toBe('/{nonstandard}')
     expect(pathOf(`/ZH/S/Sample/${token}/`)).toBe('/ZH/S/:token')
     for (const path of [
       '/%61pp/fake-space',
@@ -85,7 +86,7 @@ describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
     expect(pathOf(`//s/sample/${token}`)).toBe('/s/:token')
     expect(pathOf(`///s/sample/${token}`)).toBe('/s/:token')
     expect(pathOf(`//zh/s/sample/${token}`)).toBe('/zh/s/:token')
-    expect(pathOf(`///%73/sample/${token}`)).toBe('/%73/:token')
+    expect(pathOf(`///%73/sample/${token}`)).toBe('/{nonstandard}')
     for (const path of ['//app/x', '/zh//app/fake-space/', `//share-card/sample/${token}.png/`])
       expect(crawlerHit(request(path, GPTBOT), 200), path).toBeNull()
   })
@@ -99,12 +100,6 @@ describe('crawlerHit 路径去敏（与浏览器端上报同一套）', () => {
     // /s 前缀之外的公开页不受影响
     expect(pathOf('/blog/s/sample/article')).toBe('/blog/s/sample/article')
     expect(pathOf('/slides/intro')).toBe('/slides/intro')
-    expect(pathOf('/blog/tags/s%2Fsample')).toBe('/blog/tags/s%2Fsample')
-  })
-
-  it('标签含编码斜杠的合法博客页照常统计', () => {
-    expect(pathOf('/blog/tags/AI%2FML')).toBe('/blog/tags/AI%2FML')
-    expect(pathOf('/blog/tags/AI%5CML')).toBe('/blog/tags/AI%5CML')
   })
 
   it('分享卡片图片入口（含尾斜杠、编码点号）不上报', () => {
@@ -141,6 +136,72 @@ describe('reportCrawlerHit', () => {
     const body = JSON.parse(String(init?.body))
     expect(body.hits).toHaveLength(1)
     expect(body.hits[0]).toMatchObject({ path: '/', status: 200, ip: '20.171.1.2' })
+  })
+
+  // Request 构造时会消掉点段和反斜杠，保留原始 url 才能验证上报前的判断。
+  function sentBody(path: string) {
+    const req = request('/', GPTBOT)
+    Object.defineProperty(req, 'url', { value: `https://headbopcreator.com${path}` })
+    const { send, waitUntil } = harness()
+    reportCrawlerHit(req, 200, 'plausible', env, waitUntil, send as never)
+    return send.mock.calls[0]?.[1]?.body
+  }
+
+  function expectMasked(path: string, expected: string) {
+    const body = String(sentBody(path))
+    expect(JSON.parse(body).hits[0].path).toBe(expected)
+    expect(body.toLowerCase()).not.toContain(INDEXNOW_KEY.toLowerCase())
+    expect(body).not.toContain(JSON.stringify(path).slice(1, -1))
+  }
+
+  it('当前与其他 IndexNow 密钥文件只上报模板，含大小写、语言和编码变体', () => {
+    for (const path of [
+      `/${INDEXNOW_KEY}.txt`,
+      `/${INDEXNOW_KEY.toUpperCase()}.TXT`,
+      `/zh/${INDEXNOW_KEY}.txt/`,
+      `/${INDEXNOW_KEY}%2etxt`,
+      `/%${INDEXNOW_KEY.charCodeAt(0).toString(16)}${INDEXNOW_KEY.slice(1)}.txt`,
+      '/other-key-001.txt',
+      '/other-key-001.txt//',
+      `/a/b/${INDEXNOW_KEY}.txt`,
+    ])
+      expectMasked(path, '/{key}.txt')
+    expect(JSON.parse(String(sentBody('/indexnow.txt'))).hits[0].path).toBe('/indexnow.txt')
+  })
+
+  it('百分号编码、点段和反斜杠只报占位，原文不进请求体', () => {
+    for (const path of [
+      '/blog/tags/s%2Fsample',
+      '/blog/tags/AI%2FML',
+      '/blog/tags/AI%5CML',
+      `/${INDEXNOW_KEY}.txt/%2e%2e/page`,
+      `/${INDEXNOW_KEY}.txt/%252e%252e/page`,
+      `/${INDEXNOW_KEY}.txt/../page`,
+      `/${INDEXNOW_KEY}.txt/./page`,
+      `/./${INDEXNOW_KEY}.txt`,
+      `/%5Cfoo%5Cbar/${INDEXNOW_KEY}.txt`,
+      '/blog/.',
+      '/blog/..',
+      `/foo\\${INDEXNOW_KEY}.txt`,
+      `\\foo\\${INDEXNOW_KEY}.txt`,
+      `/foo%5c${INDEXNOW_KEY}.txt`,
+    ])
+      expectMasked(path, '/{nonstandard}')
+  })
+
+  it('原始或归一化路径命中内部地址时不发送请求体', () => {
+    for (const path of [
+      '/%61pi/x',
+      '/%255fprivate/x',
+      '/foo/../api/x',
+      '/foo/%2e%2e/admin/x',
+      '/api/../robots.txt',
+      '/_private/../robots.txt',
+      '/account/../robots.txt',
+      '/zh/admin/../../robots.txt',
+      '/share-card/../robots.txt',
+    ])
+      expect(sentBody(path)).toBeUndefined()
   })
 
   it('多站映射按访问域名选 site', async () => {

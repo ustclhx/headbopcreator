@@ -1,4 +1,5 @@
 import { AppError } from '@headbopcreator/shared'
+import { log } from '@headbopcreator/shared/log'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -116,7 +117,7 @@ describe.each(['cloudflare', 'node'] as const)('%s 响应入口安全头', (targ
   )
 })
 
-describe.each(['cloudflare', 'node'] as const)('%s 入口的 X-Robots-Tag', (target) => {
+describe.each(['cloudflare', 'node'] as const)('%s 入口的请求日志与 X-Robots-Tag', (target) => {
   // 只为通过运行时的环境解析，值都是占位
   const env = {
     APP_URL: 'https://example.test',
@@ -140,6 +141,22 @@ describe.each(['cloudflare', 'node'] as const)('%s 入口的 X-Robots-Tag', (tar
           {} as ExecutionContext,
         )
   }
+  it('请求日志只记录 IndexNow 密钥文件模板', async () => {
+    // 当前文件由静态层直接返回，用其他同形文件覆盖进入应用的请求。
+    const info = vi.spyOn(log, 'info')
+    try {
+      mocks.start.mockResolvedValue(new Response(null, { status: 404 }))
+      mocks.checkEnv.mockReturnValue(null)
+      await call('/other-key-001.txt')
+      expect(info).toHaveBeenCalledWith(
+        'http.request',
+        expect.objectContaining({ path: '/{key}.txt' }),
+      )
+      expect(JSON.stringify(info.mock.calls)).not.toContain('other-key-001')
+    } finally {
+      info.mockRestore()
+    }
+  })
   it.each(['/create', '/login', '/Login', '/%6Cogin', '/Create', '/%63reate', '/app/x'])(
     '%s 带 noindex 响应头',
     async (path) => {
