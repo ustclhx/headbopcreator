@@ -129,7 +129,7 @@ export const GIF_PAGE: SitePage = {
     {
       heading: 'Free, no sign-up, no watermark',
       paragraphs: [
-        'Make and download a GIF without an account. We add no watermark. The photo you choose and the file you download stay on your device.',
+        'Make and download a GIF without an account. We add no watermark. The photo you choose and the file you download stay on your device. The free 2D maker runs in your browser without AI and doesn’t upload your photo or audio. AI modes are separate and optional; they require an account and credits, and upload your photo when you generate.',
         'You can use the built-in characters and beats in commercial projects. Use your own photo or one you have permission to animate. Browse [headbop presets](/presets) or download [examples](/examples) for ideas.',
       ],
     },
