@@ -96,7 +96,8 @@ export default defineConfig(({ command, isPreview }) => {
         ...(deployConfigPath ? { configPath: deployConfigPath } : {}),
         // Workers AI 无本地模拟；开发与预览禁用远程绑定，避免启动时要求登录或真实推理。
         remoteBindings: false,
-        inspectorPort,
+        // 调试端口只给本地 dev；构建预渲染不需要，固定端口被别的进程占用时会让首页预渲染 500、构建失败。
+        inspectorPort: command === 'serve' && !isPreview ? inspectorPort : false,
         config: (config) => {
           if (command === 'serve' && !isPreview && config.assets)
             config.assets.run_worker_first = devWorkerFirst()
