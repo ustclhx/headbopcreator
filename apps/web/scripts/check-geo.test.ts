@@ -172,6 +172,13 @@ describe('页面源码', () => {
     expect(containsFact(page, 'out')).toBe(true)
   })
 
+  it('内联脚本里有 `i<k.length` 这类比较时，后面的正文照样读得到', () => {
+    const page = readPage(
+      '<html><body><p>before</p><script>for(var i=0;i<k.length;i++)k[i]</script><p>8 credits</p></body></html>',
+    )
+    expect(page.text).toBe('before 8 credits')
+  })
+
   it('文字被标签或注释拆开也能对上，数字只对上一半不算', () => {
     const page = readPage(
       html(

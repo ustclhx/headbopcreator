@@ -209,7 +209,9 @@ export function readPage(html) {
     },
   })
   try {
-    const document = new window.DOMParser().parseFromString(html, 'text/html')
+    // happy-dom 遇到内联脚本里的 `i<k.length` 这类写法会把后面的正文都当成脚本，先去掉（结构化数据留着）
+    const readable = html.replace(/<script\b(?![^>]*\bld\+json\b)[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+    const document = new window.DOMParser().parseFromString(readable, 'text/html')
     let text = ''
     let spaced = ''
     const headings = []
