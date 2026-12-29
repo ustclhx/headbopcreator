@@ -13,7 +13,7 @@ const INVITATION_REDIRECT =
 /** 路径段里百分号编码的分隔符与控制字符（与 Better Auth trusted-origins 一致，避免客户端放行后登录服务拒收） */
 const ENCODED_AMBIGUOUS_PATH = /%2f|%5c|%0[0-9a-f]|%1[0-9a-f]|%7f/i
 
-export function hasControlChar(value: string): boolean {
+function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i)
     if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true
@@ -77,4 +77,19 @@ export function requestedDestination(search: string): string | null {
 
 export function signInDestination(search: string): string {
   return requestedDestination(search) ?? AFTER_SIGN_IN_PATH
+}
+
+/** 回到应用区、帐户页或插件公开页时接回登录页地址末尾的片段（#…）；片段不放进 redirect 查询参数 */
+export function signInCallbackURL() {
+  const destination = signInDestination(window.location.search)
+  const hash = window.location.hash ?? ''
+  if (
+    hash.length > 1 &&
+    hash.startsWith('#') &&
+    !hasControlChar(hash) &&
+    !destination.startsWith('/accept-invitation?') &&
+    !destination.includes('#')
+  )
+    return `${destination}${hash}`
+  return destination
 }

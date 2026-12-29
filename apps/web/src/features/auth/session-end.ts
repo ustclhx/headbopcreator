@@ -2,9 +2,12 @@ import { ACCOUNT_SWITCHED } from '@headbopcreator/auth/account-user'
 import { isRedirect } from '@tanstack/react-router'
 import { m } from '../../paraglide/messages.js'
 import { getLocale, type Locale } from '../../paraglide/runtime.js'
-import { signInCallbackURL } from './auth-client.ts'
 import { BANNED_ERROR, isLoginRedirect, loginHref, loginReturnHref } from './login-href.ts'
-import { requestedDestination, signInDestination } from './sign-in-destination.ts'
+import {
+  requestedDestination,
+  signInCallbackURL,
+  signInDestination,
+} from './sign-in-destination.ts'
 
 /**
  * 第三方登录失败后回到的登录页：保留当前语言、合格的回跳目标与片段，重试成功后仍回到原处。

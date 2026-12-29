@@ -3,11 +3,15 @@ import type { Database } from '@headbopcreator/db'
 import { DEFAULT_FREE_FEATURES } from '@headbopcreator/entitlements'
 import { newId } from '@headbopcreator/shared'
 import type { Sql } from 'postgres'
+import type { PricingKind } from '../../src/features/marketing/pricing-data.ts'
 
 export const modelKey = 'front-local'
 
-/** 建一个月付加年付的公开订阅、一个只有年付的公开订阅和一个积分包，返回结构化数据里应有的全部金额 */
-export async function seedPricing(sql: Sql, provider: string) {
+/**
+ * 建一个月付加年付的公开订阅、一个只有年付的公开订阅和一个积分包，返回结构化数据里应有的全部金额。
+ * 三个都建：只卖积分包的项目，订阅的价格不能出现在页面与报价里。
+ */
+export async function seedPricing(sql: Sql, provider: string, kind: PricingKind) {
   const [planId, yearlyId, packId] = [newId(), newId(), newId()]
   await sql`insert into plan (id,key,name,type,credits,features,sort)
     values (${planId},'front-sub','Front Sub','subscription',500,${sql.json({ ...DEFAULT_FREE_FEATURES })},1),
@@ -18,7 +22,9 @@ export async function seedPricing(sql: Sql, provider: string) {
       (${newId()},${planId},${provider},'front-year','year',123450,'usd'),
       (${newId()},${yearlyId},${provider},'front-yearly','year',98760,'usd'),
       (${newId()},${packId},${provider},'front-pack',null,678,'usd')`
-  return ['1234.50', '23.45', '6.78', '987.60']
+  const subscriptions = ['1234.50', '23.45', '987.60']
+  if (kind === 'packs') return ['6.78']
+  return kind === 'subscriptions' ? subscriptions : [...subscriptions, '6.78'].sort()
 }
 
 /** 建一个指向本机假模型的文本模型，并让该空间有权使用、有积分；返回模型 id */

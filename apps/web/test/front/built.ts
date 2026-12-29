@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { inspectPricingHtml, offerPrices } from '../../../../scripts/deploy/pricing-html.mjs'
 import templateConfig from '../../../../template.config.ts'
 import { prerenderedAuthPages } from '../../src/features/marketing/prerender.ts'
+import { PROJECT_PRICING_KIND } from '../../src/features/marketing/pricing-kind.project.ts'
 import { publicPricing } from '../../src/features/marketing/public-pricing.ts'
 import { REPLY } from './model.ts'
 import { modelKey, seedChat, seedPricing } from './seed.ts'
@@ -85,7 +86,8 @@ let publicAmounts: string[] = []
 
 beforeAll(async () => {
   const [provider] = templateConfig.billing.providers
-  if (templateConfig.billing.enabled && provider) publicAmounts = await seedPricing(sql, provider)
+  if (templateConfig.billing.enabled && provider)
+    publicAmounts = await seedPricing(sql, provider, PROJECT_PRICING_KIND)
   user = await member()
   modelId = await seedChat(sql, db, user.workspaceId)
 })
@@ -195,10 +197,10 @@ const pricingPages = locales.map((locale) =>
   locale === templateConfig.i18n.defaultLocale ? '/pricing' : `/${locale.toLowerCase()}/pricing`,
 )
 const langOf = (page: string) => locales[pricingPages.indexOf(page)] ?? ''
-/** 套餐区里去应用付款的链接 */
+/** 套餐区里去付款的链接：积分包走本站的购买入口 /buy */
 const paidLinks = (html: string) => {
   const area = html.slice(html.indexOf('data-pricing-state'), html.indexOf('id="pricing-faq"'))
-  return area.match(/<a\b[^>]*href="[^"]*\/app"/g)?.length ?? 0
+  return area.match(/<a\b[^>]*href="[^"]*\/(?:app|buy(?:\?[^"]*)?)"/g)?.length ?? 0
 }
 describe('定价页', () => {
   const pages = pricingPages
@@ -215,7 +217,7 @@ describe('定价页', () => {
     expect(response.status).toBe(200)
     expect(offerPrices(html).sort()).toEqual(publicAmounts)
     expect(inspectPricingHtml(html, langOf(page))).toEqual({})
-    expect(paidLinks(html)).toBe(3)
+    expect(paidLinks(html)).toBe(PROJECT_PRICING_KIND === 'packs' ? 1 : 3)
   })
 
   it.skipIf(!templateConfig.billing.enabled)(
@@ -230,6 +232,7 @@ describe('定价页', () => {
       const waiting = () => sql`select query from pg_stat_activity
         where datname = current_database() and usename = current_user and wait_event_type = 'Lock'`
       const owner = postgres(process.env.MIGRATION_DATABASE_URL ?? '', { max: 1 })
+      let other: Promise<unknown> | undefined
       try {
         await owner.begin(async (tx) => {
           const tables = await tx<{ name: string }[]>`
@@ -243,15 +246,18 @@ describe('定价页', () => {
             expect(offerPrices(await response.text()).sort()).toEqual(publicAmounts)
           }
           expect(await waiting()).toEqual([])
-          // 对照：别的动态页面会读公告，此时停在等锁上，说明上面的查法有效、公告确实没有缓存
-          const other = visit('/no-such-page').then((response) => response.body?.cancel())
+          // 对照：已登录打开应用要查会话，此时停在等锁上，说明上面的查法有效（本站公告只读共享缓存，404 页不查库）
+          other = visit('/app', { headers: { cookie: user.cookie } }).then((response) =>
+            response.body?.cancel(),
+          )
           await expect
             .poll(async () => (await waiting()).map(({ query }) => query).join(), {
               timeout: 10_000,
             })
-            .toContain('"setting"')
-          await other
+            .toContain('"session"')
         })
+        // 锁随事务结束放开，应用页才返回
+        await other
       } finally {
         await owner.end()
       }
