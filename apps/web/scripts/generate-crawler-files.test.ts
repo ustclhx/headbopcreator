@@ -20,6 +20,7 @@ describe('robots.txt（public/ 静态文件）', () => {
       .split(/^User-agent: /m)
       .slice(1)
     expect(groups.length).toBeGreaterThan(1)
+    expect(groups.map((group) => group.split('\n')[0])).toContain('CCBot')
     for (const group of groups) {
       const lines = group.split('\n')
       for (const path of PRIVATE_PATHS) expect(lines).toContain(`Disallow: ${path}`)

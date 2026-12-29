@@ -35,6 +35,7 @@ const AI_CRAWLERS = [
   'Applebot-Extended',
   'Bingbot',
   'Bytespider',
+  'CCBot',
 ]
 
 // 抓取器只认最匹配自己的那一组，AI 抓取器各自一组时也要带上禁止抓取的路径
