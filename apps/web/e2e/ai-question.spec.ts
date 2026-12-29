@@ -40,6 +40,18 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: resolve(SHOTS, name) })
 }
 
+/** 同一状态的浅色与深色各一张 */
+async function shotBoth(page: Page, name: string) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator('html')).toHaveClass(colorScheme === 'dark' ? /dark/ : /^(?!.*dark)/)
+    // 等颜色过渡结束
+    await page.waitForTimeout(400)
+    await shot(page, `${name}-${colorScheme}.png`)
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+}
+
 async function exportGif(page: Page) {
   const download = page.waitForEvent('download', { timeout: 90_000 })
   await expect(async () => {
@@ -91,6 +103,7 @@ test('从 chatgpt.com 来：导出后出现，提交写一行匿名记录，刷�
     await exportGif(page)
     await page.waitForLoadState('networkidle')
     await expect(card(page)).toHaveCount(0)
+    await page.screenshot({ path: resolve(SHOTS, 'submitted-then-reloaded.png') })
   } finally {
     await sql`delete from ai_referral_prompt where prompt = ${prompt}`
     await sql.end()
@@ -105,6 +118,7 @@ test('utm_source=perplexity：手机宽度不溢出；提交失败保留文字�
   await hydrated(page)
   await exportGif(page)
   await expect(card(page)).toContainText(title('Perplexity'))
+  await shotBoth(page, 'perplexity-mobile')
   await page.route('**/_serverFn/**', (route) =>
     route.request().method() === 'POST' ? route.abort() : route.fallback(),
   )
@@ -126,6 +140,39 @@ test('utm_source=perplexity：手机宽度不溢出；提交失败保留文字�
   await exportGif(page)
   await page.waitForLoadState('networkidle')
   await expect(card(page)).toHaveCount(0)
+  await page.screenshot({ path: resolve(SHOTS, 'closed-then-reloaded.png') })
+})
+
+test('卡片晚加载出来：下载、分享按钮不移位，焦点不变', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((done) => {
+    release = done
+  })
+  await page.route(/AiQuestionCard\.tsx/, async (route) => {
+    await held
+    await route.fallback()
+  })
+  await page.goto('/', { referer: 'https://www.perplexity.ai/' })
+  await hydrated(page)
+  await exportGif(page)
+  const share = page.getByTestId('share-x').first()
+  await expect(share).toBeEnabled({ timeout: 30_000 })
+  await share.focus()
+  const layout = () =>
+    page.evaluate(() =>
+      ['studio-export-gif', 'post-export-card', 'share-x'].map((id) => {
+        const box = document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect()
+        return box && [box.x, box.y, box.width, box.height]
+      }),
+    )
+  // 等通知条与提示卡的入场动画结束
+  await page.waitForTimeout(600)
+  await expect(card(page)).toHaveCount(0)
+  const before = await layout()
+  release()
+  await expect(card(page)).toBeVisible({ timeout: 30_000 })
+  expect(await layout()).toEqual(before)
+  await expect(share).toBeFocused()
 })
 
 test('其他来源的访客看不到', async ({ page }) => {
@@ -182,7 +229,14 @@ test('从 claude.ai 来：/create 生成成功后出现在结果区', async ({ p
     await page.getByRole('checkbox').click()
     await page.locator('main button[aria-busy="false"]').click()
     await expect(card(page)).toContainText(title('Claude'), { timeout: 30_000 })
-    await shot(page, 'create-desktop-light.png')
+    await shotBoth(page, 'create-desktop')
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0)
+    await shotBoth(page, 'create-mobile')
   } finally {
     await db.$client.end()
   }
