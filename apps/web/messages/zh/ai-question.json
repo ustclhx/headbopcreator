@@ -1,0 +1,12 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "ai_question_title": "你是怎么问 {assistant} 找到这里的？",
+  "ai_question_note": "选填。这能帮我们改进网站，请别包含个人信息。",
+  "ai_question_placeholder": "粘贴或输入你问的那句话",
+  "ai_question_remaining": "还能输入 {count} 字",
+  "ai_question_submit": "发送",
+  "ai_question_close": "关闭",
+  "ai_question_close_label": "关闭这个问题",
+  "ai_question_thanks": "谢谢，很有帮助！",
+  "ai_question_error": "没发出去，请重试。"
+}

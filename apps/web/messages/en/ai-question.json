@@ -1,0 +1,12 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "ai_question_title": "What did you ask {assistant} that led you here?",
+  "ai_question_note": "Optional. This helps us improve the site. Please don’t include personal info.",
+  "ai_question_placeholder": "Paste or type what you asked",
+  "ai_question_remaining": "{count} left",
+  "ai_question_submit": "Send",
+  "ai_question_close": "Close",
+  "ai_question_close_label": "Close this question",
+  "ai_question_thanks": "Thanks! That helps.",
+  "ai_question_error": "Couldn’t send that. Please try again."
+}

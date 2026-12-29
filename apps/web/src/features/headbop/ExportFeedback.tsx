@@ -1,4 +1,4 @@
-// 导出结果的反馈层：通知条（成功、分享保存入口）与应用内浏览器的保存预览。
+// 导出结果的反馈层：通知条（成功、分享保存入口）、应用内浏览器的保存预览，以及 AI 助手来访者的选填问题。
 // 含动效库，由工作台在第一次导出时动态加载，首页首屏不带这段代码。
 import {
   Button,
@@ -14,6 +14,7 @@ import {
 import { useEffect, useSyncExternalStore } from 'react'
 import { m } from '../../paraglide/messages.js'
 import type { Locale } from '../../paraglide/runtime.js'
+import { AiQuestion } from '../ai-question/lazy.tsx'
 import { usePageLocale } from '../i18n/page-locale.ts'
 import { deliverFile, downloadFile } from './export-delivery.ts'
 
@@ -131,7 +132,14 @@ interface GateLike {
   onInvalidate?: (() => void) | undefined
 }
 
-export default function ExportFeedback({ gate }: { gate: GateLike }) {
+export default function ExportFeedback({
+  gate,
+  exported = false,
+}: {
+  gate: GateLike
+  /** 已成功导出过：可以问 AI 助手来的访客那个选填问题（挂在本分包里，首页首屏不带） */
+  exported?: boolean
+}) {
   const preview = useSyncExternalStore(subscribe, getPreview, () => null)
   // 设置变了或工作台卸载：关掉还能分享旧文件的「保存」通知；卸载时一并关预览、回收地址
   useEffect(() => {
@@ -151,6 +159,7 @@ export default function ExportFeedback({ gate }: { gate: GateLike }) {
   const locale = usePageLocale()
   return (
     <>
+      {exported && <AiQuestion />}
       <Toaster
         position="bottom-center"
         labels={{

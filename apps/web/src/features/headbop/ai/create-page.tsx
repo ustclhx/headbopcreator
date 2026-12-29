@@ -8,6 +8,7 @@ import {
   Label,
 } from '@headbopcreator/ui'
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react'
+import { AiQuestion } from '../../ai-question/lazy.tsx'
 import { preparePvuvEvents, trackPvuvEvent } from '../../analytics/track.ts'
 import { useSettledRead } from '../../billing/use-settled-read.ts'
 import { ShareEarn } from '../../referral/share-earn.tsx'
@@ -414,6 +415,7 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
               onEarned={(added) => setCredits((c) => c + added)}
             />
           )}
+          {output && <AiQuestion />}
         </div>
       </div>
     </div>
