@@ -1,6 +1,6 @@
 import { aiReferralPrompt, type Database } from '@headbopcreator/db'
 import { describe, expect, it, vi } from 'vitest'
-import { saveAiQuestion } from './save.server.ts'
+import { AI_QUESTION_DAILY_CAP, saveAiQuestion } from './save.server.ts'
 import { aiQuestionSchema } from './schema.ts'
 
 const valid = { source: 'chatgpt', prompt: 'free headbop gif maker', landing: '/presets' } as const
@@ -25,16 +25,18 @@ describe('aiQuestionSchema', () => {
   })
 })
 
-function deps(success = true) {
+function deps(success = true, today = 0) {
   const values = vi.fn().mockResolvedValue(undefined)
   const insert = vi.fn(() => ({ values }))
+  const where = vi.fn().mockResolvedValue([{ n: today }])
+  const select = vi.fn(() => ({ from: () => ({ where }) }))
   const limit = vi.fn().mockResolvedValue({ success })
   return {
     values,
     insert,
     limit,
     deps: {
-      db: { insert } as unknown as Database,
+      db: { insert, select } as unknown as Database,
       rateLimiter: { limit },
       clientIp: '192.0.2.1',
     },
@@ -74,5 +76,17 @@ describe('saveAiQuestion', () => {
       status: 429,
     })
     expect(t.insert).not.toHaveBeenCalled()
+  })
+
+  it('全站当天已满上限时返回 429，不写库；差一条时仍可写', async () => {
+    const full = deps(true, AI_QUESTION_DAILY_CAP)
+    await expect(saveAiQuestion(full.deps, valid)).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      status: 429,
+    })
+    expect(full.insert).not.toHaveBeenCalled()
+    const almost = deps(true, AI_QUESTION_DAILY_CAP - 1)
+    await saveAiQuestion(almost.deps, valid)
+    expect(almost.insert).toHaveBeenCalledOnce()
   })
 })

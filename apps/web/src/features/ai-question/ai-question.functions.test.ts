@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ values: vi.fn(), limit: vi.fn(), status: vi.fn() }))
 vi.mock('../../server/runtime.ts', () => ({
   getWebRuntime: () => ({
-    db: { insert: () => ({ values: mocks.values }) },
+    db: {
+      insert: () => ({ values: mocks.values }),
+      select: () => ({ from: () => ({ where: async () => [{ n: 0 }] }) }),
+    },
     rateLimiter: { limit: mocks.limit },
     requestMeta: { clientIp: '192.0.2.1' },
   }),
