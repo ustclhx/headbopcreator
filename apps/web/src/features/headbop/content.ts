@@ -28,12 +28,6 @@ export const PACK_CREDIT_DAYS = 365
 /** 分享与邀请奖励（积分）：分享每人一次；邀请人每位新朋友所得、最多计入的人数；被邀请人在注册赠送之外另得 */
 export const SHARE_EARN = { share: 3, inviter: 5, invitee: 2, maxInvites: 10 } as const
 
-/** 首页标题下的要点：免费免登录只限 2D，AI 单列并注明用积分 */
-export const HOME_KEY_POINTS = {
-  free: ['No login', 'No watermark', 'Local export'],
-  ai: ['Photo to 2D avatar', 'Headbop video'],
-} as const
-
 /** 首页「Features & Modes」表，llms-full.txt 同源输出 */
 export const FEATURES_TABLE: Table = {
   caption: 'Features & Modes',
@@ -242,6 +236,9 @@ export const PAGES: readonly SitePage[] = [
     group: 'tool',
     description:
       'Headbop maker: make a character or your photo nod to any song or built-in beat, then export a looping GIF, WebM or MP4 video, or PNG. Free, no sign-up.',
+    // 首页 H1 下的首段：免费免登录、不上传只限 2D，AI 单列
+    intro:
+      'Free 2D mode runs locally in your browser with 29 built-in original characters: no sign-up, no watermark, and your photos and audio are not uploaded. It automatically estimates the BPM of audio you open. Optional AI modes (photo-to-avatar and video) need sign-in and credits, and upload your photo when you generate.',
     sections: [
       { heading: 'Features & Modes', table: FEATURES_TABLE },
       {

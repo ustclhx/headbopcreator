@@ -60,6 +60,7 @@ describe('内置角色', () => {
     expect(SITE_SUMMARY).toContain(phrase)
     const home = PAGES.find((p) => p.path === '/')!
     expect(JSON.stringify(home.sections)).toContain(phrase)
+    expect(home.intro).toContain(`${CHARACTERS.length} built-in original characters`)
   })
 
   it('每个角色在每种律动下都能画出来（静态 SVG 录制）', () => {
