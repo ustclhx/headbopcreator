@@ -33,7 +33,7 @@ import {
   scoped,
 } from '@headbopcreator/db'
 import { NonRetryableError, type WorkflowStep } from '@headbopcreator/platform'
-import { AppError, MEDIA_DONE_EVENT } from '@headbopcreator/shared'
+import { AppError, isPublicAppError, MEDIA_DONE_EVENT } from '@headbopcreator/shared'
 import { type JobObserver, log, logJobObserver, setLogContext } from '@headbopcreator/shared/log'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 
@@ -102,15 +102,14 @@ const carriedCode = (error: unknown) =>
     ? error.code
     : null
 const errorOf = (error: unknown): MediaError => ({
-  code:
-    error instanceof AppError
-      ? error.code
-      : (carriedCode(error) ??
-        (error instanceof Error && error.message === 'MEDIA_SUBMISSION_UNCERTAIN'
-          ? 'MEDIA_SUBMISSION_UNCERTAIN'
-          : 'MEDIA_GENERATION_FAILED')),
+  code: isPublicAppError(error)
+    ? error.code
+    : (carriedCode(error) ??
+      (error instanceof Error && error.message === 'MEDIA_SUBMISSION_UNCERTAIN'
+        ? 'MEDIA_SUBMISSION_UNCERTAIN'
+        : 'MEDIA_GENERATION_FAILED')),
   message:
-    error instanceof AppError || (carriedCode(error) && error instanceof Error)
+    isPublicAppError(error) || (carriedCode(error) && error instanceof Error)
       ? error.message
       : error instanceof Error && error.message === 'MEDIA_SUBMISSION_UNCERTAIN'
         ? 'Submission outcome is uncertain; credits were returned'
@@ -157,7 +156,7 @@ function syncSubmitFailure(taskId: string, error: unknown): Error {
   })
   if (retryable && app) return app
   if (error instanceof NonRetryableError) return error
-  return app
+  return app && isPublicAppError(app)
     ? Object.assign(new NonRetryableError(app.message), { code: app.code })
     : new NonRetryableError(`Media generation failed (${errorName})`, { cause: error })
 }
@@ -338,7 +337,7 @@ export async function submitMediaOnce(
       )
       const kind = failureKindOf(error)
       if (options.canFailover?.(kind)) {
-        const code = error instanceof AppError ? error.code : 'MEDIA_SUBMIT_REJECTED'
+        const code = isPublicAppError(error) ? error.code : 'MEDIA_SUBMIT_REJECTED'
         log.warn('ai.media.submit_rejected', { taskId: task.id, errorCode: code, kind })
         return {
           jobId: '',
@@ -347,7 +346,7 @@ export async function submitMediaOnce(
           failover: {
             kind,
             code,
-            message: error instanceof AppError ? error.message : 'Media submission was rejected',
+            message: isPublicAppError(error) ? error.message : 'Media submission was rejected',
           },
         }
       }
@@ -365,7 +364,10 @@ export async function submitMediaOnce(
         httpStatus !== 429
       ) {
         log.warn('ai.media.submit_rejected', { taskId: task.id, errorCode: error.code, httpStatus })
-        throw Object.assign(new NonRetryableError(error.message), { code: error.code })
+        // 止重试只看服务商的明确拒绝；错误码与说明是否带给任务，另按能否公开判断
+        throw isPublicAppError(error)
+          ? Object.assign(new NonRetryableError(error.message), { code: error.code })
+          : new NonRetryableError('Media submission was rejected', { cause: error })
       }
       throw error
     }

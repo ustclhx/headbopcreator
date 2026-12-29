@@ -23,7 +23,8 @@ import {
   type NotificationsState,
 } from '../notifications/store.tsx'
 import { signInCallbackURL } from './auth-client.ts'
-import { BANNED_ERROR, isLoginRedirect, sessionEndMessage } from './session-end.ts'
+import { BANNED_ERROR, isLoginRedirect, withCurrentPage } from './login-href.ts'
+import { sessionEndMessage, signInErrorURL } from './session-end.ts'
 import { AFTER_SIGN_IN_PATH, signInDestination } from './sign-in-destination.ts'
 import { useMountedRef } from './use-mounted.ts'
 
@@ -453,6 +454,66 @@ describe('signInDestination 与 signInCallbackURL 回跳校验', () => {
     expect(signInDestination(search)).toBe(path)
     plugin.paths = []
     expect(signInDestination(search)).toBe(AFTER_SIGN_IN_PATH)
+  })
+
+  it.each([...locales])('登录失败的去处保留语言、合格的目标与片段：%s', (locale) => {
+    overwriteGetLocale(() => locale)
+    const login = localizeHref('/login', { locale })
+    for (const [target, hash, kept] of [
+      [invitation, '', ''],
+      ['/app/u-1?tab=a&q=1', '#notifications', '#notifications'],
+      [invitation, '#ignored', ''],
+    ]) {
+      const query = `?redirect=${encodeURIComponent(target ?? '')}`
+      visit(`${login}${query}${hash}`)
+      expect(signInErrorURL()).toBe(`${login}${query}${kept}`)
+    }
+    for (const bad of ['https://evil.example/app', '//evil.example', '/admin', '/app/%2fadmin']) {
+      visit(`${login}?error=x&redirect=${encodeURIComponent(bad)}`)
+      expect(signInErrorURL()).toBe(login)
+    }
+    visit(login)
+    expect(signInErrorURL()).toBe(login)
+  })
+
+  it.each([...locales])('站内跳转时会话失效：带上地址栏当前页与片段，整页打开：%s', (locale) => {
+    overwriteGetLocale(() => locale)
+    visit('/app/u-1/usage?page=2#ledger')
+    const next = withCurrentPage(redirect({ href: '/login' })) as {
+      options: Record<string, unknown>
+    }
+    const login = localizeHref('/login', { locale })
+    expect(next.options).toMatchObject({
+      href: `${login}?redirect=${encodeURIComponent('/app/u-1/usage?page=2')}#ledger`,
+      reloadDocument: true,
+      replace: true,
+    })
+    // 登录后回到同一页同一节
+    visit(String(next.options.href))
+    expect(signInCallbackURL()).toBe('/app/u-1/usage?page=2#ledger')
+  })
+
+  it('站内跳转到带令牌或过长的地址：登录页不带原地址与片段', () => {
+    for (const path of [
+      '/app/u-1/chat/context?token=T#x',
+      '/app/u-1/billing-return?provider=stripe&providerRef=cs_1',
+      `/app/u-1?q=${'a'.repeat(2000)}#x`,
+    ]) {
+      visit(path)
+      expect(withCurrentPage(redirect({ href: '/login' }))).toMatchObject({
+        options: { href: localizeHref('/login', { locale: baseLocale }) },
+      })
+    }
+  })
+
+  it('封禁提示、其他跳转与普通错误原样返回', () => {
+    visit('/app/u-1/usage')
+    for (const error of [
+      redirect({ href: `/login?error=${BANNED_ERROR}` }),
+      redirect({ href: '/pricing' }),
+      new Error('x'),
+    ])
+      expect(withCurrentPage(error)).toBe(error)
   })
 
   it('回到应用区与帐户页时接回末尾片段，邀请页不接片段', () => {

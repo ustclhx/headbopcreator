@@ -278,8 +278,8 @@ render: (data, theme, site) =>
 - **运行时卡片**：卡片路由、通用分享页、`shareCardMeta` 与 `/dev/ui` 预览按**请求 URL 的 host** 解析（不读转发头）。
   返回覆盖的站点，`og:site_name` 为站点品牌名，卡片地址的 `v` 追加站点指纹，不同站点的缓存互不混用。
 - **绝对地址用规范域名**：覆盖返回的 `host` 是该站点的规范域名，分享页的 `og:url`、`og:image` 使用
-  `<APP_URL 的协议>//<host>`，从不使用请求的原始 Host（www 变体、预览与 `workers.dev` 域名不会进入对外元数据）。
-  请把 www 与预览域名也映射到同一个覆盖。覆盖不返回 `host` 时绝对地址仍是 `APP_URL`，卡片请求会落到 `APP_URL` 的站点，
+  `<APP_URL 的协议>//<host>`，从不使用请求的原始 Host（www 变体等其他域名不会进入对外元数据）。
+  请把 www 等其他域名也映射到同一个覆盖。覆盖不返回 `host` 时绝对地址仍是 `APP_URL`，卡片请求会落到 `APP_URL` 的站点，
   所以多站点覆盖应总是返回 `host`。`host` 必须是裸主机名（可带端口，不含协议、路径与用户信息），
   不合法时整个覆盖被忽略、按单站点输出（不报错，单测覆盖）。没有覆盖时地址与 `APP_URL` 均不变。
 - **构建期默认分享图**：没有请求，按 `app.url` 的 host 与页面的 `locale`、`pathname` 解析。静态图按路径输出
@@ -350,6 +350,7 @@ export const projectShareCardFonts: readonly ProjectShareCardFont[] = [
 
 - **只渲染一次**：同一令牌、版式版本与展示数据的图片写入 R2 `share-cards/img/<type>/<token>/<v>.png`，
   并写空间索引 `share-cards/ws/<workspaceId>/<type>/<token>`。命中 Cache API 或 R2 时**不调用 `resolve`、不查库**。
+  Cache API 只在执行机房内有效：主 Worker 设了运行位置时，缓存集中在数据库附近的那一处，离它远的访客重复打开会多一段来回。
 - **R2 永久存储**：图片不设生命周期，直到失效、到期命中时删除或删空间清理。不要给 `share-cards/` 前缀配置自动过期规则：
   索引与墓碑被自动删除会导致删空间清理漏删、已撤销令牌重新可用。
 - **浏览器与公共缓存最长 1 天**，且不超过剩余有效期：`Cache-Control: public, max-age=N, s-maxage=N`，
@@ -362,9 +363,9 @@ export const projectShareCardFonts: readonly ProjectShareCardFont[] = [
 
 ## 9. 防滥用
 
-- **限流** `RL_SHARE_CARD`：按来源 IP，每分钟 30 次。只在卡片缓存未命中（需要调用 `resolve`）、打开分享页、
+- **限流**（`shareCard` 策略）：按来源 IP，每分钟 30 次。只在卡片缓存未命中（需要调用 `resolve`）、打开分享页、
   调用 `shareCardMeta` 与 `/dev/ui` 预览图时消耗配额；超出返回 429 与 `Retry-After: 60`。
-  Cloudflare 原生限流绑定在线上目前不生效（已知问题），下面两道兜底始终有效。
+  限流服务出错时返回 503。下面两道兜底与它无关，始终有效。
 - **令牌格式**：不符合类型 `tokenPattern`（或超过 256 个字符）的请求直接 404，不读 KV、不调用 `resolve`。
 - **渲染并发上限**：同一实例同时最多渲染 2 张，超出返回 503 与 `Retry-After: 5`。
 - **没有渲染超时**：单张渲染在实测中为几十到一百多毫秒，由平台的 CPU 时间限制兜底；版式不要放入无上限的文本，用截断控制长度。
@@ -379,12 +380,10 @@ export const projectShareCardFonts: readonly ProjectShareCardFont[] = [
 
 ## 11. 部署要求
 
-- **体积**：渲染器（satori 与 resvg WASM、西文字体）是 web Worker 最大的一块，resvg WASM 单个 gzip 约 0.9 MiB。
+- **体积**：渲染器（satori 与 resvg WASM、西文字体）是主 Worker 最大的一块（前置 Worker 不含它），resvg WASM 单个 gzip 约 0.9 MiB。
   平台现在只限制未压缩体积 64 MiB、不再限制压缩后体积（[Workers 限制](https://developers.cloudflare.com/workers/platform/limits/)，2026-12-18 核对）；
   模板在合并前用 `pnpm check:worker-budget` 按 `scripts/worker-budget.json` 检查 gzip 体积与启动耗时（[CI 规范](ci.md) §3），
   新增大字体或换渲染器后先跑一次。
-- **`RL_SHARE_CARD` 限流绑定**：在 `apps/web/wrangler.jsonc` 顶层、`env.staging` 与 `env.production` 各声明一次，
-  `namespace_id` 在同一账号内不得与其他限流绑定重复；`pnpm check`（`check-wrangler-envs`）会检查。
 - **静态资源直出**：`/fonts/share-card/*` 登记在 `apps/web/src/server/static-files.ts`，由静态层直接返回，[`apps/web/public/_headers`](../apps/web/public/_headers) 为该路径配置一年缓存与 `noindex`。
 - **R2**：使用现有 `FILES` 桶的 `share-cards/` 前缀，不设生命周期自动过期。
 - 运行时没有数据库迁移；回滚只需回退代码，`share-cards/` 下的对象可保留或手动删除。
@@ -423,7 +422,7 @@ pnpm --filter @headbopcreator/web exec vitest run --project unit src/features/sh
 pnpm --filter @headbopcreator/storage test
 pnpm --filter @headbopcreator/web test:e2e share-cards.spec.ts
 pnpm --filter @headbopcreator/web build        # 含首页包检查：首页服务端与客户端闭包中不得出现渲染器、satori、resvg 与字体
-pnpm check:worker-budget             # 先 pnpm build；web 与 jobs 的 gzip 体积、本机启动耗时与上限
+pnpm check:worker-budget             # 先 pnpm build；web、front、limiter 与 jobs 的 gzip 体积、本机启动耗时与上限
 ```
 
 `pnpm --filter @headbopcreator/storage test` 的对象存储集成用例使用本地 R2 / KV 模拟，不需要外部凭据；

@@ -18,6 +18,7 @@ import { stubTurnstile } from './turnstile.ts'
 test('public pricing describes unavailable payments without a checkout success', async ({
   page,
 }) => {
+  test.skip(!templateConfig.billing.enabled, '关闭计费的项目没有定价页')
   await page.goto('/pricing')
   // 冷缓存时积分包要等水合后重读（pricing.server.ts），dev 服务器水合本身就可能接近断言超时
   await hydrated(page)
@@ -86,6 +87,7 @@ test('billing and usage require a fresh authenticated workspace session', async 
 })
 
 test('PayPal return offers capture only for an uncanceled order', async ({ page }) => {
+  test.skip(!templateConfig.billing.enabled, '关闭计费的项目没有付款返回页')
   await simulateClientIp(page)
   await stubTurnstile(page)
   await register(page, `billing-return-${randomUUID()}@example.com`)
@@ -166,6 +168,8 @@ test('ordinary members see their own ledger without workspace credits or billing
     expect(memberHtml).not.toContain(usageRef)
     expect(memberHtml).not.toContain('workspace-private-reference')
     await expect(page.getByRole('heading', { name: 'Credit batches' })).toHaveCount(0)
+    // 关闭计费的项目没有账单页
+    if (!templateConfig.billing.enabled) return
     await page.goto(`/app/${slug}/billing`)
     await expect(page.getByRole('heading', { name: 'Billing', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Payment history' })).toHaveCount(0)

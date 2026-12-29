@@ -10,6 +10,10 @@ description: 从本模板创建新 SaaS 项目，收集功能选项并完成生�
 `docs/create-project.md`、`docs/02-project-structure.md` §3；执行 `pnpm create-project --help`，
 以当前 `scripts/create-project.mjs` 的参数和校验为准。此流程只初始化本地项目；云资源和部署另走部署技能。
 
+新站在写本地 Demo 代码前，先按 `docs/runbooks/launch-gate.md` §0 第一条，由三个模型各自独立出一份 Demo 方案，合并复核并经主人定稿；
+定稿后交项目协调者排期，再按定稿开发本地 Demo；
+还没定稿时可以生成项目和跑通自检，不开始写 Demo。
+
 ## 1. 收集与校验选择
 
 先整理已有信息，再交互补齐以下选择；把完整参数表反馈给用户后执行非交互生成。
@@ -155,6 +159,8 @@ selfhost 目标的此步骤仍使用仓库 `pnpm dev` 的本地 workerd 联调�
 | Cloudflare 部署 token、数据库 migrator 凭据 | 无 / 无 | CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID、PRODUCTION_MIGRATION_DATABASE_URL：GitHub production environment（新项目不带预发）；本地 migrator 用 MIGRATION_DATABASE_URL，不写业务运行时设置 |
 
 线上 Cloudflare 使用对应 Worker 的 Wrangler secrets；本地文件不会自动上传。
+公开域名写在前置 Worker 的配置 `apps/web/wrangler.front.jsonc`，`APP_URL` 与运行位置 `placement` 写在主 Worker 的
+`apps/web/wrangler.jsonc`；前置默认不需要密钥。上线步骤见 [deploy-cloudflare](../deploy-cloudflare/SKILL.md)。
 selfhost 使用 `deploy/selfhost/secrets.example`、受限文件和当前允许的 `_FILE`，不要凭空为每个键拼 `_FILE`。
 直连仅支持文档中的 OpenAI 兼容入口与 DeepSeek 特例；其他原生文本 Provider 仍走 Gateway，
 不能仅因 Node 默认 direct 就跳过其 Gateway 配置。
@@ -195,6 +201,7 @@ selfhost 使用 `deploy/selfhost/secrets.example`、受限文件和当前允许�
   上游鉴权错误核对实际出口的 key/Gateway token，均按上述配置入口修正。
 
 新站放开收录或对外发布前，按 [docs/runbooks/launch-gate.md](../../../docs/runbooks/launch-gate.md) 的上线卡点逐条核对；
-本地验收通过不等于可以上线。
+本地验收通过不等于可以上线。长期变现站与后续新首站还必须有公开的 `/changelog` 并填好 `app.sameAs`，模板不默认带，
+做法见 [创建项目 · 更新日志页](../../../docs/create-project.md#更新日志页)，交付时把这两项列进未完成事项。
 
 维护时编辑 `.agents/skills/quick-start/SKILL.md`，复制到 `.claude/skills/quick-start/SKILL.md`，用 `cmp` 检查逐字节一致。

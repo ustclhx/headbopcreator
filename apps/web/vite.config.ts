@@ -1,14 +1,13 @@
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { defineConfig, loadEnv } from 'vite'
 import { syncLocalPaymentEnv } from '../../scripts/local-payment-env.mjs'
 import templateConfig from '../../template.config.ts'
-import { devWorkerFirst } from './scripts/check-static-routing.ts'
+import { resolveAppVersion } from './scripts/app-version.ts'
 import { marketingPerformanceOptions } from './scripts/client-template-config.ts'
 import { ogImages } from './scripts/og-images.ts'
+import { assertNoOldProjectGate } from './scripts/old-project-gate.ts'
 import { prerenderEnvFallback } from './scripts/prerender-env.ts'
 import { pricingSnapshotPlugin } from './scripts/pricing-snapshot.ts'
 import { sitePlugins } from './scripts/vite-shared.ts'
@@ -17,24 +16,7 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 const performanceOptionsFile = fileURLToPath(
   new URL('./dist/.build/marketing-performance.json', import.meta.url),
 )
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
-  version: string
-}
-const appVersion = (() => {
-  if (process.env.APP_VERSION) return process.env.APP_VERSION
-  try {
-    return (
-      execFileSync('git', ['rev-parse', 'HEAD'], {
-        cwd: repoRoot,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }).trim() || pkg.version
-    )
-  } catch {
-    // 源码归档或无 git 的构建环境仍可构建，包版本作为最后回退。
-    return pkg.version
-  }
-})()
+const appVersion = resolveAppVersion()
 
 // 部署流水线先运行 `pnpm deploy:resources` 写出已填好资源 ID 的 wrangler.deploy.json，
 // 再经此变量让 Cloudflare 插件读取它（add-deploy-autoprovision 决策 4）；相对路径按 apps/web 解析。
@@ -57,9 +39,9 @@ for (const binding of ['HYPERDRIVE', 'HYPERDRIVE_CACHED']) {
 }
 
 export default defineConfig(({ command, isPreview }) => {
+  if (command === 'build') assertNoOldProjectGate()
   // 本地 dev 时把根目录 .env.local 的五项测试支付配置同步到 .dev.vars 管理区块（#26）
   if (command === 'serve') syncLocalPaymentEnv(new URL('./', import.meta.url))
-  const adminMcpLimit = templateConfig.plugins['admin-mcp']?.rateLimitPerMinute
   return {
     build: {
       sourcemap: 'hidden',
@@ -72,22 +54,6 @@ export default defineConfig(({ command, isPreview }) => {
     define: {
       __APP_VERSION__: JSON.stringify(appVersion),
     },
-    environments: {
-      client: {
-        define: {
-          // 只在构建时裁掉配置未启用的统计脚本和拦截器。开发服务器可在测试中覆写模板配置。
-          ...(command === 'build' && {
-            'import.meta.env.INCLUDE_POSTHOG': templateConfig.features.analytics === 'posthog',
-            'import.meta.env.INCLUDE_CLARITY': Boolean(
-              templateConfig.analytics.clarityProjectId.trim(),
-            ),
-            'import.meta.env.INCLUDE_CF_BEACON': Boolean(
-              templateConfig.analytics.cloudflareToken.trim(),
-            ),
-          }),
-        },
-      },
-    },
     plugins: [
       ogImages(),
       // SSR 由 workerd 执行：Cloudflare 插件接管 Vite 的 ssr 环境
@@ -96,11 +62,16 @@ export default defineConfig(({ command, isPreview }) => {
         ...(deployConfigPath ? { configPath: deployConfigPath } : {}),
         // Workers AI 无本地模拟；开发与预览禁用远程绑定，避免启动时要求登录或真实推理。
         remoteBindings: false,
-        // 调试端口只给本地 dev；构建预渲染不需要，固定端口被别的进程占用时会让首页预渲染 500、构建失败。
+        // 调试端口只给本地 dev：构建预渲染与 vite preview 用不上，固定端口被别的进程占用时页面会返回 500、构建失败
         inspectorPort: command === 'serve' && !isPreview ? inspectorPort : false,
+        // 限流计数在独立 Worker 里：开发、预览与预渲染时一起起，构建时写出 dist/limiter
+        auxiliaryWorkers: [
+          { configPath: './wrangler.limiter.jsonc', viteEnvironment: { name: 'limiter' } },
+        ],
         config: (config) => {
+          // 开发服务器只跑主 Worker：源码模块与 public/ 里的文件由 Vite 直接提供，其余才到 Worker
           if (command === 'serve' && !isPreview && config.assets)
-            config.assets.run_worker_first = devWorkerFirst()
+            delete config.assets.run_worker_first
           // 本地开发时 Better Auth 的 baseURL 跟随 worktree 端口。
           if (command === 'serve' || process.env.APP_URL) {
             config.vars.APP_URL = process.env.APP_URL ?? `http://localhost:${port}`
@@ -118,10 +89,6 @@ export default defineConfig(({ command, isPreview }) => {
               'PLAUSIBLE_HOST',
             ] as const)
               if (process.env[name] !== undefined) config.vars[name] = process.env[name]
-          // 原地更新生效环境的绑定，避免 Vite 插件合并数组时追加重复绑定。
-          const adminMcpBinding = config.ratelimits.find(({ name }) => name === 'RL_ADMIN_MCP')
-          if (adminMcpBinding && typeof adminMcpLimit === 'number')
-            adminMcpBinding.simple.limit = adminMcpLimit
         },
       }),
       // 预渲染用的 preview 以 Cloudflare 插件选中的变量为准，缺失或为空的键用 .dev.vars.example 的假值补齐（CI 无本地变量时全部补齐），不改工作区文件

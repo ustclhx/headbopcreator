@@ -4,7 +4,7 @@ import {
   deleteAccount,
   deleteTeamWorkspace,
 } from '@headbopcreator/auth'
-import { AppError } from '@headbopcreator/shared'
+import { isPublicAppError } from '@headbopcreator/shared'
 import { createShareCardInvalidator } from '@headbopcreator/storage'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest, setResponseStatus } from '@tanstack/react-start/server'
@@ -45,7 +45,7 @@ async function remove(
     else await deleteAccount(options)
     return { ok: true as const }
   } catch (error) {
-    if (!(error instanceof AppError)) throw error
+    if (!isPublicAppError(error)) throw error
     // 503 与换号的 409 改响应状态；其余业务拒绝（如仍是团队唯一 owner）照旧 200 带结果
     if (error.status === 503 || error.code === ACCOUNT_SWITCHED) setResponseStatus(error.status)
     return {

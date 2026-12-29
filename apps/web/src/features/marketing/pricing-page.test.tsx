@@ -1,19 +1,27 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render as mount } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { m } from '../../paraglide/messages.js'
-import { baseLocale, overwriteGetLocale } from '../../paraglide/runtime.js'
+import { baseLocale, locales, overwriteGetLocale } from '../../paraglide/runtime.js'
 import {
   groupPricingPlans,
   marketingPlans,
   type PricingPlan,
   packExpiryDays,
   planPrice,
+  pricingKind,
   subscriptionDisplayPrice,
   yearlySavings,
 } from './pricing-data.ts'
-import { PricingGroups, PricingHero, pricingKind } from './pricing-page.tsx'
+import { PricingGroups, PricingHero } from './pricing-page.tsx'
+import { formatPrice, Pricing } from './sections/pricing.tsx'
 import { catalogWithTemplateSubscriptions } from './template-subscriptions.test-fixture.ts'
 
+// 首页水合后的重读：保持首屏传入的套餐
+vi.mock('./pricing.functions.ts', () => ({
+  getMarketingPricing: async () => ({ snapshot: true }),
+}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: React.ReactNode; to: string }) => (
     <a href={to} {...props}>
@@ -23,7 +31,10 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 beforeEach(() => overwriteGetLocale(() => baseLocale))
-afterEach(() => overwriteGetLocale(() => baseLocale))
+afterEach(() => {
+  cleanup()
+  overwriteGetLocale(() => baseLocale)
+})
 
 const plans = marketingPlans(catalogWithTemplateSubscriptions())
 const subscriptions = plans.filter((plan) => plan.type === 'subscription')
@@ -81,10 +92,11 @@ describe('定价页订阅与积分包并列（add-ui-design-system 8.7）', () =
 
   it('首屏标题随套餐分组变化', () => {
     const hero = (input: readonly PricingPlan[]) =>
-      renderToStaticMarkup(<PricingHero kind={pricingKind(groupPricingPlans(input))} />)
+      renderToStaticMarkup(<PricingHero kind={pricingKind(input)} />)
     expect(hero(plans)).toContain(m.pricing_page_title())
     expect(hero(subscriptions)).toContain(m.pricing_page_title_subscriptions())
     expect(hero(packs)).toContain(m.pricing_page_title_packs())
+    expect(pricingKind([])).toBeUndefined()
   })
 
   it('没有任何套餐时显示空状态；支付不可用时给出说明', () => {
@@ -122,6 +134,47 @@ describe('定价页订阅与积分包并列（add-ui-design-system 8.7）', () =
     const html = render([...subscriptions, monthlyOnly], 'year')
     expect(html).toContain('$9<')
     expect(html).toContain(m.pricing_page_note_monthly_only())
+  })
+
+  it.each(locales)(
+    '%s：只有年价的订阅在月付模式下直接显示年价与年付周期，首页同样如此',
+    (locale) => {
+      overwriteGetLocale(() => locale)
+      const pro = subscriptions.find((plan) => plan.key === 'pro')
+      if (!pro) throw new Error('示例目录缺少 Pro')
+      const yearlyOnly: PricingPlan = {
+        ...pro,
+        key: 'yearly-only',
+        highlighted: false,
+        prices: [{ interval: 'year', amount: 12000, currency: 'USD' }],
+      }
+      const amount = formatPrice(12000, 'USD', locale)
+      const text = (html: string) => html.replace(/<[^>]*>/g, '')
+      for (const interval of ['month', 'year'] as const) {
+        const html = text(render([yearlyOnly], interval))
+        expect(html).toContain(amount + m.pricing_page_per_year())
+        expect(html).toContain(
+          m.pricing_page_note_yearly({ price: formatPrice(1000, 'USD', locale) }),
+        )
+        expect(html).not.toContain(m.pricing_page_price_unavailable())
+      }
+      const home = text(renderToStaticMarkup(<Pricing plans={[yearlyOnly]} />))
+      expect(home).toContain(`${amount} ${m.marketing_pricing_per_year()}`)
+    },
+  )
+
+  it('首页切到年付时，只有月价的订阅不显示月价', () => {
+    const pro = subscriptions.find((plan) => plan.key === 'pro')
+    if (!pro) throw new Error('示例目录缺少 Pro')
+    const monthlyOnly: PricingPlan = {
+      ...pro,
+      key: 'monthly-only',
+      prices: [{ interval: 'month', amount: 900, currency: 'USD' }],
+    }
+    const { container, getByRole } = mount(<Pricing plans={[pro, monthlyOnly]} />)
+    expect(container.textContent).toContain('$9 ')
+    fireEvent.click(getByRole('button', { name: m.marketing_pricing_per_year() }))
+    expect(container.textContent).not.toContain('$9 ')
   })
 
   it('年付节省比例各套餐不同时显示「最高省」，积分包有效期来自套餐数据', () => {

@@ -11,7 +11,7 @@ import {
 } from '@headbopcreator/ai'
 import { getMediaProviders } from '@headbopcreator/config'
 import { aiModel, type Database, dbSettingStore } from '@headbopcreator/db'
-import { AppError } from '@headbopcreator/shared'
+import { AppError, isPublicAppError } from '@headbopcreator/shared'
 import { asc, desc, eq, inArray, type SQL } from 'drizzle-orm'
 import { templateConfig } from '../../server/template-config.ts'
 import type { AdminActionScope, AdminTransaction } from '../admin/action.ts'
@@ -423,7 +423,7 @@ function savedFallbackReport(
   try {
     return modelFallbackReport({ ...primary, kind: primary.kind }, fallback, paramMap)
   } catch (error) {
-    if (error instanceof AppError && error.code === MODEL_FALLBACK_INVALID)
+    if (isPublicAppError(error) && error.code === MODEL_FALLBACK_INVALID)
       return { ...empty, errors: [{ field: 'paramsSchema', reason: error.message }] }
     throw error
   }

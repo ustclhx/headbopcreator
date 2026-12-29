@@ -13,8 +13,9 @@ import {
   privateMeta,
   sameSiteLocales,
 } from './metadata.ts'
+import { NAMED_CRAWLERS } from './named-crawlers.ts'
 import { publicPages } from './pages.ts'
-import { isNoindexPath, PRIVATE_PATHS } from './private-paths.ts'
+import { isPrivateRoute, PRIVATE_PATHS, privatePathConflict } from './private-paths.ts'
 import {
   articleData,
   faqData,
@@ -131,11 +132,32 @@ describe('公开页面 SEO（4.1–4.3）', () => {
   })
 
   it('私有路径禁止索引，公开页面保持可索引', () => {
-    for (const path of ['/app', '/app/me/chat', '/account', '/admin', '/api/health']) {
+    for (const path of [
+      '/app',
+      '/app/me/chat',
+      '/account',
+      '/admin',
+      '/api/health',
+      '/login',
+      '/verify-email',
+    ]) {
       expect(privateMeta(path)).toContainEqual({ name: 'robots', content: 'noindex, nofollow' })
     }
-    for (const path of ['/', '/pricing', '/blog/published', '/legal/terms', '/docs/guide'])
+    for (const path of [
+      '/',
+      '/pricing',
+      '/blog/published',
+      '/legal/terms',
+      '/docs/guide',
+      '/login-tips',
+    ])
       expect(privateMeta(path)).toEqual([])
+  })
+
+  it('私有路径写法正确；Disallow 按开头匹配，没有把公开页一起禁掉', () => {
+    for (const path of PRIVATE_PATHS) expect(path).toMatch(/^(?:\/[a-z0-9-]+)+$/)
+    // 不通过多半是 private-paths.project.ts 里的路径与某个公开页开头相同；构建时 validateSeoPages 用同一个判断报错
+    expect(pages.filter(({ path }) => privatePathConflict(path, PRIVATE_PATHS))).toEqual([])
   })
 
   it('llms.txt 只列默认语言的公开页面，链接都指向本站', () => {
@@ -278,7 +300,7 @@ describe('公开页面 SEO（4.1–4.3）', () => {
 
   it('/create 与 /login 禁止抓取，两个页面仍然禁止索引', () => {
     for (const path of ['/create', '/login']) {
-      expect(isNoindexPath(path)).toBe(true)
+      expect(isPrivateRoute(path, PRIVATE_PATHS)).toBe(true)
       expect(privateMeta(path)).toContainEqual({ name: 'robots', content: 'noindex, nofollow' })
     }
   })
@@ -289,7 +311,9 @@ describe('公开页面 SEO（4.1–4.3）', () => {
     try {
       i18n.enabled = enabled
       const lines = robots(origin).split('\n')
-      expect(lines.filter((line) => line.startsWith('User-agent:'))).toEqual(['User-agent: *'])
+      expect(lines.filter((line) => line.startsWith('User-agent:'))).toEqual(
+        ['*', ...NAMED_CRAWLERS].map((name) => `User-agent: ${name}`),
+      )
       const prefixes = [
         '',
         ...(enabled ? config.i18n.locales.map((locale) => `/${locale.toLowerCase()}`) : []),
@@ -317,6 +341,19 @@ describe('公开页面 SEO（4.1–4.3）', () => {
       `Sitemap: ${origin}/sitemap-gallery.xml`,
       `Sitemap: ${origin}/sitemap-extra.xml`,
     ])
+  })
+
+  it('Organization 只在填了官方主页时输出 sameAs', () => {
+    const app = templateConfig.app as { sameAs: readonly string[] }
+    const before = app.sameAs
+    try {
+      app.sameAs = []
+      expect(organizationData(origin)).not.toHaveProperty('sameAs')
+      app.sameAs = ['https://github.com/acme']
+      expect(organizationData(origin)).toMatchObject({ sameAs: ['https://github.com/acme'] })
+    } finally {
+      app.sameAs = before
+    }
   })
 
   it('分享页与分享卡片：robots 放行，站点地图与 llms.txt 不收录', () => {
@@ -406,6 +443,71 @@ describe('公开页面 SEO（4.1–4.3）', () => {
       pageHead(home, origin, [{ text: '</script><script>' }]).scripts[0]?.children,
     ).not.toContain('</script>')
   })
+})
+
+it('套餐报价只含定价页显示的价格：多渠道取显示的那笔，缺年价回退月价，积分包一笔', () => {
+  const plan = (key: string, type: 'subscription' | 'credit_pack') => ({
+    id: key,
+    key,
+    name: key,
+    type,
+    credits: 100,
+    creditExpiryDays: null,
+    features: {
+      models: [],
+      maxConcurrentTasks: 1,
+      maxSeats: 1,
+      storageGb: 1,
+      publicApi: false,
+      priorityQueue: false,
+      watermark: false,
+    },
+  })
+  const price = (
+    planId: string,
+    interval: 'month' | 'year' | null,
+    amount: number,
+    provider: 'stripe' | 'paypal' = 'stripe',
+    available = true,
+    currency = 'USD',
+  ) => ({
+    id: `${planId}-${interval}-${amount}-${provider}-${currency}`,
+    planId,
+    provider,
+    interval,
+    amount,
+    currency,
+    active: true,
+    available,
+  })
+  const catalog = {
+    plans: [
+      plan('free', 'subscription'),
+      plan('pro', 'subscription'),
+      plan('monthly', 'subscription'),
+      plan('pack', 'credit_pack'),
+    ],
+    prices: [
+      // 显示的渠道不可买，但同价的另一渠道可买：算可买
+      price('pro', 'month', 1900, 'stripe', false),
+      price('pro', 'month', 1900, 'paypal'),
+      price('pro', 'month', 2900, 'paypal'),
+      price('pro', 'month', 1700, 'stripe', true, 'EUR'),
+      price('pro', 'year', 19000),
+      price('monthly', 'month', 900, 'stripe', false),
+      price('pack', null, 1000),
+      price('pack', null, 1200, 'paypal'),
+    ],
+  }
+  const offers = pricingData(catalog, origin, 'en').map((product) => [
+    product.productID,
+    product.offers.map((offer) => `${offer.price} ${offer.priceCurrency} ${offer.availability}`),
+  ])
+  expect(offers).toEqual([
+    ['pro', ['19.00 USD https://schema.org/InStock', '190.00 USD https://schema.org/InStock']],
+    ['monthly', ['9.00 USD https://schema.org/OutOfStock']],
+    ['pack', ['10.00 USD https://schema.org/InStock']],
+  ])
 })
 
 it('关闭营销时没有公开页面，单语言只生成默认语言页面', () => {

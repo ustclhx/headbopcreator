@@ -13,7 +13,7 @@ import { Route as PresetsRoute } from '../../routes/presets.tsx'
 import { Route as VectorRoute } from '../../routes/vector-headbop-guide.tsx'
 import { templateConfig } from '../../server/template-config.ts'
 import { AI_SOURCES, ASSISTANT_NAME } from '../ai-question/source.ts'
-import { isNoindexPath } from '../seo/private-paths.ts'
+import { isPrivateRoute, PRIVATE_PATHS } from '../seo/private-paths.ts'
 import { AI_MODES } from './ai/models.ts'
 import { prepareHeadbopParams } from './ai/submit.server.ts'
 import { BPM_PAGE, TABLE_BPMS } from './bpm-page.ts'
@@ -84,9 +84,9 @@ describe('需要登录的路径', () => {
       '/app/x',
       '/ACCOUNT',
     ])
-      expect(isNoindexPath(path), path).toBe(true)
+      expect(isPrivateRoute(path, PRIVATE_PATHS), path).toBe(true)
     for (const path of ['/', '/pricing', '/presets', '/createx', '/%E0%A4%A'])
-      expect(isNoindexPath(path), path).toBe(false)
+      expect(isPrivateRoute(path, PRIVATE_PATHS), path).toBe(false)
   })
 })
 

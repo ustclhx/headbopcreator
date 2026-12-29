@@ -177,7 +177,7 @@ function dependencies(answer: unknown = verdict(), prompt: string | undefined = 
       },
     },
     env: { MEDIA_WEBHOOK_SECRET: 'fixture-media-webhook-secret' },
-    rateLimiter: createCloudflareRateLimiter({ RL_AI: { limit: async () => ({ success: true }) } }),
+    rateLimiter: { limit: async () => ({ success: true }) },
     providerFactory: () => provider,
     entitlements: async () => ({
       key: 'fixture',

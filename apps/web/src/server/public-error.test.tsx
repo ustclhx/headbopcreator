@@ -26,7 +26,7 @@ import { ADMIN_UNAVAILABLE } from '../features/admin/unavailable.ts'
 vi.mock('./sentry.ts', () => ({ captureServerError: vi.fn() }))
 
 import { startInstance } from '../start.ts'
-import { type internalErrors, isInternalError } from './public-error.ts'
+import { isInternalError, type serverErrors, toThrownError } from './public-error.ts'
 
 const PRIVATE = 'fixture-value'
 const unknownError = () =>
@@ -47,31 +47,52 @@ const unknownErrors: [string, () => unknown][] = [
 /** 按注册到 Start 的适配器走一遍；没有适配器接手时返回 undefined */
 async function exit(error: unknown) {
   const { serializationAdapters = [] } = await startInstance.getOptions()
-  const adapter = (serializationAdapters as readonly (typeof internalErrors)[]).find((item) =>
+  const adapter = (serializationAdapters as readonly (typeof serverErrors)[]).find((item) =>
     item.test(error),
   )
   if (!adapter) return undefined
-  const sent = adapter.toSerializable(error as Error)
-  return { sent, restored: adapter.fromSerializable(sent) }
+  const sent = adapter.toSerializable(error as Error) as Parameters<
+    typeof adapter.fromSerializable
+  >[0]
+  return { sent: JSON.stringify(sent), restored: adapter.fromSerializable(sent) }
 }
 
 it.each(unknownErrors)('%s 换成固定的错误码与文字', async (_, create) => {
   const result = await exit(create())
-  expect(result?.sent).toBeNull()
-  expect(result?.restored).toMatchObject({ code: INTERNAL_ERROR_CODE, message: 'Internal error' })
-  expect(Object.keys(result?.restored ?? {})).toEqual(['code'])
-  expect(result?.restored.cause).toBeUndefined()
+  expect(JSON.parse(result?.sent ?? '')).toEqual({
+    code: INTERNAL_ERROR_CODE,
+    message: INTERNAL_ERROR_CODE,
+  })
   expect(isInternalError(result?.restored)).toBe(true)
 })
 
-it('有意公开的错误按原格式传 message', async () => {
-  for (const error of [
-    new AppError('RATE_LIMITED', 'Try later', { status: 429, cause: unknownError() }),
-    new AppError('CACHE_UNAVAILABLE', 'Cache is unavailable', { status: 503 }),
-    APIError.from('CONFLICT', { code: 'ACCOUNT_SWITCHED', message: 'Switched' }),
-    new Error(ADMIN_UNAVAILABLE),
-  ])
-    expect(await exit(error)).toBeUndefined()
+it('有意公开的错误带错误码、说明与公开详情', async () => {
+  const cases: [Error, object][] = [
+    [
+      new AppError('RATE_LIMITED', 'Try later', {
+        status: 429,
+        cause: unknownError(),
+        details: { inner: PRIVATE },
+        publicDetails: { retryAfter: 60 },
+      }),
+      { code: 'RATE_LIMITED', message: 'Try later', details: { retryAfter: 60 } },
+    ],
+    [
+      new AppError('CACHE_UNAVAILABLE', 'Cache is unavailable', { status: 503 }),
+      { code: 'CACHE_UNAVAILABLE', message: 'Cache is unavailable' },
+    ],
+    [
+      APIError.from('CONFLICT', { code: 'ACCOUNT_SWITCHED', message: 'Switched' }),
+      { code: 'ACCOUNT_SWITCHED', message: 'Switched' },
+    ],
+    [new Error(ADMIN_UNAVAILABLE), { message: ADMIN_UNAVAILABLE }],
+  ]
+  for (const [error, expected] of cases) {
+    const result = await exit(error)
+    expect(result?.restored).toMatchObject(expected)
+    expect(result?.sent).not.toContain(PRIVATE)
+    expect(isInternalError(result?.restored)).toBe(false)
+  }
 })
 
 // 框架按 pnpm 布局取 react-start 实际使用的同一份模块
@@ -80,14 +101,13 @@ const core = sibling('node_modules/@tanstack/react-start', 'start-client-core')
 const load = (dir: string, file: string) => import(pathToFileURL(join(dir, file)).href)
 
 /** 经全局函数中间件执行一个抛出 `thrown` 的函数，再按框架的序列化往返一次，返回浏览器收到的内容 */
-async function call(thrown: unknown, adapted = true) {
+async function call(thrown: unknown) {
   const [{ runWithStartContext }, { getDefaultSerovalPlugins }, seroval] = await Promise.all([
     load(sibling(core, 'start-storage-context'), 'dist/esm/index.js'),
     load(core, 'dist/esm/getDefaultSerovalPlugins.js'),
     load(sibling(core, '../seroval'), 'dist/index.js'),
   ])
-  const options = await startInstance.getOptions()
-  const startOptions = adapted ? options : { ...options, serializationAdapters: [] }
+  const startOptions = await startInstance.getOptions()
   const run = async () => {
     throw thrown
   }
@@ -116,31 +136,31 @@ async function call(thrown: unknown, adapted = true) {
   })
 }
 
-it('函数抛出普通业务对象时，浏览器收到的内容不变', async () => {
-  const business = {
+it('函数抛出未知错误或不是 Error 的值时返回固定错误，公开的业务错误带错误码与详情', async () => {
+  for (const thrown of [unknownError(), PRIVATE, { code: 'X', message: PRIVATE }]) {
+    const unknown = await call(thrown)
+    expect(unknown.sent).not.toContain(PRIVATE)
+    expect(isInternalError(unknown.received)).toBe(true)
+  }
+  const known = await call(
+    new AppError('INSUFFICIENT_CREDITS', 'fixture business message', {
+      status: 402,
+      publicDetails: { availableCredits: 1 },
+    }),
+  )
+  expect(known.received).toBeInstanceOf(Error)
+  expect(known.received).toMatchObject({
     code: 'INSUFFICIENT_CREDITS',
     message: 'fixture business message',
-    details: { estimatedCredits: 3, availableCredits: 1 },
-  }
-  const result = await call(business)
-  expect(result.received).toEqual(business)
-  expect(result.sent).toBe((await call(business, false)).sent)
-})
-
-it('函数抛出未知错误时返回固定错误，公开的业务错误不变', async () => {
-  const unknown = await call(unknownError())
-  expect(unknown.sent).not.toContain(PRIVATE)
-  expect(isInternalError(unknown.received)).toBe(true)
-  const error = new AppError('RATE_LIMITED', 'Try later', { status: 429 })
-  const known = await call(error)
-  expect(known.sent).toBe((await call(error, false)).sent)
-  expect(known.received).toMatchObject({ message: 'Try later' })
-  expect(isInternalError(known.received)).toBe(false)
+    details: { availableCredits: 1 },
+  })
 })
 
 it('跳转、404 与 Response 不换成固定错误', async () => {
-  for (const value of [redirect({ href: '/login' }), notFound(), new Response('x')])
+  for (const value of [redirect({ href: '/login' }), notFound(), new Response('x')]) {
+    expect(toThrownError(value)).toBe(value)
     expect(await exit(value)).toBeUndefined()
+  }
 })
 
 /** 用框架真实的渲染与水合流程输出一页 */
@@ -202,7 +222,7 @@ it('页面数据读取、进入前检查与延迟数据失败时返回固定错�
   expect(pages[1]).toContain('failed')
   expect(pages[2]).toContain('page')
   for (const page of pages) {
-    expect(page).toContain('internal-error')
+    expect(page).toContain(INTERNAL_ERROR_CODE)
     expect(page).not.toContain(PRIVATE)
   }
 })

@@ -1,6 +1,6 @@
 import type { Database } from '@headbopcreator/db'
 import type { KeyValueStore } from '@headbopcreator/platform'
-import { AppError, newId, normalizeSignupEmail } from '@headbopcreator/shared'
+import { AppError, isPublicAppError, newId, normalizeSignupEmail } from '@headbopcreator/shared'
 import {
   BULK_JOB_TIME_FLOOR,
   bulkJobOutcome,
@@ -455,7 +455,7 @@ export function deletionPlugin(
                 }),
           )
         } catch (error) {
-          if (!(error instanceof AppError)) throw error
+          if (!isPublicAppError(error)) throw error
           throw new APIError(
             error.status === 401
               ? 'UNAUTHORIZED'

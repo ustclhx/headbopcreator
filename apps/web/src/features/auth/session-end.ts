@@ -1,29 +1,29 @@
 import { ACCOUNT_SWITCHED } from '@headbopcreator/auth/account-user'
 import { isRedirect } from '@tanstack/react-router'
 import { m } from '../../paraglide/messages.js'
-import { type Locale, localizeHref } from '../../paraglide/runtime.js'
-import { templateConfig } from '../../server/template-config.ts'
+import { getLocale, type Locale } from '../../paraglide/runtime.js'
+import { signInCallbackURL } from './auth-client.ts'
+import { BANNED_ERROR, isLoginRedirect, loginHref, loginReturnHref } from './login-href.ts'
+import { requestedDestination, signInDestination } from './sign-in-destination.ts'
 
-/** 会话中间件给被封禁用户的登录页地址带的 `error`（server/middleware.ts）；登录页按同一个错误码显示封禁提示 */
-export const BANNED_ERROR = 'USER_BANNED'
-
-/** 按本页语言与多语言开关构造登录页地址 */
-export function loginHref(locale: Locale, href = '/login'): string {
-  return templateConfig.i18n.enabled ? localizeHref(href, { locale }) : href
-}
-
-/** 会话中间件转登录页的跳转：目标是登录页 */
-export function isLoginRedirect(error: unknown): boolean {
-  if (!isRedirect(error) || !error.options.href) return false
-  return new URL(error.options.href, 'http://x').pathname.endsWith('/login')
+/**
+ * 第三方登录失败后回到的登录页：保留当前语言、合格的回跳目标与片段，重试成功后仍回到原处。
+ * 不合格的目标不带。Better Auth 把 `error` 加在查询串里，片段留在末尾，与 redirectToLogin 的写法相同。
+ * 魔法链接不用它：失败去处会写进邮件，只带语言（loginHref）。
+ */
+export function signInErrorURL(): string {
+  const { search } = window.location
+  const destination = requestedDestination(search)
+  const hash = signInCallbackURL().slice(signInDestination(search).length)
+  const locale = getLocale()
+  return `${destination === null ? loginHref(locale) : loginReturnHref(locale, destination)}${hash}`
 }
 
 /** 会话失效时按本页语言整页转到登录页（登录后回到本页同一节），返回跳转前显示的提示 */
 export function redirectToLogin(locale: Locale): string {
   // 回跳地址不收片段，编进去整条会作废；片段留在登录页地址末尾，登录后由 signInCallbackURL 接回
   const { pathname, search, hash } = window.location
-  const login = loginHref(locale, `/login?redirect=${encodeURIComponent(`${pathname}${search}`)}`)
-  window.location.assign(`${login}${hash}`)
+  window.location.assign(`${loginReturnHref(locale, `${pathname}${search}`)}${hash}`)
   return m.account_errors_session_required({}, { locale })
 }
 

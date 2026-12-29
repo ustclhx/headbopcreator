@@ -16,12 +16,20 @@ import {
 } from '../../../scripts/plugins/plugins.mjs'
 import templateConfig from '../../../template.config.ts'
 import { APP_AREA_PREFIXES } from '../src/features/i18n/app-area.ts'
-import { isPrerenderedPath, prerenderEntryPages } from '../src/features/marketing/prerender.ts'
+import {
+  isPrerenderedPath,
+  prerenderEntryPages,
+  prerenderRules,
+} from '../src/features/marketing/prerender.ts'
+import { PROJECT_PRICING_PREVIEW } from '../src/features/marketing/pricing-preview.project.ts'
+import { assertPricingPreview } from '../src/features/marketing/pricing-preview.ts'
+import { clientAnalytics } from './client-analytics.ts'
+import { clientPricingMode } from './client-pricing-mode.ts'
 import { clientPureSchemas } from './client-pure-schemas.ts'
 import { clientTemplateConfig } from './client-template-config.ts'
-import { crawlerFiles } from './generate-crawler-files.ts'
 import { activeLocales, i18nMessages } from './i18n-project.ts'
 import { publicReadFunctionIds } from './public-read-function-ids.ts'
+import { projectVitePlugins } from './vite-plugins.project.ts'
 import { webAlias } from './web-alias.ts'
 
 const templateConfigFile = fileURLToPath(new URL('../../../template.config.ts', import.meta.url))
@@ -53,39 +61,19 @@ function nodePluginRegistry(): Plugin {
 }
 
 /** 两目标共用内容、文案、插件路由与预渲染范围；平台插件留在各自配置中。 */
-/**
- * Mediabunny 的 `./node.js` 只为 Node 读写文件（`node:fs/promises`），浏览器里用不到。按包的 browser 字段，
- * Vite 会把它换成 CommonJS 空模块，从而在客户端多出一个没有 sourcemap 的打包器运行时分块
- * （客户端包检查会拒绝）。这里换成同样导出 `fs`（为空）的 ESM 空模块，Mediabunny 见到 fs 为空就不走文件路径。
- */
-function mediabunnyNoNode(): Plugin {
-  const id = '\0mediabunny-no-node'
-  return {
-    name: 'mediabunny-no-node',
-    enforce: 'pre',
-    resolveId(source, importer) {
-      if (source === './node.js' && importer && /[\\/]mediabunny[\\/]dist[\\/]/.test(importer))
-        return id
-      return null
-    },
-    load(source) {
-      return source === id ? 'export const fs = undefined\n' : null
-    },
-  }
-}
-
 export function sitePlugins(serverEntry?: string, target: PluginTarget = 'cloudflare') {
   const { i18n, marketing } = templateConfig
+  assertPricingPreview(PROJECT_PRICING_PREVIEW, templateConfig)
   const locales = activeLocales(i18n)
+  const rules = prerenderRules(target)
   return [
-    // public/ 下的站点地图、robots 与 llms.txt
-    crawlerFiles(),
     webAlias(),
-    mediabunnyNoNode(),
     // 公开读取函数 ID 集合：沿用框架默认函数 ID，构建时注入供语言中间件精确查表
     publicReadFunctionIds(),
     ...(target === 'node' ? [nodePluginRegistry()] : []),
     clientTemplateConfig(templateConfigFile, templateConfig),
+    clientAnalytics(templateConfig),
+    clientPricingMode(templateConfig),
     clientPureSchemas(),
     tailwindcss(),
     i18nMessages({
@@ -99,15 +87,17 @@ export function sitePlugins(serverEntry?: string, target: PluginTarget = 'cloudf
       // 核心 src/routes 原样挂在根下，再挂载目标支持的启用插件路由目录（openspec add-plugin-system 决策 4）
       router: { virtualRouteConfig: pluginRouteConfig(REPO_ROOT, enabledPlugins, target) },
       ...(serverEntry ? { server: { entry: serverEntry } } : {}),
-      pages: marketing.enabled ? prerenderEntryPages(locales, i18n.defaultLocale) : [],
+      pages: prerenderEntryPages(locales, i18n.defaultLocale, templateConfig, rules),
       prerender: {
         enabled: marketing.enabled,
         crawlLinks: true,
         autoStaticPathsDiscovery: false,
         autoSubfolderIndex: false,
-        filter: (page) => isPrerenderedPath(page.path, locales),
+        filter: (page) => isPrerenderedPath(page.path, locales, templateConfig, rules),
       },
     }),
     viteReact(),
+    // 项目自己的插件与构建前生成步骤（vite-plugins.project.ts）
+    ...projectVitePlugins(target),
   ]
 }

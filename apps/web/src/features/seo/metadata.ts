@@ -3,7 +3,7 @@ import { templateConfig } from '../../server/template-config.ts'
 import { localePath, pageXDefaultLocale } from '../i18n/locale-url.ts'
 import { homePageCopy } from './home-copy.ts'
 import { withBrand } from './page-title.ts'
-import { isNoindexPath, NOINDEX_VALUE } from './private-paths.ts'
+import { isUnderPath, PRIVATE_PATHS } from './private-paths.ts'
 
 /**
  * 公开页面清单的一项（openspec seo-internal-linking design 决策 1）。地址类字段（`path`、`parent`、
@@ -179,8 +179,14 @@ export function staticPage(path: string, locale: string): SeoPage {
   }
 }
 
+/** `path` 不带语言前缀 */
 export function privateMeta(path: string) {
-  return isNoindexPath(path) ? [{ name: 'robots', content: NOINDEX_VALUE }] : []
+  return isUnderPath(path, PRIVATE_PATHS) ? [{ name: 'robots', content: 'noindex, nofollow' }] : []
+}
+
+/** 写进 `<script type="application/ld+json">` 的内容 */
+export function structuredDataJson(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, '\\u003c')
 }
 
 /** URL 由根 loader 读取运行时 APP_URL，下发客户端后也用于路由切换。 */
@@ -240,7 +246,7 @@ export function pageHead(
     ],
     scripts: structuredData.map((data) => ({
       type: 'application/ld+json',
-      children: JSON.stringify(data).replace(/</g, '\\u003c'),
+      children: structuredDataJson(data),
     })),
   }
 }

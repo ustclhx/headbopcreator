@@ -53,13 +53,58 @@ SSH使用 `BatchMode=yes`、`StrictHostKeyChecking=yes`；上传独立临时目�
 
 `release-state/state.json`记录成功/上一成功/尝试计划、最后迁移SHA与公开配置快照；镜像
 始终来自bundle清单，`.env`或进程里的IMAGE值不能替换digest。rollback使用旧公开配置和
-现有受限secret文件，不保存/恢复secret内容。project名不能改，避免意外换持久卷。
+现有受限secret文件（`BOOTSTRAP_ADMIN_EMAILS` 与 `ADMIN_STEP_UP_RESCUE` 例外，不进快照，旧快照里已有的也会去掉，始终读当前`.env`），不保存/恢复secret内容。project名不能改，避免意外换持久卷。
 已有未托管stack拒绝自动接管，需协调者核实真实bundle/成功版本/卷后制定导入方案。
 
 开启backup加 `--compose-file compose.backup.yaml --env-file .env.backup`；开启自带对象
 服务加 `--compose-file compose.object-storage.yaml --env-file .env.object-storage`（其中
 `COMPOSE_PROFILES=object-storage`）。外部代理加 `--compose-file compose.proxy.yaml`，详见
 [代理接入](selfhost-proxy.md)；附加env均0600，附加Compose必须属于校验后的bundle。
+
+## 只换配置或密钥（版本不变）
+
+先改部署目录的 `.env` 或 `secrets/` 里的文件，再用当前版本重新部署一次，沿用现有镜像，不用重新构建：
+
+```sh
+D=/srv/headbopcreator-selfhost
+SHA=<当前版本的完整 SHA>   # release-state/state.json 的 successful.sha
+"$D/releases/$SHA/deploy.sh" --local --dir "$D" --sha "$SHA" --bundle "$D/releases/$SHA"
+```
+
+原来部署时带的 `--compose-file`、`--env-file` 要照样带上。它会停下 web 与 jobs 再启动，期间短暂不可用。
+不要用 `--rollback` 指向当前版本来代替：回滚沿用上次成功部署时记录的公开配置，除 `BOOTSTRAP_ADMIN_EMAILS` 与 `ADMIN_STEP_UP_RESCUE` 外不读 `.env` 的新值。
+
+手工操作 Compose（本机或未用 `deploy.sh` 的环境）时，在 Compose 目录执行下面这条，两种改动都会生效；
+启动时用过的 `-f`、`--env-file` 同样要带上：
+
+```sh
+docker compose up -d --no-deps --force-recreate web jobs
+```
+
+不加 `--force-recreate` 时，两种改动的生效条件不同（Compose 2.40.3 实测，2026-12-28）：
+
+| 改了什么 | `docker compose restart` | `docker compose up -d` |
+|---|---|---|
+| `.env` 里的值 | **不生效**：环境变量在创建容器时写入，重启仍是旧值 | 生效：配置有变化，自动重新创建容器 |
+| `secrets/` 里的文件 | 生效：程序启动时读取文件 | **不生效**：只比较配置，不比较文件内容，容器原样运行 |
+
+- 只有 `compose.yaml` 里列出的变量才会进容器；`.env` 里多写的变量不起作用。
+- 本节只针对 web 与 jobs 读取的配置；数据库角色的密码改文件不会自动更换。
+
+出处：[docker compose restart](https://docs.docker.com/reference/cli/docker/compose/restart/)、
+[docker compose up](https://docs.docker.com/reference/cli/docker/compose/up/)（核对日期 2026-12-28）。
+
+### 关掉一种登录方式或人机验证
+
+这要发布新版本：改 `template.config.ts` 的 `auth`，同时在 `deploy/selfhost/compose.yaml` 里清掉它的三处内容，
+再构建并部署新版本。以 Google 登录为例：
+
+1. `x-app-env` 里的环境变量：`GOOGLE_CLIENT_ID` 与 `GOOGLE_CLIENT_SECRET_FILE`。
+2. `x-app-secrets` 里的密钥挂载：`google_client_secret`。
+3. 文件末尾 `secrets:` 里的同名定义。
+
+GitHub 登录与 Turnstile 同样处理。哪一处没清掉，以后删 `.env` 的值或密钥文件时 Compose 就会启动失败。
+新版本上线后再删 `.env` 里的值；密钥文件等确定不再回滚到旧版本时再删。
 
 ## 有界 health 门
 
@@ -72,6 +117,14 @@ SHA均失败。日志仅输出event、target/web/jobs允许的完整SHA，不输
 默认等待360秒覆盖首次五分钟heartbeat，不回填数据库伪造心跳。
 `--health-timeout <seconds>`可设置1–900，短窗口只用于已有心跳/隔离故障测试。
 连接失败会继续有界轮询，失败非零退出并提示上一成功SHA回滚命令与兼容条件。
+
+记录成功并释放部署锁之后，再按 `/api/health` 列出的地址取各语言定价页，核对不执行脚本也看得到价格（有限次重试）。
+判断规则随 bundle 带上（`pricing-html.mjs`），由 web 容器里的 Node 执行。开始和结束各核对一次线上就是目标提交，
+中途被另一次发布换掉时失败，要重新发布目标提交。
+退出码 3 只表示这一项没通过：网站已经发布、不会自动退回，状态已记为成功。先查 `/api/health` 的数据库状态
+和 web 日志的 `pricing.database_unavailable`、`pricing.cache_unavailable`，修好后在仓库里运行
+`node scripts/deploy/check-pricing-html.mjs <站点地址> <目标提交>` 单独重跑。只公开预告价格的站，内容写在代码里，改好后要重新发布。关闭计费且没开预告价格、还没有带价格的公开套餐，
+或退回到没有这项检查的旧 bundle 时，会写明是跳过。
 app健康不能代表backup成功；backup另查真实base/dump/WAL链状态。
 
 ## 回滚与失败恢复

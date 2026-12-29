@@ -1,6 +1,6 @@
 import { requireTurnstile, TURNSTILE_TOKEN_HEADER, turnstileFailed } from '@headbopcreator/auth'
 import { normalizeSignupEmail } from '@headbopcreator/billing'
-import { AppError } from '@headbopcreator/shared'
+import { AppError, isPublicAppError } from '@headbopcreator/shared'
 import { log } from '@headbopcreator/shared/log'
 import { z } from 'zod'
 import { getWebRuntime, type WebRuntime } from '../../server/runtime.ts'
@@ -38,7 +38,7 @@ export async function growthResponse(action: () => Promise<Response>): Promise<R
   try {
     return await action()
   } catch (error) {
-    if (error instanceof AppError)
+    if (isPublicAppError(error))
       return Response.json(
         { error: { code: error.code, message: error.message } },
         {

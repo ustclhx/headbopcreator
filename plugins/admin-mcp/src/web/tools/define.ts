@@ -1,5 +1,5 @@
 import { getSettingDefinition } from '@headbopcreator/db'
-import { AppError } from '@headbopcreator/shared'
+import { AppError, isPublicAppError } from '@headbopcreator/shared'
 import { log } from '@headbopcreator/shared/log'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/server'
 import {
@@ -104,7 +104,7 @@ function summarizeArguments(
 function mapToolError(error: unknown) {
   if (error instanceof AdminAccessRevokedError)
     return { code: 'ADMIN_ACCESS_REVOKED', message: 'Admin access revoked' }
-  if (error instanceof AppError && error.expose && error.status < 500)
+  if (isPublicAppError(error) && error.status < 500)
     return { code: error.code, message: error.message }
   return { code: 'INTERNAL_ERROR', message: 'Tool execution failed' }
 }

@@ -8,7 +8,7 @@ import {
 } from '@headbopcreator/billing'
 import { refundRequest, webhookEvent } from '@headbopcreator/db'
 import { requireCapability } from '@headbopcreator/platform'
-import { AppError } from '@headbopcreator/shared'
+import { AppError, isPublicAppError } from '@headbopcreator/shared'
 import { withRequestId } from '@headbopcreator/shared/log'
 import { isNotFound } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
@@ -65,7 +65,7 @@ async function safe(action: () => Promise<string>) {
     if (error instanceof AppError && error.status === 503) setResponseStatus(503)
     return {
       ok: false as const,
-      error: error instanceof AppError ? error.code : 'BILLING_UNAVAILABLE',
+      error: isPublicAppError(error) ? error.code : 'BILLING_UNAVAILABLE',
     }
   }
 }

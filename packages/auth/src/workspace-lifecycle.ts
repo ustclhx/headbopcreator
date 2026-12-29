@@ -1,6 +1,6 @@
 import { templateConfigDefaults } from '@headbopcreator/config'
 import type { Database } from '@headbopcreator/db'
-import { AppError, newId } from '@headbopcreator/shared'
+import { AppError, isPublicAppError, newId } from '@headbopcreator/shared'
 import {
   BULK_JOB_TIME_FLOOR,
   bulkJobOutcome,
@@ -266,7 +266,7 @@ export function workspaceLifecyclePlugin(
               }),
             )
           } catch (error) {
-            if (!(error instanceof AppError)) throw error
+            if (!isPublicAppError(error)) throw error
             throw new APIError(
               error.status === 401
                 ? 'UNAUTHORIZED'
