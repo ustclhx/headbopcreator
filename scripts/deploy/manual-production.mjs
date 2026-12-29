@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 本机手动发布生产，与「Deploy production」工作流用同一套脚本、同一个顺序（manual-production.test.mjs 核对两边一致）：
-// 核对域名、已应用的迁移、资源、域名归属与运行位置 → 构建并核对产物版本 → 迁移 → jobs → 计数程序、主程序、前置
+// 核对域名、已应用的迁移、资源、域名归属、运行位置与密钥名称 → 构建并核对产物 → 迁移 → jobs → 计数程序、主程序、前置
 // → 核对线上版本 → 站点隔离 → 冒烟 → 定价页价格。任一步失败立即退出，不再往下写。
 // 用法（仓库根）：CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID、MIGRATION_DATABASE_URL 由调用方从钥匙串导出，脚本不打印。
 //   node scripts/deploy/manual-production.mjs                  发布当前提交
@@ -21,10 +21,6 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { isMain } from '../lib/is-main.mjs'
-import { parseJsonc } from '../production/check-wrangler-envs.mjs'
-import { createCloudflareApi } from './cloudflare-api.mjs'
-import { configuredRegion } from './placement.mjs'
-import { FRONT_COMMIT_HEADER } from './release-target.mjs'
 
 export const PRODUCTION_URL = 'https://headbopcreator.com'
 export const SMOKE_PATHS = [
@@ -78,47 +74,11 @@ export const defaultIo = {
   },
   git: (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim(),
   exists: existsSync,
-  read: (path) => readFileSync(path, 'utf8'),
   remove: (path) => rmSync(path, { recursive: true, force: true }),
   temp: (name) => realpathSync(mkdtempSync(join(tmpdir(), name))),
   dirContains,
-  fetch: (url, options) =>
-    fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20_000), ...options }),
-  /** 某个 Worker 上的密钥名称；Worker 不存在时为 null */
-  secretNames: (env, name) =>
-    createCloudflareApi({
-      token: env.CLOUDFLARE_API_TOKEN,
-      accountId: env.CLOUDFLARE_ACCOUNT_ID,
-      fetch,
-    }).workerSecretNames(name),
+  fetch: (url) => fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20_000) }),
   log: (line) => console.log(line),
-}
-
-/**
- * deploy-web.mjs check 没有覆盖的两件事，都要在改动线上之前停下：
- * 前置登记的密钥没有录入时，前置部署会失败，而那时 jobs 与计数程序已经发布；
- * 首次切换要先不设运行位置，核对正常后再单独发布一次打开，出问题时才分得清是哪一步引起的。
- */
-async function checkFront({ target, env, io }) {
-  const front = parseJsonc(io.read(join(target, FRONT_CONFIG))).env.production
-  const required = front.secrets?.required ?? []
-  const existing = required.length ? await io.secretNames(env, front.name) : []
-  const missing = required.filter((name) => !existing?.includes(name))
-  if (missing.length)
-    throw new ReleaseError(
-      `前置 ${front.name} 上缺少密钥 ${missing.join('、')}，线上没有改动。在 apps/web 目录运行 ` +
-        'pnpm exec wrangler secret put <名称> --config wrangler.front.jsonc --env production 录入后重跑',
-    )
-  const { placement } = parseJsonc(io.read(join(target, 'apps/web/wrangler.jsonc'))).env.production
-  if (configuredRegion(placement) === 'off') return
-  const live = await io
-    .fetch(`${PRODUCTION_URL}/api/health`, { redirect: 'manual' })
-    .catch(() => null)
-  if (!live?.headers.get(FRONT_COMMIT_HEADER))
-    throw new ReleaseError(
-      '线上还没有切到前置（或读不到健康接口），而这个提交已经设了运行位置，线上没有改动。' +
-        '先把生产的 placement 写成 { "mode": "off" } 发布一次，核对正常后再单独发布打开它的提交',
-    )
 }
 
 /** `root` 是发布工具所在的检出，`commit` 不填时发布它的当前提交。 */
@@ -127,7 +87,7 @@ export async function releaseProduction({ root, env, commit, io = defaultIo }) {
     if (!env[name]) throw new ReleaseError(`${name} is not set`)
   if (io.git(['status', '--porcelain'], root) !== '')
     throw new ReleaseError('Working tree has uncommitted changes; commit before releasing')
-  if (!commit) return publish({ root, target: root, env, io })
+  if (!commit) return publish({ root, target: root, io })
 
   const sha = io.git(['rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`], root)
   const parent = io.temp('headbopcreator-target-')
@@ -135,14 +95,14 @@ export async function releaseProduction({ root, env, commit, io = defaultIo }) {
   io.git(['worktree', 'add', '--detach', target, sha], root)
   try {
     io.run('pnpm', ['install', '--frozen-lockfile'], { cwd: target })
-    return await publish({ root, target, env, io })
+    return await publish({ root, target, io })
   } finally {
     io.git(['worktree', 'remove', '--force', target], root)
     io.remove(parent)
   }
 }
 
-async function publish({ root, target, env, io }) {
+async function publish({ root, target, io }) {
   const sha = io.git(['rev-parse', 'HEAD'], target)
   const web = join(target, 'apps/web')
   const jobs = join(target, 'apps/jobs')
@@ -166,8 +126,6 @@ async function publish({ root, target, env, io }) {
   tool('production/check-rollback.mjs')
   tool('deploy/resources.mjs', ['--env', 'production', '--root', target])
   deployWeb('check')
-  const front = io.exists(join(target, FRONT_CONFIG))
-  if (front) await checkFront({ target, env, io })
 
   // 旧产物先删掉：构建失败时不会留下可被部署的上一版
   io.remove(join(jobs, 'dist'))
@@ -205,7 +163,8 @@ async function publish({ root, target, env, io }) {
     },
   })
 
-  // 产物核对：各程序的包都在，主程序与前置里写的就是这次提交；名称、路由与绑定由 deploy-web.mjs 再核对
+  // 产物核对：各程序的包都在，主程序与前置里写的就是这次提交；名称、路由与绑定由 deploy-web.mjs 核对
+  const front = io.exists(join(target, FRONT_CONFIG))
   if (!io.exists(join(jobs, 'dist/index.js'))) throw new ReleaseError('jobs build output missing')
   for (const [part, versioned] of [
     ['server', true],
@@ -222,6 +181,8 @@ async function publish({ root, target, env, io }) {
     if (versioned && !io.dirContains(dist, sha))
       throw new ReleaseError(`dist/${part} is not version ${sha}`)
   }
+
+  deployWeb('check-build')
 
   tool('production/migrate.mjs')
   // Wrangler 会追加输出，每次发布单独建目录，避免读到上次部署的记录。

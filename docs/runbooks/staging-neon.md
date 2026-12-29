@@ -74,7 +74,7 @@ psql "$NEON_APP_URL" -X -c 'select key from plan order by key'
 先核对本项目已有资源名称与归属。创建 `headbopcreator-staging-neon`（关闭缓存）与 `headbopcreator-staging-neon-cached`（`max_age=60`），两者均连接 app、`headbopcreator_staging`、非 pooled 直连与 TLS。通过已授权的 Cloudflare 控制台输入受保护连接；或使用请求体与授权头经 stdin 传入的 API 流程，连接串不进入 argv、输出或历史。回读仅记录资源 ID 与缓存配置，填入 web/jobs 的 `env.staging.hyperdrive`；缓存与非缓存绑定分别为 `HYPERDRIVE_CACHED` / `HYPERDRIVE`。
 
 
-以下为获准手动发布时的参考；日常发布走 §4 流水线。先将 `STAGING_URL` 设为本项目的实际 HTTPS URL（写成 `https://<小写主机名>`），构建、部署命令与参数见 deploy-cloudflare 技能 §4，环境取 `staging`：解析资源 → `deploy-web.mjs check` → 迁移 → 构建 → jobs → `deploy-web.mjs deploy`（决定主 Worker 与前置的先后，每步确认健康）→ `verify-activation.mjs`。不要直接运行 `wrangler deploy` 部署网站：它只部署主 Worker，不处理域名和前置。发布后运行：
+以下为获准手动发布时的参考；日常发布走 §4 流水线。先将 `STAGING_URL` 设为本项目的实际 HTTPS URL（写成 `https://<小写主机名>`），构建、部署命令与参数见 deploy-cloudflare 技能 §4，环境取 `staging`：解析资源 → `deploy-web.mjs check` → 迁移 → 构建 → `deploy-web.mjs check-build` → jobs → `deploy-web.mjs deploy`（决定主 Worker 与前置的先后，每步确认健康）→ `verify-activation.mjs`。不要直接运行 `wrangler deploy` 部署网站：它只部署主 Worker，不处理域名和前置。发布后运行：
 
 ```sh
 STAGING_URL="$STAGING_URL" pnpm --filter @headbopcreator/web exec playwright test --project staging
@@ -96,7 +96,7 @@ pnpm staging:check-secrets
 
 GitHub environment `staging` 需要 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID、STAGING_MIGRATION_DATABASE_URL。先只读验证 token 归属与资源权限，再配置并核对名称。CI token 权限按当前 workflow 使用的资源确定；参考权限为 Workers Scripts 编辑，Workers KV / Queues / Hyperdrive / Account Settings 读取；Workflows API 使用 Workers Scripts 权限；预发使用自定义域名，另需该 Zone 的 Workers Routes Write，以及域名还没归任何 Worker 时要用的 Zone Read、DNS Read（清单见 `docs/07-infrastructure.md` §0）；以当前平台控制台与部署操作所需权限为准。token 从控制台 Copy 后经剪贴板 stdin 写 `gh secret set`，立即清空；迁移 URL 只从忽略文件 stdin 传入。用 `gh secret list --env staging` 仅核对名称。
 
-`deploy-staging.yml` 跟随 main 成功 CI，检出该次 head_sha；手动运行也限 main。environment 限制 secrets，PR CI 不引用它们。`staging-deploy` 串行且不取消：核对数据库已应用的迁移能否配合目标提交 → 解析部署资源（`--apply`，见 `docs/07-infrastructure.md` §0）→ 核对域名归属与运行位置 → 迁移 → jobs → 主 Worker 与前置（完整 SHA，每步确认健康）→ 线上版本核对 → staging Chromium 冒烟。先把 workflow 的 `STAGING_URL`、主 Worker 与 jobs 的 `APP_URL`、前置 `env.staging.routes` 的域名改为同一个预发域名，核对所选功能的 secrets 与绑定。获准手动重发：
+`deploy-staging.yml` 跟随 main 成功 CI，检出该次 head_sha；手动运行也限 main。environment 限制 secrets，PR CI 不引用它们。`staging-deploy` 串行且不取消：核对数据库已应用的迁移能否配合目标提交 → 解析部署资源（`--apply`，见 `docs/07-infrastructure.md` §0）→ 核对域名归属、运行位置与密钥名称 → 迁移 → 构建并核对产物 → jobs → 主 Worker 与前置（完整 SHA，每步确认健康）→ 线上版本核对 → staging Chromium 冒烟。先把 workflow 的 `STAGING_URL`、主 Worker 与 jobs 的 `APP_URL`、前置 `env.staging.routes` 的域名改为同一个预发域名，核对所选功能的 secrets 与绑定。获准手动重发：
 
 ```sh
 gh workflow run deploy-staging.yml --ref main

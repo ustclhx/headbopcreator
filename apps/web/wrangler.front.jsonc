@@ -52,7 +52,7 @@
         { "pattern": "www.headbopcreator.com", "custom_domain": true }
       ],
       "services": [{ "binding": "MAIN", "service": "headbopcreator-web-production" }],
-      // pvuv 爬虫上报（src/front/project.ts）的只写令牌；只登记名称，没有录入时部署会失败
+      // pvuv 爬虫上报（src/front/project.ts）的只写令牌；只登记名称，没有录入时发布前核对就停下
       "secrets": { "required": ["PVUV_INGEST_TOKEN"] },
       "version_metadata": { "binding": "CF_VERSION_METADATA" }
     }

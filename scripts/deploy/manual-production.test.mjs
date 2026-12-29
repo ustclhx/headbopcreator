@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { parseJsonc } from '../production/check-wrangler-envs.mjs'
 import {
   defaultIo,
   PRODUCTION_URL,
@@ -20,18 +21,9 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 /**
  * 记录每一步；fail 是某一步命令里的文字，执行到它就失败。
- * legacy：目标提交没有前置；region：目标提交设了运行位置；liveFront：线上已经由前置服务；secrets：前置上已有的密钥名称。
+ * legacy：目标提交没有前置；broken：冒烟时打不开的页面。
  */
-function fakeIo({
-  fail,
-  dirty = '',
-  built = true,
-  legacy = false,
-  region,
-  liveFront = false,
-  secrets = ['PVUV_INGEST_TOKEN'],
-  broken,
-} = {}) {
+function fakeIo({ fail, dirty = '', built = true, legacy = false, broken } = {}) {
   const calls = []
   const runs = []
   let target = '/repo'
@@ -52,26 +44,13 @@ function fakeIo({
       return args.includes('HEAD') && cwd === '/repo' ? SHA : OLD
     },
     exists: (path) => !(legacy && /wrangler\.front|check-pricing-html/.test(path)),
-    read: (path) =>
-      JSON.stringify({
-        env: {
-          production: path.includes('front')
-            ? { name: 'web-front', secrets: { required: ['PVUV_INGEST_TOKEN'] } }
-            : { placement: region ? { region } : { mode: 'off' } },
-        },
-      }),
     remove: (path) => calls.push(`rm ${path}`),
     temp: (name) => `/tmp/${name}x`,
     dirContains: (_dir, text) => built && [SHA, OLD].includes(text),
     fetch: async (url) => {
-      const path = url.slice(PRODUCTION_URL.length)
-      if (path !== '/api/health') calls.push(url)
-      return new Response('ok', {
-        status: path === broken ? 500 : 200,
-        headers: liveFront ? { 'x-front-commit': OLD } : {},
-      })
+      calls.push(url)
+      return new Response('ok', { status: url === `${PRODUCTION_URL}${broken}` ? 500 : 200 })
     },
-    secretNames: async () => secrets,
     log: () => {},
   }
   return { io, calls, runs, target: () => target }
@@ -91,20 +70,23 @@ const writes = (calls) =>
       (call.includes('wrangler deploy') && !call.includes('--dry-run')),
   )
 
+/** 逐页冒烟：本机记的是网址，工作流里是同名步骤的循环 */
+const SMOKE = `${PRODUCTION_URL}/pricing`
 const ORDER = [
   'check-production-domain.mjs',
   'check-rollback.mjs',
   'resources.mjs',
-  'deploy-web.mjs check',
+  'deploy-web.mjs check ',
   'rm /repo/apps/web/dist',
   '--dry-run',
   'web build',
+  'deploy-web.mjs check-build ',
   'migrate.mjs',
   'dist/index.js',
   'deploy-web.mjs deploy',
   'verify-activation.mjs',
   'check-site-isolation.mjs',
-  `${PRODUCTION_URL}/pricing`,
+  SMOKE,
   'check-pricing-html.mjs',
 ]
 
@@ -134,10 +116,11 @@ test('用的脚本和先后与「Deploy production」工作流一致', () => {
     .slice(workflow.indexOf('  deploy:\n'))
     .replaceAll(/^\s*#.*$/gm, '')
     .replaceAll('"', '')
+    .replaceAll(/\s+/g, ' ')
   let last = -1
-  // 清旧产物与逐页冒烟是本机自己的写法，其余每一步都要能在工作流里按同样的先后找到
-  for (const part of ORDER.filter((item) => !/^(rm|https)/.test(item))) {
-    const at = commands.indexOf(part, last + 1)
+  // 清旧产物是本机自己的写法，其余每一步都要能在工作流里按同样的先后找到
+  for (const part of ORDER.filter((item) => !item.startsWith('rm'))) {
+    const at = commands.indexOf(part === SMOKE ? 'for path in / /presets' : part, last + 1)
     assert.ok(at > last, `工作流里没有按这个先后出现 ${part}：两边一起改`)
     last = at
   }
@@ -170,25 +153,69 @@ test('产物不是这次提交、有未提交改动或缺凭据时不改动线�
   assert.deepEqual(calls, [])
 })
 
-test('前置的密钥没有录入（含前置还不存在）时，构建之前就停下', async () => {
-  for (const secrets of [[], null]) {
-    const { io, calls } = fakeIo({ secrets })
-    await assert.rejects(release(io), /PVUV_INGEST_TOKEN.*wrangler\.front\.jsonc/s)
-    assert.ok(!calls.some((call) => call.includes('build')))
+/** 用仓库真实的生产配置写一份「刚构建好」的检出；change 只改产物，不改配置 */
+function builtCheckout(t, change) {
+  const root = mkdtempSync(join(tmpdir(), 'manual-production-built-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const config = (name) => parseJsonc(readFileSync(join(ROOT, 'apps/web', name), 'utf8'))
+  const [main, front, limiter] = ['jsonc', 'front.jsonc', 'limiter.jsonc'].map((name) =>
+    config(`wrangler.${name}`),
+  )
+  const built = structuredClone({
+    server: main.env.production,
+    front: front.env.production,
+    limiter: limiter.env.production,
+  })
+  change(built)
+  const write = (path, value) => {
+    mkdirSync(join(root, 'apps/web', path, '..'), { recursive: true })
+    writeFileSync(join(root, 'apps/web', path), JSON.stringify(value))
+  }
+  write('wrangler.deploy.json', main)
+  write('wrangler.front.jsonc', front)
+  write('wrangler.limiter.jsonc', limiter)
+  for (const [part, value] of Object.entries(built)) write(`dist/${part}/wrangler.json`, value)
+  return root
+}
+
+test('文件齐、提交号对，但前置指错主程序或计数绑定错：迁移与 jobs 都不执行', async (t) => {
+  for (const [change, reason] of [
+    [(built) => (built.front.services[0].service = 'other-web'), /前置构建产物.*other-web/],
+    [
+      (built) => (built.server.durable_objects.bindings[0].script_name = 'other-limiter'),
+      /主 Worker 构建产物.*durable_objects/,
+    ],
+    [() => {}, null],
+  ]) {
+    const root = builtCheckout(t, change)
+    const { io, calls } = fakeIo()
+    const { run } = io
+    let output = ''
+    io.run = (command, args, options) => {
+      run(command, args, options)
+      if (!args.includes('check-build')) return
+      // 这一步用真实的脚本核对，只把检出换成上面写好的
+      const [script, ...rest] = args.slice(0, -1)
+      const result = spawnSync(process.execPath, [script.replace('/repo', ROOT), ...rest, root], {
+        encoding: 'utf8',
+        env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: 'a' },
+      })
+      output = result.stdout + result.stderr
+      if (result.status !== 0) throw new ReleaseError('check-build failed')
+    }
+    if (!reason) {
+      await release(io)
+      assert.equal(writes(calls).length, 3, output)
+      continue
+    }
+    await assert.rejects(release(io), /check-build failed/)
+    assert.match(output, reason)
     assert.deepEqual(writes(calls), [])
   }
 })
 
-test('线上还没切到前置时不能带着运行位置发布，切换之后可以', async () => {
-  const region = 'aws:us-east-1'
-  const first = fakeIo({ region })
-  await assert.rejects(release(first.io), /placement/)
-  assert.deepEqual(writes(first.calls), [])
-  await release(fakeIo({ region, liveFront: true }).io)
-})
-
 test('退回没有前置的旧提交：在临时工作树里用当前的发布工具发布，结束后删除', async () => {
-  const { io, calls, runs, target } = fakeIo({ legacy: true, secrets: null })
+  const { io, calls, runs, target } = fakeIo({ legacy: true })
   assert.equal(await release(io, { commit: 'previous' }), OLD)
   assert.notEqual(target(), '/repo')
   assert.ok(indexOf(calls, 'worktree add') < indexOf(calls, 'pnpm install'))
