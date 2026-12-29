@@ -104,3 +104,15 @@ export const shareBonus = pgTable('share_bonus', {
   emailHash: text('email_hash').notNull().unique(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+/**
+ * AI 助手引荐访客选填的「当时怎么问 AI 的」，用来反哺内容；只经只读 SQL 查看，没有后台页面。
+ * 匿名：不存用户、IP、UA、邮箱。文字入库前去密钥与邮箱，落地路径已脱敏（web 的 features/ai-question/save.server.ts）。
+ */
+export const aiReferralPrompt = pgTable('ai_referral_prompt', {
+  id: uuid('id').primaryKey().$defaultFn(newId),
+  source: text('source', { enum: ['chatgpt', 'perplexity', 'claude'] }).notNull(),
+  prompt: text('prompt').notNull(),
+  landingPath: text('landing_path').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})

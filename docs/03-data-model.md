@@ -95,6 +95,7 @@ credit_ledger (只增不改的流水)
 | `admin_pending_action` | id, tool, action, token_id, requested_by, summary, payload jsonb, display jsonb, secret_ciphertext bytea null, status, result jsonb null, decided_by null, decided_at null, expires_at, created_at | AI（admin MCP）发起、等待管理员确认的敏感操作。`action` 为后台动作登记表中的动作名；`payload` 为创建时解析好的执行参数（不含密钥），`display` 为确认页展示内容；密钥参数只以密文存于 `secret_ciphertext`，数据密钥在平台缓存中随有效期失效，终态即清空。`status`：`pending`、`running`、`done`、`failed`、`rejected`、`expired`。有效期 30 分钟。 |
 | `setting` | key (pk), value jsonb, updated_by | 运行时可改设置，KV 缓存 |
 | `waitlist` | id, email (unique), source, created_at | 可选 |
+| `ai_referral_prompt` | id, source, prompt, landing_path, created_at | 本站：从 ChatGPT、Perplexity、Claude 来的访客做出结果后选填的「当时怎么问 AI 的」。匿名，不关联用户，不存 IP、UA、邮箱；`prompt` 入库前去密钥与邮箱，`landing_path` 已脱敏。来源取自首触 Cookie。没有后台页面，用只读 SQL 查看 |
 | `referral_code` | user_id (pk, fk user), code (unique), created_at | 本站：每个用户一个邀请码，首次打开分享入口时生成，邀请链接 `/?ref=<code>`；删号时删除 |
 | `referral` | id, inviter_user_id, referred_user_id (unique), referred_email_hash (unique), inviter_identity_hash, referred_identity_hash (unique), created_at | 本站：邀请归因，只在服务端首次实际创建用户时写入（Google 回调带来的邀请码）。每位被邀请人按用户、Google 身份摘要、规范化邮箱摘要各只归因一次；邀请人名额按 `inviter_identity_hash` 计数，删号重建不重置。奖励记在 `credit_grant`：source_ref 为 `inviter:<referral.id>` 与 `invitee:<身份摘要>` |
 | `signup_identity` | identity_hash (pk), created_at | 本站：注册过的 Google 身份（`sha256('google:' + account_id)`），首次创建用户时写入；删号时在删除 Google 登录方式前同一事务补记（首次登记失败过也不漏），删号保留；已登记的身份再建账号不算新用户 |

@@ -99,7 +99,7 @@ interface PhotoState {
 const loadFeedback = () => import('./ExportFeedback.tsx')
 // 分包加载失败时通知层不显示，交付由 deliver 退回直接下载，页面不报错
 const ExportFeedback = lazy(
-  (): Promise<{ default: ComponentType<{ gate: ExportGate<ExportFormat> }> }> =>
+  (): Promise<{ default: ComponentType<{ gate: ExportGate<ExportFormat>; exported: boolean }> }> =>
     loadFeedback().catch(() => ({ default: () => null })),
 )
 
@@ -1206,16 +1206,17 @@ export default function HeadbopStudio() {
               />
             </div>
           )}
-          {feedbackOn && (
-            <Suspense fallback={null}>
-              <ExportFeedback gate={gateRef.current} />
-            </Suspense>
-          )}
           <ShareEarn
             text="I made a headbop animation with Headbop Creator"
             link={shareLink}
             copiedMessage={copiedMessage}
           />
+          {/* 放在分享按钮之后：里面的选填问题晚一步出来，不会把正要点的按钮往下推 */}
+          {feedbackOn && (
+            <Suspense fallback={null}>
+              <ExportFeedback gate={gateRef.current} exported={exported} />
+            </Suspense>
+          )}
         </Group>
       </div>
     </div>
