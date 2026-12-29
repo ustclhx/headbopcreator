@@ -5,13 +5,21 @@
 | 程序 | 名称 | 公开入口 | 运行位置 |
 |---|---|---|---|
 | 前置 | `headbopcreator-web-front-production` | `headbopcreator.com`、`www.headbopcreator.com` | 访客附近 |
-| 主程序 | `headbopcreator-web-production`（沿用原名，密钥、绑定不动） | 无 | 首次切换不设，之后按数据库所在地区 |
+| 主程序 | `headbopcreator-web-production`（沿用原名，密钥、绑定不动） | 无 | 首次切换不设，实测后放到生产库附近 |
 | 计数 | `headbopcreator-web-limiter-production` | 无 | 自动靠近主程序 |
 | jobs | `headbopcreator-jobs-production` | 无 | 不变 |
 
 请求先到前置：登记的静态文件直接返回 → 项目闸门（www 跳转）→ 预渲染页 → 其余转给主程序 → 返回前交给项目钩子（爬虫上报）。
 
-**运行位置**：地区取自 `scripts/deploy/placement-regions.json`，键是生产 Hyperdrive 指向的数据库地区，不凭名字推断。`aws-us-east-2` 对应 `aws:us-east-1`，`aws-us-west-2` 对应 `aws:us-west-2`。写错也发布不出去：`deploy-web.mjs check` 每次只读查询 Hyperdrive 的数据库地区，与配置不符就在改动线上之前停下；写 `{ "mode": "off" }` 时不查。
+**运行位置**：生产库在 AWS `us-east-1`（主控 2026-12-30 只读查过线上主程序的两个数据库绑定）。`placement-regions.json` 还没有这个地区，所以现在打不开：`deploy-web.mjs check` 查不到对照时会在改动线上之前停止，写 `{ "mode": "off" }` 时不查。候选是 `aws:us-east-1`（预计落在 IAD），**待实测**；不沿用 `us-east-2` 那条的耗时，也不因为同名就认定最快。
+
+实测放在首次切换成功之后、打开放置之前，会碰到生产，随切换一起请主人批准：
+
+1. 部署一个只绑定 `HYPERDRIVE`（不带缓存的那个）的临时程序，只执行 `select 1`，不读写业务表，访问要带一次性口令。
+2. 依次放到 `aws:us-east-1`、`aws:us-east-2`、`gcp:us-east4`，另测一次不放置。每处先预热，再至少 60 次，串行、间隔铺开，记下每次耗时与程序内读到的执行机房。
+3. 判断：取查库中位数最小的地区；相差不到 2 毫秒时取慢尾（p95）较小的。选中的地区 60 次里至少 95% 落在同一机房附近，且中位数明显低于不放置（至少少一半），否则先不打开，把数据交主控判断。
+4. 在 `databases` 加 `aws-us-east-1` 一条，写实测的地区、机房、中位数和日期，与生产 `placement` 在同一个合并请求里改。
+5. 删除临时程序，确认它不再可以访问。
 
 ## 2. 本站自有项逐条
 
