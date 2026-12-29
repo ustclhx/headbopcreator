@@ -9,6 +9,7 @@ import {
   fixtureDb,
   hydrated,
   message,
+  refuseDatabaseConnections,
   register,
   simulateClientIp,
 } from './fixtures.ts'
@@ -141,6 +142,53 @@ test('utm_source=perplexity：手机宽度不溢出；提交失败保留文字�
   await page.waitForLoadState('networkidle')
   await expect(card(page)).toHaveCount(0)
   await page.screenshot({ path: resolve(SHOTS, 'closed-then-reloaded.png') })
+})
+
+test('数据库不可用回 500、超限回 429，回包只有固定错误码，不含提问原文与 SQL', async ({ page }) => {
+  const sql = fixtureDb()
+  const prompt = `private question ${randomUUID().slice(0, 8)}`
+  try {
+    await page.goto('/', { referer: 'https://chatgpt.com/' })
+    await hydrated(page)
+    await exportGif(page)
+    await input(page).fill(prompt)
+    const send = async () => {
+      const reply = page.waitForResponse(
+        (r) => r.request().method() === 'POST' && (r.request().postData() ?? '').includes(prompt),
+      )
+      await page.getByTestId('ai-question-submit').click()
+      return reply
+    }
+    const restore = await refuseDatabaseConnections()
+    let failed: Awaited<ReturnType<typeof send>>
+    let body: string
+    try {
+      failed = await send()
+      body = await failed.text()
+    } finally {
+      await restore()
+    }
+    expect(failed.status()).toBe(500)
+    expect(body).toContain('AI_QUESTION_UNAVAILABLE')
+    expect(body).not.toMatch(/private question|insert into|failed query|ai_referral_prompt/i)
+    await expect(card(page).getByRole('alert')).toHaveText(message('ai_question_error'))
+
+    // 重放同一请求直到触发每分钟 10 次的限流
+    const request = failed.request()
+    let limited: { status: number; body: string } | undefined
+    for (let i = 0; i < 30 && !limited; i += 1) {
+      const response = await page.request.post(request.url(), {
+        headers: await request.allHeaders(),
+        data: request.postData() ?? '',
+      })
+      if (response.status() === 429) limited = { status: 429, body: await response.text() }
+    }
+    expect(limited?.body).toContain('RATE_LIMITED')
+    expect(limited?.body).not.toContain(prompt)
+  } finally {
+    await sql`delete from ai_referral_prompt where prompt = ${prompt}`
+    await sql.end()
+  }
 })
 
 test('卡片晚加载出来：下载、分享按钮不移位，焦点不变', async ({ page }) => {

@@ -54,13 +54,17 @@ export default function AiQuestionCard() {
     event.preventDefault()
     if (!referral || !prompt.trim() || state === 'sending') return
     setState('sending')
+    // 发送中可以关闭；关闭是终态，迟到的回包只能改「发送中」，不会让卡片重新出现
+    const settle = (next: 'thanks' | 'failed') =>
+      setState((current) => (current === 'sending' ? next : current))
     try {
       const { submitAiQuestion } = await import('./ai-question.functions.ts')
-      await submitAiQuestion({ data: { ...referral, prompt } })
+      const result = await submitAiQuestion({ data: { ...referral, prompt } })
+      if (!result.ok) return settle('failed')
       markDone()
-      setState('thanks')
+      settle('thanks')
     } catch {
-      setState('failed')
+      settle('failed')
     }
   }
 
