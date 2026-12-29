@@ -12,6 +12,7 @@ import { Route as PhotoMakerRoute } from '../../routes/photo-headbop-maker.tsx'
 import { Route as PresetsRoute } from '../../routes/presets.tsx'
 import { Route as VectorRoute } from '../../routes/vector-headbop-guide.tsx'
 import { templateConfig } from '../../server/template-config.ts'
+import { AI_SOURCES, ASSISTANT_NAME } from '../ai-question/source.ts'
 import { isNoindexPath } from '../seo/private-paths.ts'
 import { AI_MODES } from './ai/models.ts'
 import { prepareHeadbopParams } from './ai/submit.server.ts'
@@ -59,6 +60,17 @@ it('项目实际隐私页列出首触 Cookie 及与程序一致的保存天数',
   expect(disclosure, '请在 /privacy 的分析说明里同步首触 Cookie 和保留期限').toContain(
     String(FIRST_TOUCH_MAX_AGE_SECONDS / 86400),
   )
+})
+
+// 本站 /privacy 渲染 content.ts 的 sitePage，不读 content/legal/*.mdx；收集用户数据的新功能必须写进这里
+it('项目实际隐私页说明 AI 来源选填提问及每个来源', () => {
+  const disclosure = sitePage('/privacy')
+    .sections.flatMap((section) => section.paragraphs ?? [])
+    .find((text) => AI_SOURCES.every((source) => text.includes(ASSISTANT_NAME[source])))
+  expect(
+    disclosure,
+    '请在 content.ts 的 /privacy 段落里说明 AI 来源选填提问，并列出 ASSISTANT_NAME 的每个来源',
+  ).toBeDefined()
 })
 
 describe('需要登录的路径', () => {

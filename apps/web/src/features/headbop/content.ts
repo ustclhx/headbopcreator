@@ -56,7 +56,7 @@ export const CONTENT_PUBLISHED = '2026-12-14'
 
 /** 站点地图 lastmod：正文的最后更新日期 */
 export const CONTENT_UPDATED = '2026-12-14'
-const PRIVACY_UPDATED = '2026-12-18'
+const PRIVACY_UPDATED = '2026-12-29'
 
 export interface Table {
   caption: string
@@ -792,6 +792,7 @@ export const PAGES: readonly SitePage[] = [
           'Payments are handled by Stripe; we don’t see your card details.',
           'You can delete your account anytime in account settings.',
           'We keep the headbopcreator_ft cookie for up to 180 days to record how you first reached us, including the campaign tag or referring site and your landing page. When you sign up, we link this information to your account.',
+          'If you found us through ChatGPT, Perplexity or Claude, we may invite you to share what you asked it. Answering is up to you. If you do, we store your answer, the assistant’s name, the first page you opened here and the time. We don’t store your name, email, account or IP address with it. We use these answers to improve our content.',
           'We use pvuv.ai to count page views and actions such as sign-ups. The _pv_id cookie lets pvuv recognise the same browser across visits. We respect Do Not Track and Global Privacy Control. We don’t use these cookies for advertising or send your account ID to pvuv.',
           'If your browser has no valid visitor ID when you sign up, we may set two cookies for up to 24 hours. Once you’re signed in and your browser has a visitor ID on a page where analytics are allowed, our server uses pv_su to check that it’s the same account and count the sign-up once. It contains your internal account ID, a random code and an expiry time. Page scripts can’t read it. The pv_su_hint cookie only signals that a sign-up is waiting to be counted. We clear both cookies after processing the sign-up.',
           'Our hosting provider (Cloudflare) processes standard request data such as IP address to deliver the site and block abuse.',
