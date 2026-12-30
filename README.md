@@ -32,11 +32,11 @@
 
 | 服务 | 用途 | 必需性 |
 |---|---|---|
-| Cloudflare Workers | web 与 jobs 两个 Worker | 必需 |
+| Cloudflare Workers | 前置、主程序、限流计数与 jobs 四个 Worker | 必需 |
 | Hyperdrive + Postgres（如 Neon） | 业务数据库连接池 | 必需 |
 | Workers KV | 缓存（模型注册表、OAuth token 等） | 必需 |
 | Queues | 邮件与事件异步处理 | 必需 |
-| Rate Limiting | 认证 / AI / API 限流 | 必需 |
+| Durable Objects | 认证 / AI / API 等限流的精确计数；agent 对话 | 必需 |
 | R2 | 用户文件与 AI 产出存储（S3 API 签发预签名 URL） | 必需（文件清理亦使用） |
 | Workflows | AI 媒体任务编排 | 开启图片/视频时 |
 | AI Gateway | 文本模型统一出口、BYOK 密钥与用量日志 | 开启文本 AI 时（DeepSeek 可直连） |
@@ -153,7 +153,9 @@ pnpm dev        # web 默认 http://localhost:3000，jobs 默认 8788
 
 生产有 Neon 数据库、KV、R2、队列、Hyperdrive 与 jobs Worker。资源由 `node scripts/deploy/resources.mjs --env production --apply --allow-production` 按约定名称查找或创建。
 
-本站保留生产与预发工作流的手动入口，不自动部署，也不要求先发布预发。GitHub 未配置发布密钥，生产用本机脚本。发布令牌需要 Workers Scripts Write（控制台显示 Edit），用于上传和读取部署记录。只有 Read 无法发布。
+本站保留生产与预发工作流的手动入口，不自动部署，也不要求先发布预发。GitHub 未配置发布密钥，生产用本机脚本。发布令牌需要的权限见 [基础设施文档 §0](docs/07-infrastructure.md)：Workers Scripts 与域名所在 Zone 的 Workers Routes 都要写入权限，只有读取权限能通过发布前核对，却会在前置接管域名时失败。
+
+线上有四个程序：前置（唯一的公开入口，接 `headbopcreator.com` 与 `www`）、主程序（没有公开地址）、计数程序（限流）与 jobs。
 
 在要发布的提交上运行以下命令。
 
@@ -164,6 +166,17 @@ export MIGRATION_DATABASE_URL="$(security find-generic-password -s headbop-produ
 node scripts/deploy/manual-production.mjs
 ```
 
-脚本要求工作区没有未提交改动。它先清理旧产物、构建 jobs 和 web，确认 web 产物对应当前提交后才迁移数据库并依次部署。两次部署各自写入独立的临时文件，脚本退出时清理。
+脚本要求工作区没有未提交改动，任一步失败就停，顺序如下：
 
-健康检查确认 `/api/health` 返回本次提交后，`scripts/deploy/verify-activation.mjs` 会核对 jobs、web 各自只有本次上传的版本在运行，流量占比均为 100%，且健康接口的 `workerVersionId` 与 web 部署版本一致。通过后才检查页面和爬虫文件。任一步失败都会中止，部署后的核对失败不会自动回滚。不要手敲构建和部署命令。
+1. 只读核对：生产域名、数据库已应用的迁移、部署资源、域名归属与运行位置、第三方登录与前置的密钥名称。
+2. 清理旧产物，构建 jobs、主程序、前置与计数程序，确认产物对应这个提交，名称、域名与各程序之间的指向和配置一致。
+3. 迁移数据库，然后依次部署 jobs、计数程序、主程序与前置。主程序与前置的先后由 `scripts/deploy/deploy-web.mjs` 按域名现在归谁决定，每步确认健康后才走下一步。
+4. 核对线上：四个程序都只有本次上传的版本在运行、流量占比 100%，域名归前置，主程序没有公开地址；再检查站点隔离、公开页面和定价页价格。
+
+部署后的核对失败不会自动退回。处理好原因后重跑同一条命令即可接着完成；要退回，发布上一个正常的提交：
+
+```sh
+node scripts/deploy/manual-production.mjs --commit <提交>
+```
+
+它在临时工作树里构建那个提交，用当前检出里的发布工具发布，结束后删除工作树。退到还没有前置的旧提交时，由旧的网站程序取回两个域名，多出来的前置与计数程序留着不影响访问。数据库不回退；有旧代码配合不了的迁移时，会在改动线上之前停下。不要手敲构建和部署命令。

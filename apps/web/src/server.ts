@@ -1,11 +1,12 @@
 // Worker 入口（wrangler.jsonc 的 main）。
-// 静态文件（server/static-files.ts）由静态层直接返回，缺失的才到这里，回不缓存的 404。
-// 其他请求先经项目闸门（server/project-gate.ts，项目自有），再查预渲染静态资源，命中直接返回；
-// 其余请求在交给 TanStack Start 处理之前校验环境变量与核心绑定，缺失或非法时返回 500。
+// 只处理前置 Worker（src/front/index.ts）转来的请求：预渲染页与项目闸门都在前置，这里不再查找预渲染页。
+// 静态文件（server/static-files.ts）前置没有时才到这里再查一次，两边都没有就回不缓存的 404。
+// 请求在交给 TanStack Start 处理之前校验环境变量与核心绑定，缺失或非法时返回 500；
+// 公开的定价页除外，只用取目录所需的部分照常渲染（server/cloudflare/pricing-runtime.ts）。
 // 启用插件声明的绑定按插件单独校验，缺失只让该插件入口返回 503（env.ts）。
 // /admin/** 的请求先经角色守卫，非 admin 与不存在的页面得到相同的 404（features/admin/gate.ts）。
 // 之后由 Paraglide 按 URL 前缀 / Cookie 确定本次请求的语言（features/i18n/routing.ts）。
-// 每个请求先建立日志上下文（新生成的 UUIDv7 请求 ID，附 Cloudflare 的 cf-ray 便于对照平台日志），
+// 每个请求先建立日志上下文（前置给的请求 ID，没有经过前置时新生成 UUIDv7；附 Cloudflare 的 cf-ray 便于对照平台日志），
 // 结束时输出一行 `http.request`（@headbopcreator/shared/log）。
 // 启用插件（plugins.worker.gen.ts）的 fetch 前置处理在网关与 Start 之前依次调用，返回 Response 即结束；
 // 插件入口的具名导出（Durable Object 类等）由本入口原样导出，wrangler 绑定按类名引用。
@@ -26,15 +27,14 @@ import {
   createCloudflareRateLimiter,
   createCloudflareRequestMetadata,
 } from '@headbopcreator/platform/cloudflare'
-import { AppError, toErrorResponse } from '@headbopcreator/shared'
-import { log, withLogContext } from '@headbopcreator/shared/log'
+import { AppError, isPublicAppError, isUuidV7, toErrorResponse } from '@headbopcreator/shared'
+import { log, redactConsoleErrors, withLogContext } from '@headbopcreator/shared/log'
 import { createShareCardInvalidator, getFileDownload } from '@headbopcreator/storage'
 import { createCloudflareStorage } from '@headbopcreator/storage/cloudflare'
 import { createStartHandler } from '@tanstack/react-start/server'
 import { APIError } from 'better-auth/api'
 import { gateAdminRequest } from './features/admin/gate.ts'
 import { handleAuthRequest } from './features/admin/impersonation-http.ts'
-import { reportCrawlerHit } from './features/analytics/crawler-hits.ts'
 import { createSignUpRecorder } from './features/analytics/server.ts'
 import {
   gatePublicApiRequest,
@@ -45,21 +45,28 @@ import { createBillingDeletionSteps } from './features/billing/deletion.server.t
 import { assertSignupAdmission } from './features/growth/service.ts'
 import { gateLocaleRequest } from './features/i18n/gate.ts'
 import { localizeRequest } from './features/i18n/request.server.ts'
+import { prerenderRules } from './features/marketing/prerender.ts'
 import {
   cacheAlertSender,
   type OperationsQueueMessage,
 } from './features/notifications/operations.ts'
 import { createPluginAiWorkflow, runPluginFetch } from './features/plugins/extensions.ts'
 import { requestLogPath } from './features/seo/indexnow-key.ts'
-import { markNoindex } from './features/seo/private-paths.ts'
+import { isPrivateRoute, localizedPrivatePaths } from './features/seo/private-paths.ts'
 import workerPlugins from './plugins.worker.gen.ts'
 import { withSecurityNonce } from './security-context.server.ts'
 import { withSecurityHeaders, withStaticSecurityHeaders } from './security-headers.ts'
 import { createWebAuth } from './server/auth.ts'
 import { createQueueAuthEmailSender, userLocaleByEmail } from './server/auth-email.ts'
-import { responseBeforeRuntime } from './server/cloudflare/assets.ts'
+import { staticFileResponse } from './server/cloudflare/assets.ts'
 import { checkEnv, pluginBindingStatus, webEnvSchema } from './server/cloudflare/env.ts'
+import { createPricingRuntime, isPricingPage } from './server/cloudflare/pricing-runtime.ts'
 import { captureServerError, instrumentWeb, sentryEnabled } from './server/cloudflare/sentry.ts'
+import {
+  FRONT_VERSION_HEADER,
+  type FrontVersion,
+  parseFrontVersion,
+} from './server/front-version.ts'
 import { renderPage } from './server/render.ts'
 import { withRequestedPath } from './server/request-path.server.ts'
 import { getWebRuntime, type WebRuntime, withWebRuntime } from './server/runtime.ts'
@@ -68,6 +75,9 @@ import { guardServerFnPath } from './server/server-fn-guard.ts'
 import { templateConfig } from './server/template-config.ts'
 
 export * from './plugins.worker.gen.ts'
+
+// 框架与第三方库直接写到控制台的异常也按结构化日志的规则脱敏
+redactConsoleErrors()
 
 const startHandler = guardServerFnPath(
   createStartHandler((context) => renderPage(context, captureServerError)),
@@ -91,97 +101,83 @@ const worker = instrumentWeb({
   },
 } satisfies ExportedHandler<Cloudflare.Env>)
 
+const PRIVATE_ROUTES = localizedPrivatePaths(templateConfig.i18n)
+
 /** 本隔离环境的缓存失败计数（跨请求累计） */
 const cacheMonitor = createCacheFailureMonitor()
 
 export default {
-  async fetch(request, env, ctx) {
-    const response = await respond(request, env, ctx)
-    // pvuv 爬虫上报：响应确定后放进 waitUntil，带真实状态码；未配置 PVUV_INGEST_TOKEN 时跳过
-    reportCrawlerHit(request, response.status, templateConfig.features.analytics, env, (pending) =>
-      ctx.waitUntil(pending),
-    )
-    return response
-  },
-} satisfies ExportedHandler<Cloudflare.Env>
-
-/** 安全头、请求 ID 与日志上下文包住的完整处理：项目闸门与静态资源、环境校验、插件与 TanStack Start。 */
-function respond(
-  request: Request<unknown, IncomingRequestCfProperties>,
-  env: Cloudflare.Env,
-  ctx: ExecutionContext,
-): Promise<Response> {
-  // 不信任入站的 x-request-id：可被客户端伪造，且会混入他人的检索结果
-  const requestMeta = createCloudflareRequestMetadata(request)
-  const context = { requestId: requestMeta.requestId, cfRay: requestMeta.cfRay }
-  const nonce = crypto.randomUUID()
-  const security = {
-    https: new URL(request.url).protocol === 'https:',
-    nonce,
-    r2AccountId: env.R2_ACCOUNT_ID,
-    sentryDsn: env.SENTRY_DSN,
-    analyticsOrigin: plausibleSite(templateConfig.features.analytics, env)?.origin,
-    clarity: Boolean(templateConfig.analytics.clarityProjectId.trim()),
-    pvuv: pvuvSite(templateConfig.features.analytics, env) !== null,
-  }
-  return withSecurityNonce(nonce, () =>
-    withLogContext(context, async () => {
-      try {
-        // 环境校验延后到真正需要时：项目闸门与命中的预渲染静态资源先于校验返回，不触发校验与 env.invalid 日志
-        // （headbopcreator 纯静态部署按设计校验不通过）。staticFirst 为 false 或动态请求时才校验。
-        let checked: Response | null | undefined
-        const envInvalid = () => {
-          if (checked === undefined) checked = checkEnv(env)
-          return checked
-        }
-        // 公开页面优先（public-site-availability）：项目闸门与命中的预渲染静态资源先于环境校验结果返回，
-        // 静态 HTML 不使用运行时绑定；只有动态请求因校验失败返回 500。项目可用 staticFirst 关闭。
-        const asset = await responseBeforeRuntime(request, {
-          env,
-          get envValid() {
-            return !envInvalid()
-          },
-        })
-        if (asset) {
-          const response = await withStaticSecurityHeaders(asset, security)
-          response.headers.set('x-request-id', context.requestId)
-          markNoindex(response.headers, new URL(request.url).pathname)
-          return response
-        }
-        const response =
-          envInvalid() ??
-          (await withWebRuntime(createCloudflareWebRuntime(env, requestMeta, ctx), () =>
-            worker.fetch(request, env, ctx),
-          ))
-        // WebSocket 升级（插件前置处理，如 Durable Object 连接）不能重新构造，原样返回
-        if (response.status === 101) return response
-        // 重定向与静态响应的 headers 可能只读，复制后再附请求 ID。
-        const headers = withSecurityHeaders(response.headers, security)
-        headers.set('x-request-id', context.requestId)
-        markNoindex(headers, new URL(request.url).pathname)
-        return new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        })
-      } catch (error) {
-        // 包装器已经捕获异常；返回无敏感细节的响应与请求 ID，便于管理员验收定位。
-        log.error('http.unhandled', { error })
-        if (error instanceof AppError) {
-          const { status, body } = toErrorResponse(error)
-          return Response.json(body, {
-            status,
+  fetch(request, env, ctx) {
+    // 前置总会覆盖访客传来的这两个头。没有前置版本头说明请求没有经过前置（本地开发、构建期预渲染、尚未切换的环境）：
+    // 此时不信任入站的 x-request-id（可被伪造，且会混入他人的检索结果），用自己生成的编号，健康接口的 front 为 null。
+    const front = parseFrontVersion(request.headers.get(FRONT_VERSION_HEADER))
+    const frontRequestId = front && request.headers.get('x-request-id')
+    const requestMeta = {
+      ...createCloudflareRequestMetadata(request),
+      ...(frontRequestId && isUuidV7(frontRequestId) && { requestId: frontRequestId }),
+    }
+    const context = { requestId: requestMeta.requestId, cfRay: requestMeta.cfRay }
+    const nonce = crypto.randomUUID()
+    const { protocol, pathname } = new URL(request.url)
+    const security = {
+      https: protocol === 'https:',
+      noindex: isPrivateRoute(pathname, PRIVATE_ROUTES),
+      nonce,
+      r2AccountId: env.R2_ACCOUNT_ID,
+      analyticsOrigin: plausibleSite(templateConfig.features.analytics, env)?.origin,
+      clarity: Boolean(templateConfig.analytics.clarityProjectId.trim()),
+      pvuv: pvuvSite(templateConfig.features.analytics, env) !== null,
+    }
+    return withSecurityNonce(nonce, () =>
+      withLogContext(context, async () => {
+        try {
+          const invalid = checkEnv(env)
+          // 静态文件不使用运行时绑定，先于环境校验结果返回：配置有误时已打开的页面仍能取到脚本
+          const asset = await staticFileResponse(request, env.ASSETS)
+          if (asset) {
+            const response = await withStaticSecurityHeaders(asset, security)
+            response.headers.set('x-request-id', context.requestId)
+            return response
+          }
+          const response =
+            (invalid && isPricingPage(request)
+              ? await withWebRuntime(
+                  createPricingRuntime(env, request, requestMeta, ctx, front),
+                  () => degradedPricing(request),
+                )
+              : invalid) ??
+            (await withWebRuntime(createCloudflareWebRuntime(env, requestMeta, ctx, front), () =>
+              worker.fetch(request, env, ctx),
+            ))
+          // WebSocket 升级（插件前置处理，如 Durable Object 连接）不能重新构造，原样返回
+          if (response.status === 101) return response
+          // 重定向与静态响应的 headers 可能只读，复制后再附请求 ID。
+          const headers = withSecurityHeaders(response.headers, security)
+          headers.set('x-request-id', context.requestId)
+          return new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+          })
+        } catch (error) {
+          // 包装器已经捕获异常；返回无敏感细节的响应与请求 ID，便于管理员验收定位。
+          log.error('http.unhandled', { error })
+          if (error instanceof AppError) {
+            const { status, body } = toErrorResponse(error)
+            return Response.json(body, {
+              status,
+              headers: withSecurityHeaders({ 'x-request-id': context.requestId }, security),
+            })
+          }
+          return new Response('Internal Server Error', {
+            status: 500,
             headers: withSecurityHeaders({ 'x-request-id': context.requestId }, security),
           })
         }
-        return new Response('Internal Server Error', {
-          status: 500,
-          headers: withSecurityHeaders({ 'x-request-id': context.requestId }, security),
-        })
-      }
-    }),
-  )
-}
+      }),
+    )
+  },
+} satisfies ExportedHandler<Cloudflare.Env>
 
 // 只记录方法与路径：查询串可能带令牌（魔法链接、重置密码等）
 async function logged(request: Request, handle: () => Promise<Response>): Promise<Response> {
@@ -217,6 +213,20 @@ function localized(request: Request): Promise<Response> {
   return localizeRequest(request, getWebRuntime(), () => startHandler(request))
 }
 
+/** 环境校验失败时的定价页：不经过插件、后台与公开接口的前置处理；配置修好前的响应一律不缓存 */
+async function degradedPricing(request: Request): Promise<Response> {
+  const response = await logged(request, () =>
+    withRequestedPath(request, async () => localized(gateLocaleRequest(request))),
+  )
+  const headers = new Headers(response.headers)
+  headers.set('cache-control', 'no-store')
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
+
 /** Workers 的默认 Cache API；web 的 tsconfig 同时含 DOM 声明，`caches.default` 在此显式取用。 */
 function edgeCache(): Cache {
   return (caches as unknown as { default: Cache }).default
@@ -227,6 +237,7 @@ function createCloudflareWebRuntime(
   env: Cloudflare.Env,
   requestMeta: RequestMetadata,
   ctx: ExecutionContext,
+  front: FrontVersion | null,
 ): WebRuntime {
   const config = {
     ...parseAuthEnv(env, templateConfig),
@@ -268,7 +279,12 @@ function createCloudflareWebRuntime(
     ),
     (pending) => ctx.waitUntil(pending),
   )
-  const rateLimiter = createCloudflareRateLimiter(env)
+  const adminMcpLimit = templateConfig.plugins['admin-mcp']?.rateLimitPerMinute
+  const rateLimiter = createCloudflareRateLimiter(env.RATE_LIMITER, {
+    ...(typeof adminMcpLimit === 'number' && {
+      policies: { 'admin-mcp': { limit: adminMcpLimit, periodSeconds: 60 } },
+    }),
+  })
   const queue = createCloudflareQueue(env.EMAIL_QUEUE)
   const workersAi = env.AI
   const createAuth = (db: Database, authCache: KeyValueStore = cache) => {
@@ -312,7 +328,7 @@ function createCloudflareWebRuntime(
             headers,
           )
         } catch (error) {
-          if (error instanceof AppError)
+          if (isPublicAppError(error))
             throw APIError.from('FORBIDDEN', { code: error.code, message: error.message })
           throw error
         }
@@ -341,7 +357,9 @@ function createCloudflareWebRuntime(
         }
       : { available: false },
     pluginStatus: pluginBindingStatus(env),
+    authPageRules: prerenderRules('cloudflare'),
     ...(env.CF_VERSION_METADATA?.id && { workerVersionId: env.CF_VERSION_METADATA.id }),
+    front,
     // 分享卡片的数据中心级缓存；写入放进 waitUntil，不阻塞本次响应。
     shareCardCache: {
       available: true,

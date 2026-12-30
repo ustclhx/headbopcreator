@@ -1,15 +1,15 @@
 // pvuv.ai 爬虫上报（https://api.pvuv.ai/docs/crawler-sync.md，2026-12-14 核对）。
-// 浏览器脚本看不到不执行 JS 的 AI 助手与搜索引擎爬虫；Worker 在响应之后把命中的抓取异步报给 pvuv，
+// 浏览器脚本看不到不执行 JS 的 AI 助手与搜索引擎爬虫；前置 Worker（front/project.ts）在响应之后把命中的抓取异步报给 pvuv，
+// 预渲染页、主程序响应与跳转都算。模块要保持轻量：站点配置由构建时传入，不引用模板配置。
 // 由 pvuv 按爬虫官方 IP 段核验。上报失败、超时或未配置令牌都不影响页面响应，也不写日志。
-import { pvuvSite, resolvePlausibleSite } from '@headbopcreator/config'
+import { type pvuvSite, resolvePlausibleSite } from '@headbopcreator/config/analytics'
 import {
   isPvuvAppAreaPath,
   pvuvPrefixEnds,
   pvuvRoute,
   pvuvRouteKeys,
 } from '@headbopcreator/shared/route-path'
-import { templateConfig } from '../../server/template-config.ts'
-import { INDEXNOW_KEY } from '../headbop/content.ts'
+import { INDEXNOW_KEY } from '../headbop/indexnow-key.ts'
 import { APP_AREA_PREFIXES } from '../i18n/app-area.ts'
 import { requestLogPath } from '../seo/indexnow-key.ts'
 import { PVUV_TOKEN_PATHS, rewritePvuvPath } from './pvuv-rewrite.ts'
@@ -46,7 +46,7 @@ interface CfProperties {
 const excluded = [...APP_AREA_PREFIXES, '/share-card']
 
 /** 唯一生成外发路径的入口。原文和归一化路径任一命中内部路由都不报。 */
-function outboundPath(url: string): OutboundPath | null {
+function outboundPath(url: string, locales: readonly string[]): OutboundPath | null {
   // URL 会消掉点段、把反斜杠转成斜杠，必须另取请求里的路径原文。
   const raw = /^[a-z]+:\/\/[^/\\?#]*([^?#]*)/i.exec(url)?.[1] || '/'
   let pathname = new URL(url).pathname
@@ -58,7 +58,6 @@ function outboundPath(url: string): OutboundPath | null {
     )
   )
     return null
-  const locales = templateConfig.i18n.locales
   // 只有 /s 会把后续路径整段折叠，可在判断前合并连续斜杠。
   if (
     pathname.includes('//') &&
@@ -92,13 +91,14 @@ function outboundPath(url: string): OutboundPath | null {
 export function crawlerHit(
   request: Request,
   status: number,
+  locales: readonly string[],
   now: number = Date.now(),
   id: string = crypto.randomUUID(),
 ): CrawlerHit | null {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null
   const ua = request.headers.get('user-agent') ?? ''
   if (!CRAWLERS.test(ua)) return null
-  const path = outboundPath(request.url)
+  const path = outboundPath(request.url, locales)
   if (!path) return null
   const hit: CrawlerHit = { ua, path, status, ts: now, id }
   const ip = request.headers.get('cf-connecting-ip')
@@ -109,10 +109,11 @@ export function crawlerHit(
   return hit
 }
 
-export interface CrawlerReportEnv {
-  PVUV_SITE?: string | undefined
-  PVUV_SITES?: string | undefined
-  PVUV_INGEST_TOKEN?: string | undefined
+/** 构建前置 Worker 时算好的公开配置（scripts/front-project.ts） */
+export interface CrawlerReportConfig {
+  /** 与页面统计同一份站点映射；没有配置 pvuv 或关闭统计时为 null */
+  readonly pvuv: ReturnType<typeof pvuvSite>
+  readonly locales: readonly string[]
 }
 
 /**
@@ -122,16 +123,16 @@ export interface CrawlerReportEnv {
 export function reportCrawlerHit(
   request: Request,
   status: number,
-  analytics: 'plausible' | 'posthog' | false,
-  env: CrawlerReportEnv,
+  { pvuv, locales }: CrawlerReportConfig,
+  ingestToken: string | undefined,
   waitUntil: (pending: Promise<unknown>) => void,
   send: typeof fetch = fetch,
 ): void {
-  const token = env.PVUV_INGEST_TOKEN?.trim()
-  if (!token) return
-  const hit = crawlerHit(request, status)
+  const token = ingestToken?.trim()
+  if (!token || !pvuv) return
+  const hit = crawlerHit(request, status, locales)
   if (!hit) return
-  const site = crawlerSite(analytics, env, new URL(request.url).hostname)
+  const site = resolvePlausibleSite(pvuv.sites, pvuv.fallback, new URL(request.url).hostname)
   if (!site) return
   waitUntil(
     send(`${PVUV_CRAWLER_HITS_ORIGIN}/v1/sites/${encodeURIComponent(site)}/crawler_hits`, {
@@ -145,13 +146,4 @@ export function reportCrawlerHit(
         // 吞掉网络错误与超时：上报是附加统计，不打日志避免爬虫高峰刷屏
       }),
   )
-}
-
-function crawlerSite(
-  analytics: 'plausible' | 'posthog' | false,
-  env: CrawlerReportEnv,
-  host: string,
-): string {
-  const configured = pvuvSite(analytics, env)
-  return configured ? resolvePlausibleSite(configured.sites, configured.fallback, host) : ''
 }

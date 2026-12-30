@@ -29,10 +29,7 @@ import {
   setting,
 } from '@headbopcreator/db'
 import { DEFAULT_FREE_FEATURES } from '@headbopcreator/entitlements'
-import {
-  createCloudflareRateLimiter,
-  createCloudflareWorkflow,
-} from '@headbopcreator/platform/cloudflare'
+import { createCloudflareWorkflow } from '@headbopcreator/platform/cloudflare'
 import { AppError, newId } from '@headbopcreator/shared'
 import { eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -290,7 +287,7 @@ function dependencies(
     db,
     auth,
     env: { MEDIA_WEBHOOK_SECRET: SECRET },
-    rateLimiter: createCloudflareRateLimiter({ RL_AI: { limit: async () => ({ success: true }) } }),
+    rateLimiter: { limit: async () => ({ success: true }) },
     waitUntil: (promise) => {
       background.push(promise)
     },

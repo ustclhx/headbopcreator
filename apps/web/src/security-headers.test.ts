@@ -32,12 +32,26 @@ describe('统一安全响应头', () => {
     expect(result.get('Content-Security-Policy-Report-Only')).toContain("frame-ancestors 'none'")
   })
 
+  it('私有路径的响应补 X-Robots-Tag，上游已写的不改', () => {
+    const redirect = { location: '/login' }
+    expect(withSecurityHeaders(redirect, { https: true, noindex: true }).get('x-robots-tag')).toBe(
+      'noindex, nofollow',
+    )
+    expect(withSecurityHeaders(redirect, { https: true, noindex: false }).has('x-robots-tag')).toBe(
+      false,
+    )
+    expect(
+      withSecurityHeaders({ 'x-robots-tag': 'noindex' }, { https: true, noindex: true }).get(
+        'x-robots-tag',
+      ),
+    ).toBe('noindex')
+  })
+
   it('CSP 只授权本请求 nonce 与精确集成域名', () => {
     const csp = contentSecurityPolicy({
       https: true,
       nonce: 'request-nonce',
       r2AccountId: 'a'.repeat(32),
-      sentryDsn: 'https://public@ingest.sentry.io/123',
     })
     expect(csp).toContain(
       "script-src 'self' 'nonce-request-nonce' https://challenges.cloudflare.com",
@@ -45,8 +59,6 @@ describe('统一安全响应头', () => {
     expect(csp).toContain('https://checkout.stripe.com')
     expect(csp).toContain('https://billing.stripe.com')
     expect(csp).toContain(`https://${'a'.repeat(32)}.r2.cloudflarestorage.com`)
-    expect(csp).toContain('https://ingest.sentry.io')
-    expect(csp).not.toContain('public@')
     expect(csp).not.toContain('*')
     expect(csp.split('; ').find((directive) => directive.startsWith('script-src'))).not.toContain(
       'unsafe-inline',

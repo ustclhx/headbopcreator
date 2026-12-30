@@ -8,14 +8,20 @@ import { checkEnv, pluginBindingStatus } from './env.ts'
 vi.setConfig({ testTimeout: 20_000 })
 
 // Node 单元测试只校验清单声明的绑定形状，不装配 Workerd Workflow adapter。
-// 入口用例（server.ts）只走到静态资源与环境校验，Start 处理器与 Sentry 包装换成替身。
+// 入口用例（server.ts）只走到静态文件与环境校验，Start 处理器与 Sentry 包装换成替身。
 vi.mock('@headbopcreator/platform/cloudflare', () => ({
   createCloudflareWorkflow: vi.fn(),
   createCloudflareRequestMetadata: () => ({ requestId: 'entry-request', clientIp: null }),
+  createCloudflareBackgroundTasks: () => ({ waitUntil: vi.fn() }),
+  createCloudflareKv: (binding: unknown) => binding,
+  createCloudflareDatabase: (env: { HYPERDRIVE: { connectionString: string } }) => ({
+    business: () => env.HYPERDRIVE.connectionString,
+  }),
 }))
+const start = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-start/server', async (original) => ({
   ...(await original<typeof import('@tanstack/react-start/server')>()),
-  createStartHandler: () => vi.fn(),
+  createStartHandler: () => start,
 }))
 vi.mock('./sentry.ts', async (original) => ({
   ...(await original<typeof import('./sentry.ts')>()),
@@ -36,7 +42,7 @@ vi.mock('../template-config.ts', async (original) => {
 
 const SECRET = 'postgres://app:super-secret@db.internal.example:5432/app'
 
-/** 齐全的 env：Hyperdrive、形状正确的 Workflow / Queue / KV / Rate Limiting 绑定，以及模板配置要求的认证变量 */
+/** 齐全的 env：Hyperdrive、形状正确的 Workflow / Queue / KV / 限流计数绑定，以及模板配置要求的认证变量 */
 function completeEnv() {
   const fn = () => undefined
   return {
@@ -46,9 +52,7 @@ function completeEnv() {
     AGENT_CONVERSATION: { idFromName: fn, get: fn },
     EMAIL_QUEUE: { send: fn },
     CACHE: { get: fn, put: fn, delete: fn },
-    RL_AUTH: { limit: fn },
-    RL_ADMIN_MCP: { limit: fn },
-    RL_AI: { limit: fn },
+    RATE_LIMITER: { idFromName: fn, idFromString: fn, get: fn },
     APP_URL: 'http://localhost:3000',
     BETTER_AUTH_SECRET: 'x'.repeat(32),
     TURNSTILE_SECRET_KEY: 'turnstile-secret',
@@ -135,49 +139,31 @@ describe('checkEnv（请求入口的环境校验）', () => {
     },
   )
 
-  it.skipIf(!templateConfig.plugins['admin-mcp'])(
-    '缺 RL_ADMIN_MCP 时公开页校验通过，只有 admin-mcp 标为不可用且同一 env 只记一次日志',
-    () => {
-      const error = captureErrors()
-      const { RL_ADMIN_MCP: _, ...env } = completeEnv()
-      expect(checkEnv(env)).toBeNull()
-      const status = pluginBindingStatus(env)
-      expect(status['admin-mcp']).toBe('unavailable')
-      for (const [id, value] of Object.entries(status))
-        if (id !== 'admin-mcp') expect(value, id).toBe('up')
-      expect(pluginBindingStatus(env)).toBe(status)
-      expect(error).toHaveBeenCalledTimes(1)
-      expect(JSON.parse(String(error.mock.calls[0]?.[0]))).toMatchObject({
-        event: 'plugin.bindings_invalid',
-        plugin: 'admin-mcp',
-        missing: ['RL_ADMIN_MCP'],
-      })
-    },
-  )
-
   it('插件绑定形状不对与缺失同样只影响该插件', () => {
     captureErrors()
+    const fn = () => undefined
     const plugins = [
-      { id: 'sample', bindings: [{ name: 'RL_SAMPLE', kind: 'rate_limit' as const }] },
+      { id: 'sample', bindings: [{ name: 'SAMPLE_BUCKET', kind: 'r2' as const }] },
       { id: 'optional', bindings: [{ name: 'AI', kind: 'ai' as const, optional: true }] },
       { id: 'none', bindings: [] },
     ]
-    expect(pluginBindingStatus({ RL_SAMPLE: {} }, plugins)).toEqual({
+    expect(pluginBindingStatus({ SAMPLE_BUCKET: {} }, plugins)).toEqual({
       sample: 'unavailable',
       optional: 'up',
     })
-    expect(pluginBindingStatus({ RL_SAMPLE: { limit: () => undefined } }, plugins)).toEqual({
+    expect(
+      pluginBindingStatus({ SAMPLE_BUCKET: { get: fn, put: fn, delete: fn } }, plugins),
+    ).toEqual({
       sample: 'up',
       optional: 'up',
     })
   })
 
-  it('缺少 KV / Rate Limiting 绑定与认证变量时一并列出（按模板配置要求）', () => {
+  it('缺少 KV / 限流计数绑定与认证变量时一并列出（按模板配置要求）', () => {
     const error = captureErrors()
     const {
       CACHE: _c,
-      RL_AUTH: _r,
-      RL_AI: _a,
+      RATE_LIMITER: _r,
       BETTER_AUTH_SECRET: _s,
       GITHUB_CLIENT_SECRET: _g,
       TURNSTILE_SITE_KEY: _k,
@@ -193,8 +179,7 @@ describe('checkEnv（请求入口的环境校验）', () => {
         'BETTER_AUTH_SECRET',
         'CACHE',
         'GITHUB_CLIENT_SECRET',
-        'RL_AI',
-        'RL_AUTH',
+        'RATE_LIMITER',
         'TURNSTILE_SITE_KEY',
       ],
       invalid: ['TURNSTILE_SECRET_KEY'],
@@ -246,48 +231,97 @@ describe('checkEnv（请求入口的环境校验）', () => {
   })
 })
 
-describe('预渲染页面不受运行时环境校验影响（public-site-availability）', () => {
+describe('主 Worker 环境校验失败', () => {
   afterEach(() => {
     vi.restoreAllMocks()
-    vi.unstubAllEnvs()
   })
 
-  it('认证密钥缺失时预渲染首页 200，动态请求 500', async () => {
+  it('认证密钥缺失时页面一律 500 并记录缺失项；静态文件不受影响', async () => {
     const error = captureErrors()
-    // Vitest 里 DEV 默认为 true；测线上查找预渲染页的方式
-    vi.stubEnv('DEV', false)
     const { BETTER_AUTH_SECRET: _, ...env } = completeEnv()
     const assets = {
       fetch: vi.fn(async (request: Request) =>
-        ['/index.html', '/blog.html'].includes(new URL(request.url).pathname)
-          ? new Response('<!doctype html><title>prerendered</title>', {
-              headers: { 'content-type': 'text/html; charset=utf-8' },
-            })
+        new URL(request.url).pathname === '/assets/app.js'
+          ? new Response('app()')
           : new Response('Not found', { status: 404 }),
       ),
     }
     const { default: entry } = await import('../../server.ts')
-    const call = (path: string, init?: RequestInit) =>
+    const call = (path: string) =>
       entry.fetch(
-        new Request(`https://example.test${path}`, init) as Parameters<typeof entry.fetch>[0],
+        new Request(`https://example.test${path}`) as Parameters<typeof entry.fetch>[0],
         { ...env, ASSETS: assets } as unknown as Cloudflare.Env,
         { waitUntil: () => undefined } as unknown as ExecutionContext,
       )
 
-    for (const path of ['/', '/blog']) {
+    // 预渲染首页由前置 Worker 返回（src/front/index.test.ts），主 Worker 不再查找它
+    for (const path of ['/', '/login']) {
       const response = await call(path)
-      expect(response.status, path).toBe(200)
-      expect(await response.text()).toContain('prerendered')
-      expect(response.headers.get('x-request-id')).toBe('entry-request')
+      expect(response.status, path).toBe(500)
+      expect(await response.text()).toBe('Internal Server Error')
     }
-    const login = await call('/login')
-    expect(login.status).toBe(500)
-    expect(await login.text()).toBe('Internal Server Error')
-    // 非 GET 请求不查静态资源，直接按校验结果返回
-    expect((await call('/', { method: 'POST' })).status).toBe(500)
+    expect(assets.fetch).not.toHaveBeenCalled()
+    expect(await (await call('/assets/app.js')).text()).toBe('app()')
+    const missing = await call('/assets/old.js')
+    expect([missing.status, missing.headers.get('cache-control')]).toEqual([404, 'no-store'])
     const logged = error.mock.calls.map((args) => JSON.parse(String(args[0])))
     expect(logged).toContainEqual(
       expect.objectContaining({ event: 'env.invalid', missing: ['BETTER_AUTH_SECRET'] }),
     )
   })
+
+  it.skipIf(!templateConfig.billing.enabled).each(['EMAIL_QUEUE', 'HYPERDRIVE', 'CACHE'] as const)(
+    '缺少 %s 时只有各语言的定价页照常渲染，不缓存、不带支付密钥，其余动态路由与接口仍 500',
+    async (binding) => {
+      captureErrors()
+      const { [binding]: _, ...env } = { ...completeEnv(), STRIPE_SECRET_KEY: 'sk_test_hidden' }
+      const { getWebRuntime } = await import('../runtime.ts')
+      const { default: entry } = await import('../../server.ts')
+      const seen: unknown[] = []
+      start.mockImplementation(async () => {
+        const runtime = getWebRuntime()
+        seen.push(runtime.config)
+        expect(runtime.purchaseClosed).toBe(true)
+        // 缺数据库时在读目录的地方才出错，由定价页按读库失败处理
+        if (binding === 'HYPERDRIVE') expect(() => runtime.db).toThrow()
+        else expect(runtime.db).toBe(SECRET)
+        expect(() => runtime.auth).toThrow()
+        return new Response('<html>', { headers: { 'cache-control': 'public, max-age=60' } })
+      })
+      const call = (path: string, init?: RequestInit) =>
+        entry.fetch(
+          new Request(`https://example.test${path}`, init) as Parameters<typeof entry.fetch>[0],
+          {
+            ...env,
+            ASSETS: { fetch: async () => new Response(null, { status: 404 }) },
+          } as unknown as Cloudflare.Env,
+          { waitUntil: () => undefined } as unknown as ExecutionContext,
+        )
+      const { enabled, locales, defaultLocale } = templateConfig.i18n
+      const pages = (enabled ? locales : [defaultLocale]).map((locale) =>
+        locale === defaultLocale ? '/pricing' : `/${locale.toLowerCase()}/pricing`,
+      )
+      for (const page of pages)
+        for (const method of ['GET', 'HEAD']) {
+          const response = await call(page, { method })
+          expect([response.status, response.headers.get('cache-control')], page).toEqual([
+            200,
+            'no-store',
+          ])
+        }
+      expect(seen).toHaveLength(2 * pages.length)
+      expect(JSON.stringify(seen)).not.toContain('sk_test_hidden')
+      for (const [path, method] of [
+        ['/', 'GET'],
+        ['/login', 'GET'],
+        ['/app', 'GET'],
+        ['/pricing', 'POST'],
+        ['/pricing/other', 'GET'],
+        ['/api/health', 'GET'],
+        ['/_serverFn/pricing', 'GET'],
+      ] as const)
+        expect((await call(path, { method })).status, `${method} ${path}`).toBe(500)
+      expect(seen).toHaveLength(2 * pages.length)
+    },
+  )
 })

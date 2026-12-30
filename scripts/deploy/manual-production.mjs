@@ -1,13 +1,25 @@
 #!/usr/bin/env node
-// 本机手动发布生产（与「Deploy production」工作流同序）：检查 → 构建 → 核对产物版本 → 迁移 → 部署 jobs、web → 核对线上。
-// 任一步失败立即退出，构建或产物核对失败时绝不部署（2026-12-14 构建失败仍部署旧产物，动态页 500 约 20 分钟）。
+// 本机手动发布生产，与「Deploy production」工作流用同一套脚本、同一个顺序（manual-production.test.mjs 核对两边一致）：
+// 核对域名、已应用的迁移、资源、域名归属、运行位置与密钥名称 → 构建并核对产物 → 迁移 → jobs → 计数程序、主程序、前置
+// → 核对线上版本 → 站点隔离 → 冒烟 → 定价页价格。任一步失败立即退出，不再往下写。
 // 用法（仓库根）：CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID、MIGRATION_DATABASE_URL 由调用方从钥匙串导出，脚本不打印。
-//   node scripts/deploy/manual-production.mjs
+//   node scripts/deploy/manual-production.mjs                  发布当前提交
+//   node scripts/deploy/manual-production.mjs --commit <提交>   发布或退回到指定提交（在临时工作树里构建，结束后删除）
+// 退回到还没有前置的旧提交也用第二种：发布工具取自当前检出，由旧程序带着域名发布（docs/runbooks/production-neon.md）。
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 import { isMain } from '../lib/is-main.mjs'
 
 export const PRODUCTION_URL = 'https://headbopcreator.com'
@@ -34,6 +46,7 @@ export const SMOKE_PATHS = [
 ]
 // 预渲染只用不可达的本地占位连接，绝不指向真实数据库（两个名字都要设）
 const PLACEHOLDER_DB = 'postgres://app:app@127.0.0.1:1/unused'
+const FRONT_CONFIG = 'apps/web/wrangler.front.jsonc'
 
 export class ReleaseError extends Error {}
 
@@ -59,42 +72,70 @@ export const defaultIo = {
     if (result.status !== 0)
       throw new ReleaseError(`${command} ${args.slice(0, 3).join(' ')} … exited ${result.status}`)
   },
-  git: (args) => execFileSync('git', args, { encoding: 'utf8' }).trim(),
+  git: (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim(),
   exists: existsSync,
   remove: (path) => rmSync(path, { recursive: true, force: true }),
+  temp: (name) => realpathSync(mkdtempSync(join(tmpdir(), name))),
   dirContains,
-  fetch: (url) => fetch(url, { cache: 'no-store' }),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  fetch: (url) => fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20_000) }),
   log: (line) => console.log(line),
 }
 
-export async function releaseProduction({ root, env, io = defaultIo }) {
+/** `root` 是发布工具所在的检出，`commit` 不填时发布它的当前提交。 */
+export async function releaseProduction({ root, env, commit, io = defaultIo }) {
   for (const name of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'MIGRATION_DATABASE_URL'])
     if (!env[name]) throw new ReleaseError(`${name} is not set`)
-  if (io.git(['status', '--porcelain']) !== '')
+  if (io.git(['status', '--porcelain'], root) !== '')
     throw new ReleaseError('Working tree has uncommitted changes; commit before releasing')
-  const sha = io.git(['rev-parse', 'HEAD'])
-  const web = join(root, 'apps/web')
-  const jobs = join(root, 'apps/jobs')
-  const buildEnv = {
-    CLOUDFLARE_ENV: 'production',
-    WRANGLER_DEPLOY_CONFIG: 'wrangler.deploy.json',
-    APP_VERSION: sha,
-    CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: PLACEHOLDER_DB,
-    CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_CACHED: PLACEHOLDER_DB,
+  if (!commit) return publish({ root, target: root, io })
+
+  const sha = io.git(['rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`], root)
+  const parent = io.temp('headbopcreator-target-')
+  const target = join(parent, 'checkout')
+  io.git(['worktree', 'add', '--detach', target, sha], root)
+  try {
+    io.run('pnpm', ['install', '--frozen-lockfile'], { cwd: target })
+    return await publish({ root, target, io })
+  } finally {
+    io.git(['worktree', 'remove', '--force', target], root)
+    io.remove(parent)
   }
+}
+
+async function publish({ root, target, io }) {
+  const sha = io.git(['rev-parse', 'HEAD'], target)
+  const web = join(target, 'apps/web')
+  const jobs = join(target, 'apps/jobs')
+  /** 发布工具取自当前检出，工作目录是要发布的检出 */
+  const tool = (path, args = [], extra = {}) =>
+    io.run('node', [join(root, 'scripts', path), ...args], { cwd: target, env: extra })
+  const deployWeb = (command, args = []) =>
+    tool('deploy/deploy-web.mjs', [
+      command,
+      '--env',
+      'production',
+      '--url',
+      PRODUCTION_URL,
+      ...args,
+      '--root',
+      target,
+    ])
 
   io.log(`Releasing ${sha}`)
-  io.run('node', ['scripts/deploy/resources.mjs', '--env', 'production', '--root', root], {
-    cwd: root,
-  })
+  tool('production/check-production-domain.mjs', ['--root', target], { PRODUCTION_URL })
+  tool('production/check-rollback.mjs')
+  tool('deploy/resources.mjs', ['--env', 'production', '--root', target])
+  deployWeb('check')
+
   // 旧产物先删掉：构建失败时不会留下可被部署的上一版
   io.remove(join(jobs, 'dist'))
   io.remove(join(web, 'dist'))
-  io.run('node', ['scripts/plugins/generate.mjs'], { cwd: root })
+  io.run('node', ['scripts/plugins/generate.mjs'], { cwd: target })
   io.run(
     'pnpm',
     [
+      '--filter',
+      '@headbopcreator/jobs',
       'exec',
       'wrangler',
       'deploy',
@@ -109,29 +150,50 @@ export async function releaseProduction({ root, env, io = defaultIo }) {
       '--var',
       `APP_VERSION:${sha}`,
     ],
-    { cwd: jobs, env: { APP_VERSION: sha } },
+    { cwd: target, env: { APP_VERSION: sha } },
   )
-  io.run('pnpm', ['--filter', '@headbopcreator/web', 'build'], { cwd: root, env: buildEnv })
-
-  // 产物核对：jobs 包存在；web 部署配置存在且服务端代码里写的就是这次提交
-  if (!io.exists(join(jobs, 'dist/index.js'))) throw new ReleaseError('jobs build output missing')
-  if (!io.exists(join(web, 'dist/server/wrangler.json')))
-    throw new ReleaseError('web build output missing')
-  if (!io.dirContains(join(web, 'dist/server'), JSON.stringify(sha)))
-    throw new ReleaseError(`web build output is not version ${sha}`)
-
-  io.run('node', ['scripts/production/migrate.mjs'], {
-    cwd: root,
-    env: { MIGRATION_DATABASE_URL: env.MIGRATION_DATABASE_URL },
+  io.run('pnpm', ['--filter', '@headbopcreator/web', 'build'], {
+    cwd: target,
+    env: {
+      CLOUDFLARE_ENV: 'production',
+      WRANGLER_DEPLOY_CONFIG: 'wrangler.deploy.json',
+      APP_VERSION: sha,
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: PLACEHOLDER_DB,
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_CACHED: PLACEHOLDER_DB,
+    },
   })
+
+  // 产物核对：各程序的包都在，主程序与前置里写的就是这次提交；名称、路由与绑定由 deploy-web.mjs 核对
+  const front = io.exists(join(target, FRONT_CONFIG))
+  if (!io.exists(join(jobs, 'dist/index.js'))) throw new ReleaseError('jobs build output missing')
+  for (const [part, versioned] of [
+    ['server', true],
+    ...(front
+      ? [
+          ['front', true],
+          ['limiter', false],
+        ]
+      : []),
+  ]) {
+    const dist = join(web, 'dist', part)
+    if (!io.exists(join(dist, 'wrangler.json')))
+      throw new ReleaseError(`web build output missing: dist/${part}`)
+    if (versioned && !io.dirContains(dist, sha))
+      throw new ReleaseError(`dist/${part} is not version ${sha}`)
+  }
+
+  deployWeb('check-build')
+
+  tool('production/migrate.mjs')
   // Wrangler 会追加输出，每次发布单独建目录，避免读到上次部署的记录。
-  const output = mkdtempSync(join(tmpdir(), 'headbopcreator-release-'))
-  const jobsOutput = join(output, 'wrangler-jobs.ndjson')
-  const webOutput = join(output, 'wrangler-web.ndjson')
+  const output = io.temp('headbopcreator-release-')
+  const record = (part) => join(output, `wrangler-${part}.ndjson`)
   try {
     io.run(
       'pnpm',
       [
+        '--filter',
+        '@headbopcreator/jobs',
         'exec',
         'wrangler',
         'deploy',
@@ -147,60 +209,48 @@ export async function releaseProduction({ root, env, io = defaultIo }) {
         '--message',
         sha,
       ],
-      { cwd: jobs, env: { WRANGLER_OUTPUT_FILE_PATH: jobsOutput } },
+      { cwd: target, env: { WRANGLER_OUTPUT_FILE_PATH: record('jobs') } },
     )
-    io.run(
-      'pnpm',
-      [
-        'exec',
-        'wrangler',
-        'deploy',
-        '--config',
-        'dist/server/wrangler.json',
-        '--no-bundle',
-        '--no-x-provision',
-        '--message',
-        sha,
-      ],
-      { cwd: web, env: { WRANGLER_OUTPUT_FILE_PATH: webOutput } },
-    )
-
-    // 先确认提交，再比对两次上传的版本与实际部署。
-    let healthy = false
-    for (let attempt = 0; attempt < 12 && !healthy; attempt++) {
-      if (attempt) await io.sleep(5000)
-      const response = await io.fetch(`${PRODUCTION_URL}/api/health`).catch(() => null)
-      const body = response?.ok ? await response.json().catch(() => null) : null
-      healthy = body?.status === 'ok' && body.version === sha
-    }
-    if (!healthy) throw new ReleaseError(`/api/health did not report ${sha} as ok`)
-    io.run(
-      'node',
-      [
-        'scripts/deploy/verify-activation.mjs',
-        '--jobs',
-        jobsOutput,
-        '--web',
-        webOutput,
-        '--health',
-        `${PRODUCTION_URL}/api/health`,
-      ],
-      { cwd: root },
-    )
+    // 计数程序最先；主程序与前置的先后按域名现在归谁决定，每步确认健康后才走下一步
+    deployWeb('deploy', ['--sha', sha, '--output-dir', output])
+    tool('deploy/verify-activation.mjs', [
+      ...['jobs', 'web', 'front', 'limiter'].flatMap((part) => [`--${part}`, record(part)]),
+      '--health',
+      `${PRODUCTION_URL}/api/health`,
+      '--sha',
+      sha,
+      '--web-config',
+      join(web, 'dist/server/wrangler.json'),
+      '--root',
+      target,
+    ])
   } finally {
-    rmSync(output, { recursive: true, force: true })
+    io.remove(output)
   }
+  // 站点隔离与定价页核对的是目标提交自己的配置与页面，脚本也取自目标提交；没有定价页检查的旧提交跳过
+  io.run('node', ['scripts/deploy/check-site-isolation.mjs', 'production', PRODUCTION_URL], {
+    cwd: target,
+  })
   for (const path of SMOKE_PATHS) {
     const response = await io.fetch(`${PRODUCTION_URL}${path}`)
     if (response.status !== 200) throw new ReleaseError(`${path} returned ${response.status}`)
   }
+  if (io.exists(join(target, 'scripts/deploy/check-pricing-html.mjs')))
+    io.run('node', ['scripts/deploy/check-pricing-html.mjs', PRODUCTION_URL, sha], { cwd: target })
   io.log(`Released ${sha}`)
   return sha
 }
 
 if (isMain(import.meta.url)) {
   const root = fileURLToPath(new URL('../../', import.meta.url))
-  releaseProduction({ root, env: process.env }).catch((error) => {
+  let options
+  try {
+    options = parseArgs({ options: { commit: { type: 'string' } } }).values
+  } catch {
+    console.error('用法：node scripts/deploy/manual-production.mjs [--commit <提交>]')
+    process.exit(2)
+  }
+  releaseProduction({ root, env: process.env, commit: options.commit }).catch((error) => {
     console.error(error instanceof ReleaseError ? error.message : error)
     process.exit(1)
   })

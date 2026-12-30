@@ -16,7 +16,7 @@ import {
   createNodeQueueProducer,
   createNodeRequestMetadata,
 } from '@headbopcreator/platform/node'
-import { AppError } from '@headbopcreator/shared'
+import { AppError, isPublicAppError } from '@headbopcreator/shared'
 import { log } from '@headbopcreator/shared/log'
 import { createShareCardInvalidator, getFileDownload } from '@headbopcreator/storage'
 import { createNodeStorage } from '@headbopcreator/storage/node'
@@ -217,7 +217,7 @@ export async function createNodeWebProcess(
               headers,
             )
           } catch (error) {
-            if (error instanceof AppError)
+            if (isPublicAppError(error))
               throw APIError.from('FORBIDDEN', { code: error.code, message: error.message })
             throw error
           }

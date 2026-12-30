@@ -25,10 +25,7 @@ import {
   verifyRestore,
 } from './verify-restore.mjs'
 
-/** 只验证单项规则的最小 web 配置：三个环境都带 RL_SHARE_CARD（namespace_id 各不相同）与版本元数据绑定。 */
-const shareCardLimit = (namespace_id) => [
-  { name: 'RL_SHARE_CARD', namespace_id, simple: { limit: 30, period: 60 } },
-]
+/** 只验证单项规则的最小 web 配置：三个环境都带版本元数据绑定。 */
 const versionMetadata = { binding: 'CF_VERSION_METADATA' }
 
 const wrangler = (app) =>
@@ -39,11 +36,10 @@ const wrangler = (app) =>
  * 不带预发的衍生项目同样能跑这些用例。
  */
 const webFixture = () => {
-  const env = (suffix, { kv, hyperdrive, namespace, vars }) => ({
+  const env = (suffix, { kv, hyperdrive, vars }) => ({
     kv_namespaces: [{ binding: 'CACHE', id: kv }],
     hyperdrive: [{ binding: 'HYPERDRIVE', id: hyperdrive }],
     queues: { producers: [{ binding: 'EMAIL_QUEUE', queue: `acme-email${suffix}` }] },
-    ratelimits: shareCardLimit(namespace),
     // main 起 web 每个环境都要声明版本元数据绑定（check-wrangler-envs REQUIRED_VERSION_METADATA）
     version_metadata: { binding: 'CF_VERSION_METADATA' },
     vars,
@@ -52,20 +48,17 @@ const webFixture = () => {
     ...env('', {
       kv: 'a'.repeat(32),
       hyperdrive: 'b'.repeat(32),
-      namespace: '1',
       vars: { UI_PREVIEW: 'true' },
     }),
     env: {
       staging: env('-staging', {
         kv: 'c'.repeat(32),
         hyperdrive: 'd'.repeat(32),
-        namespace: '2',
         vars: { APP_URL: 'https://staging.acme.example', UI_PREVIEW: 'true' },
       }),
       production: env('-production', {
         kv: 'e'.repeat(32),
         hyperdrive: '1'.repeat(32),
-        namespace: '3',
         vars: { APP_URL: 'https://acme.example' },
       }),
     },
@@ -77,6 +70,12 @@ test('JSONC parser keeps // inside strings and drops comments and trailing comma
     url: 'https://a.b',
     x: [1, 2],
   })
+  // 字符串里的逗号加括号不是尾逗号
+  const strings = { x: 'a,]', y: ['b, }', 'c,"]', '// d,]'] }
+  assert.deepEqual(
+    parseJsonc('{ "x": "a,]", /* ,] */ "y": ["b, }", "c,\\"]", "// d,]", // ,}\n ], }'),
+    strings,
+  )
 })
 
 test('real web and jobs configs keep production aligned with staging', () => {
@@ -85,6 +84,20 @@ test('real web and jobs configs keep production aligned with staging', () => {
 
 test('cross-environment fixture is clean before any change', () => {
   assert.deepEqual(checkEnvs('web', webFixture()), [])
+})
+
+test('web 与 jobs 的预发、生产都不能写同一个域名，大小写不同也算', () => {
+  for (const app of ['web', 'jobs']) {
+    const config = webFixture()
+    config.env.staging.routes = [{ pattern: 'staging.acme.example', custom_domain: true }]
+    config.env.production.routes = [{ pattern: 'acme.example', custom_domain: true }]
+    const before = checkEnvs(app, config)
+    config.env.production.routes.push({ pattern: 'Staging.acme.example', custom_domain: true })
+    assert.deepEqual(
+      checkEnvs(app, config).filter((problem) => !before.includes(problem)),
+      [`${app}: staging and production share route staging.acme.example`],
+    )
+  }
 })
 
 test('production drift, staging reuse and forbidden vars are reported', () => {
@@ -173,24 +186,24 @@ test('generator placeholder ids shared by staging and production are not staging
   assert.ok(checkEnvs('web', config).some((line) => line.includes('reuses staging resource id')))
 })
 
-test('web declares RL_SHARE_CARD in every environment with its own namespace', () => {
+test('native ratelimits are rejected in every environment of every app', () => {
   for (const environment of ['top-level', 'staging', 'production']) {
     const config = webFixture()
     const env = environment === 'top-level' ? config : config.env[environment]
-    env.ratelimits = env.ratelimits.filter((item) => item.name !== 'RL_SHARE_CARD')
-    // production 缺少时同时触发绑定集合不一致，这里只断言本条规则。
-    assert.ok(
-      checkEnvs('web', config).includes(`web: ${environment} is missing ratelimit RL_SHARE_CARD`),
+    env.ratelimits = [{ name: 'RL_X', namespace_id: '1', simple: { limit: 30, period: 60 } }]
+    assert.match(
+      checkEnvs('web', config).join('\n'),
+      new RegExp(`web: ${environment} must not declare ratelimits`),
     )
   }
-  const shared = webFixture()
-  const card = shared.env.staging.ratelimits.find((item) => item.name === 'RL_SHARE_CARD')
-  card.namespace_id = shared.ratelimits.find((item) => item.name === 'RL_SHARE_CARD').namespace_id
-  assert.ok(
-    checkEnvs('web', shared).some((line) =>
-      line.includes(`namespace_id ${card.namespace_id} is shared by top-level RL_SHARE_CARD`),
-    ),
-  )
+})
+
+test('production must bind the same Durable Objects as staging', () => {
+  const config = webFixture()
+  config.env.staging.durable_objects = { bindings: [{ name: 'RATE_LIMITER', class_name: 'C' }] }
+  assert.deepEqual(checkEnvs('web', config), [
+    'web: production is missing binding durable-object:RATE_LIMITER',
+  ])
 })
 
 test('web declares CF_VERSION_METADATA in every environment, checked one by one', () => {
@@ -258,6 +271,23 @@ test('check-wrangler-envs fails on a config that cannot be parsed instead of pas
   }
 })
 
+test('jobs must close its workers.dev and preview addresses in every deployed environment', () => {
+  for (const environment of ['staging', 'production'])
+    for (const [key, value] of [
+      ['workers_dev', undefined],
+      ['preview_urls', true],
+    ]) {
+      const jobs = wrangler('jobs')
+      if (!jobs.env[environment]) continue
+      jobs.env[environment][key] = value
+      assert.ok(
+        checkEnvs('jobs', jobs).includes(
+          `jobs: ${environment} must declare "${key}": false (jobs has no public address)`,
+        ),
+      )
+    }
+})
+
 test('production jobs must declare a Cron profile that matches its triggers', () => {
   const missing = wrangler('jobs')
   delete missing.env.production.vars.CRON_PROFILE
@@ -281,6 +311,7 @@ function run(overrides = {}) {
   const lines = []
   const deps = {
     isOnMain: async () => true,
+    stagingRuns: async () => [{ head_sha: sha, status: 'completed', conclusion: 'success' }],
     ciRuns: async () => [
       {
         head_sha: sha,
@@ -297,17 +328,17 @@ function run(overrides = {}) {
   return checkRelease(target, deps).then((code) => ({ code, lines }))
 }
 
-test('accepts a main commit with successful main CI (manual staging, no staging gate)', async () => {
+test('accepts a main commit with a successful staging deployment', async () => {
   const { code, lines } = await run()
   assert.equal(code, 0)
-  assert.match(lines[0], /is on main$/)
+  assert.match(lines[0], /deployed to staging/)
 })
 
-test('rejects a commit that is not on main before querying CI runs', async () => {
+test('rejects a commit that is not on main before querying staging runs', async () => {
   let queried = false
   const { code, lines } = await run({
     isOnMain: async () => false,
-    ciRuns: async () => {
+    stagingRuns: async () => {
       queried = true
       return []
     },
@@ -315,6 +346,93 @@ test('rejects a commit that is not on main before querying CI runs', async () =>
   assert.equal(code, 1)
   assert.equal(queried, false)
   assert.match(lines[0], /not on main/)
+})
+
+test('rejects a commit without a successful staging deployment of the same SHA', async () => {
+  const other = 'b'.repeat(40)
+  for (const runs of [
+    [],
+    [{ head_sha: sha, status: 'completed', conclusion: 'failure' }],
+    [{ head_sha: other, status: 'completed', conclusion: 'success' }],
+    [{ head_sha: sha, status: 'in_progress', conclusion: null }],
+  ]) {
+    const { code, lines } = await run({ stagingRuns: async () => runs })
+    assert.equal(code, 1)
+    assert.match(lines[0], /no successful Deploy staging run/)
+  }
+})
+
+test('预发成功按实际部署的目标认：有标题只看标题，没有标题的旧记录按 head_sha', async () => {
+  const [a, b] = [sha, 'b'.repeat(40)]
+  const run_ = (head_sha, target, conclusion = 'success') => ({
+    head_sha,
+    head_branch: 'main',
+    display_title: target ? `Deploy staging target ${target}` : 'Deploy staging',
+    status: 'completed',
+    conclusion,
+  })
+  const passes = async (runs, commit) =>
+    (
+      await run({
+        stagingRuns: async () => runs,
+        ciRuns: async () => [
+          {
+            head_sha: commit,
+            head_branch: 'main',
+            event: 'push',
+            status: 'completed',
+            conclusion: 'success',
+          },
+        ],
+        sha: commit,
+      })
+    ).code === 0
+  for (const [name, runs, expected] of [
+    // 连续合并：A 的自动预发挂在 B 上，B 自己的预发失败
+    ['自动', [run_(b, a), run_(b, b, 'failure')], [true, false]],
+    ['手动留空：目标就是 main 当前提交', [run_(b, b)], [false, true]],
+    ['手动重发旧提交 A，记录挂在 main 当前提交 B 上', [run_(b, a)], [true, false]],
+    ['升级前的旧记录没有写目标', [run_(a)], [true, false]],
+    ['别的分支上手动跑的不算', [{ ...run_(b, a), head_branch: 'feature' }], [false, false]],
+    [
+      '标题只有前缀或多了字',
+      [{ ...run_(a), display_title: `Deploy staging target ${a}x` }],
+      [false, false],
+    ],
+  ])
+    assert.deepEqual([await passes(runs, a), await passes(runs, b)], expected, name)
+})
+
+test('a repository without staging releases main commits that passed CI without querying staging', async () => {
+  let queried = false
+  const { code, lines } = await run({
+    hasStaging: false,
+    stagingRuns: async () => {
+      queried = true
+      return []
+    },
+  })
+  assert.equal(code, 0)
+  assert.equal(queried, false)
+  assert.match(lines[0], /no staging deployment is required/)
+})
+
+test('a repository without staging still rejects commits off main or with failed CI', async () => {
+  assert.equal((await run({ hasStaging: false, isOnMain: async () => false })).code, 1)
+  const failed = await run({
+    hasStaging: false,
+    phase: 'live',
+    ciRuns: async () => [
+      {
+        head_sha: sha,
+        head_branch: 'main',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'failure',
+      },
+    ],
+  })
+  assert.equal(failed.code, 1)
 })
 
 test('stagingPresence: 完整有预发、完整无预发都能判断，只删了一部分（半残）报错', async () => {
@@ -429,24 +547,23 @@ test('restore verification fails when any check is false and never prints creden
   assert.ok(lines.every((line) => !line.includes('secret-pw') && !line.includes('db.example')))
 })
 
-test('production requires successful main push CI', async () => {
+test('production requires successful main push CI in addition to staging', async () => {
   const { code } = await run({ ciRuns: async () => [] })
   assert.equal(code, 1)
 })
 
-test('testing CI bypass still requires main ancestry', async () => {
+test('testing CI bypass still requires main ancestry and staging success', async () => {
   assert.equal((await run({ phase: 'testing', isOnMain: async () => false })).code, 1)
+  assert.equal((await run({ phase: 'testing', stagingRuns: async () => [] })).code, 1)
 })
 
 test('site vars: staging must not share production site settings, web and jobs must agree', () => {
   const env = (vars) => ({
-    ratelimits: shareCardLimit('1'),
     version_metadata: versionMetadata,
     env: {
-      staging: { vars, ratelimits: shareCardLimit('2'), version_metadata: versionMetadata },
+      staging: { vars, version_metadata: versionMetadata },
       production: {
         vars: { APP_URL: 'https://a.example', PLAUSIBLE_DOMAIN: 'a' },
-        ratelimits: shareCardLimit('3'),
         version_metadata: versionMetadata,
       },
     },
@@ -489,17 +606,14 @@ for (const item of sitesCases)
 
 test('site vars: PLAUSIBLE_SITES must parse, stay apart across environments and match in web/jobs', () => {
   const config = (staging, production) => ({
-    ratelimits: shareCardLimit('1'),
     version_metadata: versionMetadata,
     env: {
       staging: {
         vars: { APP_URL: 'https://s.example', ...staging },
-        ratelimits: shareCardLimit('2'),
         version_metadata: versionMetadata,
       },
       production: {
         vars: { APP_URL: 'https://a.example', ...production },
-        ratelimits: shareCardLimit('3'),
         version_metadata: versionMetadata,
       },
     },
@@ -538,17 +652,14 @@ test('site vars: PLAUSIBLE_SITES must parse, stay apart across environments and 
 
 test('pvuv vars: PVUV_SITES must parse, PVUV_SITE must be one id, staging and production never share a site (add-growth-autoprovision 3.3)', () => {
   const config = (staging, production) => ({
-    ratelimits: shareCardLimit('1'),
     version_metadata: versionMetadata,
     env: {
       staging: {
         vars: { APP_URL: 'https://s.example', ...staging },
-        ratelimits: shareCardLimit('2'),
         version_metadata: versionMetadata,
       },
       production: {
         vars: { APP_URL: 'https://a.example', ...production },
-        ratelimits: shareCardLimit('3'),
         version_metadata: versionMetadata,
       },
     },
@@ -619,7 +730,7 @@ test('本站预发只手动触发，生产要求主分支 CI 成功、预发配�
   // 替身 gh：按查询的工作流返回对应运行记录；替身 git：提交都在 main 上
   const bins = {
     gh: 'case "$*" in *deploy-staging.yml*) printf "%s" "$STAGING_RUNS" ;; *) printf "%s" "$CI_RUNS" ;; esac',
-    git: 'exit 0',
+    git: 'case "$1" in show) echo 2026-12-01T00:00:00Z ;; esac',
   }
   const release = (staging, runs) => {
     const fixture = entryFixture({ staging, scripts, bins })

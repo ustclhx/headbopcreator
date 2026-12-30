@@ -24,7 +24,6 @@ it('来源策略只在 /* 规则里写一次：命中多条规则时同名头会
 describe('真实 workerd 按仓库的路由规则与 _headers 应答', () => {
   const root = mkdtempSync(join(tmpdir(), 'asset-headers-'))
   let worker: Awaited<ReturnType<typeof unstable_startWorker>>
-  const patterns = STATIC_FILES.filter((pattern) => pattern.includes('*'))
   const probe = (pattern: string) => pattern.replace('*', 'probe.bin')
   const get = (url: string) => worker.fetch(`http://localhost${url}`, { redirect: 'manual' })
   const write = (file: string, text: string) => {
@@ -33,19 +32,20 @@ describe('真实 workerd 按仓库的路由规则与 _headers 应答', () => {
   }
 
   beforeAll(async () => {
-    for (const pattern of patterns) write(probe(pattern), 'asset')
+    for (const pattern of STATIC_FILES) write(probe(pattern), 'asset')
     for (const page of ['index', 'zh', 'blog/a b', 'docs/index']) write(`${page}.html`, page)
     write('favicon.ico', 'icon')
     write('examples/alien-phonk.mp4', 'video')
     write('robots.txt', 'robots')
     cpSync(path('../public/_headers'), join(root, 'public/_headers'))
-    // 与 src/server.ts 相同的查找顺序；其余请求回 worker，读到它就说明交给了页面渲染
+    // 前置（src/front/index.ts）查完再由主 Worker（src/server.ts）查，这里合在一个 Worker 里；其余请求回 worker，读到它就说明交给了页面渲染
     writeFileSync(
       join(root, 'worker.ts'),
-      `import { responseBeforeRuntime } from ${JSON.stringify(path('../src/server/cloudflare/assets.ts'))}
+      `import { staticAsset, staticFileResponse } from ${JSON.stringify(path('../src/server/cloudflare/assets.ts'))}
 export default {
   async fetch(request, env) {
-    const response = (await responseBeforeRuntime(request, { env, envValid: true })) ??
+    const response = (await staticAsset(request, env.ASSETS)) ??
+      (await staticFileResponse(request, env.ASSETS)) ??
       new Response('worker')
     const headers = new Headers(response.headers)
     headers.set('x-via', 'worker')
@@ -61,8 +61,6 @@ export default {
         main: 'worker.ts',
         compatibility_date: '2026-10-01',
         assets: { ...assets, directory: 'public' },
-        // 与生产构建一致：vite build 把它替换为 false
-        define: { 'import.meta.env.DEV': 'false' },
       }),
     )
     worker = await unstable_startWorker({
@@ -83,7 +81,7 @@ export default {
     expect(await response.text()).toBe('robots')
   })
 
-  it.each(patterns)('%s：文件存在时由静态层直接返回，缓存与来源策略不变', async (pattern) => {
+  it.each(STATIC_FILES)('%s：文件存在时由静态层直接返回，缓存与来源策略不变', async (pattern) => {
     const response = await get(probe(pattern))
     expect(await response.text()).toBe('asset')
     expect(response.headers.has('x-via')).toBe(false)
@@ -94,8 +92,7 @@ export default {
   })
 
   it.each([
-    ...patterns.map((pattern) => pattern.replace('*', 'missing.js')),
-    '/llms-full.txt',
+    ...STATIC_FILES.map((pattern) => pattern.replace('*', 'missing.js')),
     '/assets/missing.css',
     '/assets/missing.txt',
     '/%61ssets/missing.js',

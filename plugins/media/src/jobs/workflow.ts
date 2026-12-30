@@ -15,6 +15,7 @@ import {
 import { createDb, dbSettingStore } from '@headbopcreator/db'
 import { getEntitlements } from '@headbopcreator/entitlements'
 import { createCloudflareWorkflowStep } from '@headbopcreator/platform/cloudflare'
+import { withoutDatabaseDetails } from '@headbopcreator/shared'
 import { type JobObserver, newRequestId, withLogContext } from '@headbopcreator/shared/log'
 import { getFileDownload, persistMediaOutputs } from '@headbopcreator/storage'
 import {
@@ -108,8 +109,9 @@ class AiMediaWorkflowBase extends WorkflowEntrypoint<MediaWorkflowEnv, AiMediaPa
             },
           })
         } catch (error) {
+          // 先上报原异常；最终失败由引擎保存，只交出错误类型
           workflowSentry.observer.captureException(error)
-          throw error
+          throw withoutDatabaseDetails(error)
         }
       },
     )

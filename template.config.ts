@@ -6,10 +6,12 @@ import { defineTemplateConfig } from '@headbopcreator/config'
  * apps/web 经 `apps/web/src/server/template-config.ts` 读取。
  */
 export default defineTemplateConfig({
+  // sameAs：本站官方社媒、GitHub 等主页的完整 https 网址，写进首页的 Organization 结构化数据；空数组不输出
   app: {
     name: 'Headbop Creator',
     url: 'https://headbopcreator.com',
     supportEmail: 'contact@headbopcreator.com',
+    sameAs: [],
   },
   shareCards: { defaultTtlDays: 90 },
   i18n: { enabled: false, locales: ['en', 'zh'], defaultLocale: 'en' },
@@ -51,6 +53,9 @@ export default defineTemplateConfig({
   admin: { timeZone: 'Asia/Shanghai' },
   marketing: {
     enabled: true,
+    // 还没开收费时，在 /pricing 公开只读的预告价格表：先填 apps/web/src/features/marketing/pricing-preview.project.ts。
+    // 与 billing.enabled 二选一，同时打开会报错
+    pricingPreview: false,
     // 预渲染营销页的首屏关键路径（docs/02-project-structure.md §3）：
     // after-paint 首帧后再加载水合脚本；used 只内联本页用到的样式；预算为首页客户端脚本 gzip 合计上限（字节）。
     // 本站首页就是动画工作台（画布、导出），预算比模板默认的 220000 放宽

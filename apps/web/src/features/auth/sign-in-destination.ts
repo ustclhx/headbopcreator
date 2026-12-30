@@ -13,7 +13,7 @@ const INVITATION_REDIRECT =
 /** 路径段里百分号编码的分隔符与控制字符（与 Better Auth trusted-origins 一致，避免客户端放行后登录服务拒收） */
 const ENCODED_AMBIGUOUS_PATH = /%2f|%5c|%0[0-9a-f]|%1[0-9a-f]|%7f/i
 
-export function hasControlChar(value: string): boolean {
+function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i)
     if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true
@@ -37,7 +37,7 @@ function isPluginReturnPath(pathname: string): boolean {
 }
 
 /** 校验回跳路径：只允许 /account、/app、/app/... 与启用插件声明的公开页（可带查询串），拒绝协议、//、\、控制字符、编码分隔符与片段 */
-function safeAppDestination(redirect: string): string | null {
+export function safeAppDestination(redirect: string): string | null {
   if (!redirect.startsWith('/') || redirect.startsWith('//')) return null
   if (redirect.includes('\\') || redirect.includes('#') || hasControlChar(redirect)) return null
   const pathPart = redirect.split('?')[0] ?? ''
@@ -65,11 +65,31 @@ function safeAppDestination(redirect: string): string | null {
 const PUBLIC_RETURN =
   /^\/(?:create(?:\?mode=(?:avatar|video))?|pricing|buy(?:\?plan=[a-z0-9][a-z0-9_-]{0,63})?)$/
 
-export function signInDestination(search: string): string {
+/** 登录页地址里合格的回跳目标；没有或不合格返回 null */
+export function requestedDestination(search: string): string | null {
   const redirect = new URLSearchParams(search).get('redirect')
-  if (!redirect) return AFTER_SIGN_IN_PATH
+  if (!redirect) return null
   if (INVITATION_REDIRECT.test(redirect)) return redirect
   // headbopcreator：登录前在 AI 生成页、定价页或购买入口的，登录后回到原页
   if (PUBLIC_RETURN.test(redirect)) return redirect
-  return safeAppDestination(redirect) ?? AFTER_SIGN_IN_PATH
+  return safeAppDestination(redirect)
+}
+
+export function signInDestination(search: string): string {
+  return requestedDestination(search) ?? AFTER_SIGN_IN_PATH
+}
+
+/** 回到应用区、帐户页或插件公开页时接回登录页地址末尾的片段（#…）；片段不放进 redirect 查询参数 */
+export function signInCallbackURL() {
+  const destination = signInDestination(window.location.search)
+  const hash = window.location.hash ?? ''
+  if (
+    hash.length > 1 &&
+    hash.startsWith('#') &&
+    !hasControlChar(hash) &&
+    !destination.startsWith('/accept-invitation?') &&
+    !destination.includes('#')
+  )
+    return `${destination}${hash}`
+  return destination
 }

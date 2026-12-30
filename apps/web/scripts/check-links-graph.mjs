@@ -1,5 +1,5 @@
 // 构建后链接图检查的纯函数部分（openspec seo-internal-linking design 决策 2、3，tasks 4.1–4.3）。
-// HTML 解析、配置合并与规则判断都在这里，便于用固定夹具单测；启动 preview 与抓取由 check-links.mjs 负责。
+// HTML 解析、配置合并与规则判断都在这里，便于用固定夹具单测；启动本机站点与抓取由 check-links.mjs 负责。
 // 只解析 `<a href>`：按钮、onclick 与脚本跳转不进入链接图（spec「只有真实链接计入链接图」）。
 // 默认值、禁用词与配置合并只在 packages/config 维护一份：template.config.ts 已经过 defineTemplateConfig 解析，
 // 这里再经 resolveSeoLinking 补全（对已解析的配置结果不变），衍生项目旧配置缺字段时同样取默认值。
@@ -11,12 +11,14 @@ import {
   siteOfLocale,
   siteRouting,
 } from '../src/features/i18n/locale-url.ts'
+import { privatePathConflict } from '../src/features/seo/private-paths.ts'
 
 /** 失败级与警告级规则；报告按此顺序输出各规则命中数 */
 export const FAILURE_RULES = Object.freeze([
   'orphan',
   'dead-link',
   'link-to-noindex',
+  'private-indexable',
   'banned-anchor',
   'image-link-alt',
   'sister-nofollow',
@@ -244,7 +246,7 @@ export function normalizePath(pathname, search = '') {
 }
 
 /**
- * 把 href 解析为站内路径或站外地址。`internalHosts` 为本站地址（preview 地址、站点地图与 app.url 的 host）。
+ * 把 href 解析为站内路径或站外地址。`internalHosts` 为本站地址（本机站点地址、站点地图与 app.url 的 host）。
  * 返回 null 表示不是可抓取的链接（mailto、tel、javascript、纯锚点）。
  */
 export function classifyHref(href, pageUrl, internalHosts) {
@@ -286,8 +288,8 @@ function delocalize(path, prefixes) {
 /**
  * 链接图的抓取计划（docs/seo-internal-linking.md「多站点」）。`localize(locale)` 返回该语言首页的 path，
  * 须与路由的语言前缀一致（check-links.mjs 用 Paraglide 运行时的 localizeUrl，路由前缀不是语言 id 本身时也正确）。
- * - 没有站点声明 `previewHost`（模板默认）：整个 preview 为一张图，种子含全部语言首页；
- * - 否则每个声明了 `previewHost` 的站点各成一张图：以 `<previewHost>:<preview 端口>` 访问，种子只含该站点语言的首页，
+ * - 没有站点声明 `previewHost`（模板默认）：整个站点为一张图，种子含全部语言首页；
+ * - 否则每个声明了 `previewHost` 的站点各成一张图：以 `<previewHost>:<本机站点端口>` 访问，种子只含该站点语言的首页，
  *   其他站点的主机不算站内（指向它们的链接不跟随、不并入本图）。
  * `localePrefixes` 是全部语言首页的首段（如 `zh`），钱页统计据此去掉语言前缀。
  * `defaultLocale` 为该图以无前缀地址服务的语言（单站点为 i18n.defaultLocale；多站点为站点默认语言，见
@@ -392,6 +394,7 @@ function isAliasOfIndexable(target, indexable, internalHosts) {
  * - `targets`：所有站内链接目标的抓取结果，`Map<path, { url, status, canonical, robots }>`；
  * - `indexable`：站点地图中的路径集合；`homes`：各语言首页路径；
  * - `internalHosts`：本站 host 集合；`locales`：语言前缀（URL 首段，见 planLinkGraphs 的 `localePrefixes`）。
+ * - `privatePaths`：各语言前缀下的私有路径（features/seo/private-paths.ts）。
  * 返回失败与警告明细，以及链接图统计。
  */
 export function analyzeLinkGraph({
@@ -403,6 +406,7 @@ export function analyzeLinkGraph({
   locales = [],
   config,
   i18n,
+  privatePaths = [],
 }) {
   const failures = []
   const warnings = []
@@ -428,6 +432,16 @@ export function analyzeLinkGraph({
   const edges = new Map()
   const h1ByLocale = new Map()
   let linkCount = 0
+
+  for (const path of indexable) {
+    const conflict = privatePathConflict(path, privatePaths)
+    if (conflict)
+      fail(
+        'private-indexable',
+        path,
+        `站点地图列了以私有路径 ${conflict} 开头的地址，robots.txt 又禁止抓取：给页面改名，或改 private-paths.project.ts 的登记`,
+      )
+  }
 
   for (const page of pages) {
     const { parsed } = page

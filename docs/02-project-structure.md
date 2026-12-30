@@ -5,8 +5,9 @@
 ```
 headbopcreator/
 ├─ apps/
-│  ├─ web/                        # TanStack Start，部署为 Worker
+│  ├─ web/                        # TanStack Start，部署为前置 Worker 与主 Worker
 │  │  ├─ src/
+│  │  │  ├─ front/                # 前置 Worker：唯一公开入口；project.ts 是项目自有的闸门与响应钩子
 │  │  │  ├─ routes/               # 文件路由
 │  │  │  │  ├─ (marketing)/       # 首页、定价、博客、法律页（尽量预渲染）
 │  │  │  │  ├─ (auth)/            # 登录、注册、找回密码、邀请接受
@@ -23,7 +24,9 @@ headbopcreator/
 │  │  ├─ messages/                # Paraglide 文案，按功能拆分：<locale>/<feature>.json
 │  │  ├─ messages-admin/          # 后台文案（单独的工程，固定 en、zh）：{en,zh}/<feature>.json
 │  │  ├─ .dev.vars.example       # 本地认证模板；支付配置使用根目录 .env.example
-│  │  └─ wrangler.jsonc
+│  │  ├─ wrangler.front.jsonc    # 前置 Worker：公开域名（routes）只写在这里
+│  │  ├─ wrangler.limiter.jsonc  # 计数 Worker：限流的 Durable Object，没有公开入口（入口 src/limiter）
+│  │  └─ wrangler.jsonc          # 主 Worker：绑定、vars 与运行位置（placement），没有公开地址
 │  └─ jobs/                       # 纯 Worker：Workflows / Queue 消费者 / Cron
 │     ├─ src/
 │     │  ├─ workflows/ai-media.ts
@@ -70,7 +73,7 @@ headbopcreator/
 
 **平台导入边界**：业务通过 platform 中立入口访问平台能力。检查器解析 apps/packages 下的源码（含 test/probe/e2e，排除依赖和构建产物），识别静态 import、export from、动态 import、require 和 type import。`cloudflare:workers` / `cloudflare:workflows` 仅允许在 `packages/platform/src/cloudflare/**`；显式 app composition entry 只允许 `cloudflare:workers`。目标测试夹具按文件与模块名明确登记，`cloudflare:test` 只向这些夹具开放，不按目录或 `.test.ts` 后缀豁免。
 
-入口与测试夹具清单位于 [`scripts/check-deps.rules.json`](../scripts/check-deps.rules.json)。A 4.6 已删除 `transition` 及其检查器豁免逻辑，业务导入不再有过渡额度。CF 环境校验与 Sentry 装配位于 web 的 `server/cloudflare/`，作为明确的 composition 辅助入口登记；绑定声明与仅含目标类型的夹具也逐文件登记（空模块列表不授权平台导入）。新增目标入口或测试夹具时只登记确切路径与所需模块，不扩大业务例外。CF/Node 适配器子入口（含相对路径）也仅向对应目标目录、明确入口和目标夹具开放；跨包相对导入同样执行基础包依赖方向检查。
+入口与测试夹具清单位于 [`scripts/check-deps.rules.json`](../scripts/check-deps.rules.json)。A 4.6 已删除 `transition` 及其检查器豁免逻辑，业务导入不再有过渡额度。CF 环境校验、环境校验失败时的定价页装配与 Sentry 装配位于 web 的 `server/cloudflare/`，作为明确的 composition 辅助入口登记；绑定声明与仅含目标类型的夹具也逐文件登记（空模块列表不授权平台导入）。新增目标入口或测试夹具时只登记确切路径与所需模块，不扩大业务例外。CF/Node 适配器子入口（含相对路径）也仅向对应目标目录、明确入口和目标夹具开放；跨包相对导入同样执行基础包依赖方向检查。
 
 平台能力的具体 API、CF 装配和 B 交接见 [平台能力与交接](platform-capabilities.md)。
 
@@ -81,29 +84,31 @@ headbopcreator/
 的 `projectOwnedPaths`）。项目在这些文件里接管模板行为，template-sync 更新引用它们的模板文件时不会产生冲突。
 各领域的文件见对应文档（分享卡片、设计规范、SEO 内链、运行时设置、功能模型等）。以下列出请求入口、兜底页面、后台重新验证和 Studio 的扩展。
 
-**项目闸门** `apps/web/src/server/project-gate.ts`：Cloudflare Worker 入口（`server.ts`）对每个请求先调用
-`gateProjectRequest(request, { env, envValid })`，再查预渲染静态资源，最后才是环境校验结果、插件前置处理、
-公开 API / 后台 / 语言闸门与 TanStack Start。环境校验失败时同样先调用它。返回值：
+**项目闸门与最终响应** `apps/web/src/front/project.ts`：前置 Worker（`src/front/index.ts`，Cloudflare 上唯一的公开入口）的两个钩子。
+`gateProjectRequest(request, env)` 在查找预渲染页之前调用，返回值：
 
 | 返回 | 行为 |
 |---|---|
-| `Response` | 直接返回，不再查静态资源与运行时；按静态响应补安全头（HTML 按内联脚本哈希补 CSP）与请求 ID |
-| `Request` | 只用于查找静态资源的改写请求（如多站点按 Host 把 `/about` 改为 `/sites/b/about`）；未命中时动态流程仍用原始请求 |
+| `Response` | 直接返回，不再查静态文件与主 Worker；补安全头（HTML 按内联脚本哈希补 CSP）与请求 ID |
+| `Request` | 只用于查找静态文件的改写请求（如多站点按 Host 把 `/about` 改为 `/sites/b/about`）；未命中时主 Worker 收到的仍是原始请求 |
 | `undefined` | 不处理，沿用模板流程（默认实现） |
 
-适合放必须早于静态页生效的规则：多站点按 Host 选预渲染目录、不属于本站的语言前缀返回 404、默认语言前缀 301
-到无前缀、站点专属 favicon。钩子运行在环境校验与运行时之前，只能使用 `env` 中的静态绑定（如 `ASSETS`），
-不能查库或读会话。钩子里自己读预渲染页时用 `server/cloudflare/assets.ts` 的 `staticAsset(request, env.ASSETS)`：
-`html_handling` 为 `none`，直接 `env.ASSETS.fetch('/about')` 找不到 `about.html`。登记为静态文件的路径（`server/static-files.ts`）不经过钩子。插件的 `worker.fetch` 晚于静态资源，不能承担这类规则。
+适合放必须早于静态页生效的规则：www 跳转、多站点按 Host 选预渲染目录、不属于本站的语言前缀返回 404、默认语言前缀 301
+到无前缀、站点专属 favicon。钩子里自己读预渲染页时用 `server/cloudflare/assets.ts` 的 `staticAsset(request, env.ASSETS)`：
+`html_handling` 为 `none`，直接 `env.ASSETS.fetch('/about')` 找不到 `about.html`。
 
-同一文件导出 `staticFirst`（默认 `true`）：命中的预渲染静态资源先于环境校验返回，配置故障时公开页仍可访问
-（`public-site-availability`）。改为 `false` 时沿用 0.9.0 及以前的行为：环境校验失败时所有请求（含静态页）返回 500，
-校验通过后静态资源仍先于 TanStack Start 返回。两种取值下钩子都先执行。Node 自托管入口不经过该钩子。
+`finalizeResponse(request, response, { env, waitUntil })` 在响应返回前调用，能读到最终状态码，用于爬虫上报与整站 noindex；
+改响应头用 `front/response.ts` 的 `withResponseHeaders`。登记为静态文件的路径（`server/static-files.ts`）存在时由静态层直接返回，不经过两个钩子。
+
+前置没有数据库、会话与主 Worker 的密钥，静态页不受主 Worker 配置错误影响（`public-site-availability`）。插件的 `worker.fetch` 在主 Worker 里，
+静态页命中时不会执行，不能承担这类规则。Node 自托管没有前置，也不经过这两个钩子。
+旧文件 `apps/web/src/server/project-gate.ts` 与 `staticFirst` 已取消；旧文件还在时 `pnpm build` 会停下并写明怎么迁移（`apps/web/scripts/old-project-gate.ts`）。
+构建后在本机看访客看到的站点：`pnpm --filter @headbopcreator/web preview:front`；`pnpm --filter @headbopcreator/web test:front` 在构建产物上测前置与主 Worker（需要 Docker，数据库、密钥与模型都是临时的，不连外部服务）。
 
 **服务端函数守卫** `apps/web/src/server/server-fn-guard.ts`：`start.ts` 的最后一个请求中间件，只处理框架判定为
 server function 的请求（`handlerType === 'serverFn'`），Cloudflare 与 Node 入口行为一致。不带框架头 `x-tsr-serverFn: true`
 的原始调用（扫描器整页打开、无 JavaScript 的原生表单）若函数返回值既不是 Response 也不是对象，框架拿不到响应会报 500，
-这里改回 400（`cache-control: no-store`）。地址栏直接打开（裸 GET、`Sec-Fetch-Site: none`）由前面的同源校验先返回 403，不进入守卫。框架给出的任何响应（函数返回的 Response 或跳转、序列化结果、函数或中间件报错）都原样返回。
+这里改回 400（`cache-control: no-store`）。地址栏直接打开（裸 GET、`Sec-Fetch-Site: none`）由前面的同源校验先返回 403，不进入守卫。框架给出的任何响应（函数返回的 Response 或跳转、序列化结果、函数或中间件报错）守卫都不改动；其中未知错误的内容在序列化时已由统一出口（`apps/web/src/server/public-error.ts`）换成固定错误，参数校验的细节不返回浏览器。
 地址里的函数 ID 为空（`/_serverFn/`、`/_serverFn//`）或不存在时框架会直接抛错、被转成 500，这里改回 404（`cache-control: no-store`）：
 ID 为空在请求中间件之前就抛出，由同一文件的 `guardServerFnPath` 包在两个入口（`server.ts`、`server.node.ts`）的 Start 处理外面先拦下；
 ID 不存在由中间件守卫接住框架查函数时的抛错，并记 `http.server_fn_unresolved` 警告。不带尾斜杠的 `/_serverFn` 不是函数地址，走页面路由的 404。
@@ -120,11 +125,30 @@ ID 不存在由中间件守卫接住框架查函数时的抛错，并记 `http.s
 默认取模板配置与 `APP_URL`。两者只在后台 server function 内调用。
 
 **令牌参数名** `packages/shared/src/token-params.project.ts`：`projectTokenParams` 列出项目在页面地址里用来带令牌的查询参数名，默认空数组，
-与模板自带的 `token`、`providerRef` 合并生效；地址里有这些参数时，会自己读取完整地址的统计脚本不运行，见 [统计 · 带令牌的地址](analytics.md#带令牌的地址)。
+与模板自带的 `token`、`providerRef`、`subscription_id`、`ba_token` 合并生效；地址里有这些参数时，会自己读取完整地址的统计脚本不运行，见 [统计 · 带令牌的地址](analytics.md#带令牌的地址)。
 
 **定价目录附加数据** `apps/web/src/features/marketing/pricing-catalog.project.ts`：`readProjectPricingData(tx)` 在目录的只读事务里返回随公开定价目录
 一起缓存的项目数据，默认 `undefined`（不附加）。缺这个字段（构建时没读到库、旧版本写入的目录）时按「未确认」处理。它进共享缓存和构建快照的服务端副本，不进公开响应和浏览器产物，服务端用
 `readProjectPricing(runtime)` 取用，见 [计费 · 公开定价的刷新](05-billing.md)。
+
+**定价页套餐类型** `apps/web/src/features/marketing/pricing-kind.project.ts`：`PROJECT_PRICING_KIND` 写明本项目卖订阅、积分包还是两者都有，
+默认 `both`。目录到达前（加载中、读取失败）的标题按它显示，与实际套餐不一致时服务端记 `pricing.kind_mismatch` 警告。
+
+**没开收费时的预告价格** `apps/web/src/features/marketing/pricing-preview.project.ts`：`PROJECT_PRICING_PREVIEW` 写本产品打算收的价格，默认 `null`。
+关闭计费又打开 `marketing.pricingPreview` 时由 `/pricing` 只读显示，不查数据库、不接支付，只有定价页加载它；打开开关却没填、缺语言、套餐重名、金额或币种不对时，开发与构建都会停下。从衍生项目生成新项目时清空并关掉开关。
+
+**上线检查的必含文字** `apps/web/scripts/geo-facts.project.mjs`：`PROJECT_GEO_FACTS` 按页面登记不执行脚本也必须读到的文字（产品定位、关键数字、价格等），
+默认空；`check:geo` 按它核对，留空时检查不通过，多站点可按域名分开登记，见 [上线卡点 §1](runbooks/launch-gate.md#1-爬虫与搜索全链路)。从衍生项目生成新项目时清空。
+
+**项目自己的 Vite 插件与构建前生成步骤** `apps/web/scripts/vite-plugins.project.ts`：`projectVitePlugins(target)` 返回的插件在本地开发、端到端测试、
+Cloudflare 构建与自托管构建里都会加载，默认空。往 `public/` 写文件这类构建前步骤挂在插件的 `config` 钩子上，不写成 `package.json` 里 dev / build 的前置命令：
+Nightly 的端到端测试和自托管都直接启动 Vite，不会运行那些命令。新的公开路径登记进 `apps/web/src/server/static-files.ts`，没登记时 `pnpm build` 会停下。生成步骤会执行多次，要能重复运行；脚本放在 `apps/web/scripts/`，根目录 `scripts/` 大多不进自托管镜像。
+
+**不让搜索引擎进的路径** `apps/web/src/features/seo/private-paths.project.ts`：`PROJECT_PRIVATE_PATHS` 登记项目自己需登录的入口（如 `/buy`、`/create`），默认空。
+登记后 `robots.txt` 禁抓、页面与跳转响应都带 `noindex, nofollow`，`check:geo` 一并核对。可索引页的地址等于它、在它之下或只是开头相同（如 `/create-guide`）时构建直接失败，要给页面改名或改登记；应用区与登录类页面在模板的 `private-paths.ts`，不用重复写。
+
+**登录类页面预渲染清单** `apps/web/src/features/auth/auth-pages.project.ts`：`PROJECT_AUTH_PAGES` 列出 Cloudflare 构建期生成的登录、注册、忘记密码页完整路径，
+默认 `undefined`，按启用的语言各一份，各站默认语言不同时同样改为全部动态；`[]` 表示全部保持动态，没列的保持动态。自托管不使用这份清单，见 [认证 · 登录类页面](04-auth-and-tenancy.md)。
 
 **Studio 创作预设与发布检查** `plugins/studio/src/studio.project.ts` 导出 `studioPromptPresets`，默认空数组。
 项目可按 `id`、`name`、`mode`（图片或视频）与 `text` 定义附加到用户提示词的预设。
@@ -157,6 +181,8 @@ ID 不存在由中间件守卫接住框架查函数时的抛错，并记 `http.s
 不等于关闭计费模块。计费依赖积分；AI 使用已有套餐授权与积分，因此启用 AI 时必须同时
 启用计费和积分。团队工具可关闭计费、积分和所有 AI，保留认证、空间、邮件、运维事件与
 成功 heartbeat，无需支付密钥或 `billing:seed`。关闭开关不删除历史账本。
+`marketing.pricingPreview`（默认 `false`）让没开收费的项目公开一份只读的预告价格，与 `billing.enabled` 二选一，同时打开时配置校验报错。
+有没有公开定价页只由 `features/marketing/public-pricing.ts` 的 `publicPricing()` 判断，新增入口时用它（浏览器会加载的代码用同目录 `pricing-mode.ts` 的 `PRICING_MODE`），不直接看 `billing.enabled`。
 关闭营销后首页转向 `/app`，公开营销路由与预渲染关闭；关闭 i18n 后只编译默认语言，
 不注册语言前缀入口，不读取语言偏好，也不展示语言切换。
 后台不受影响：后台文案单独编成 `src/paraglide-admin`（`apps/web/messages-admin/` 与插件的 `messages-admin/`），
@@ -185,8 +211,8 @@ ID 不存在由中间件守卫接住框架查函数时的抛错，并记 `http.s
 
 构建后处理（`apps/web/scripts/inline-critical-css.mjs` + `marketing-html.mjs`）逐页比对改写前后 head 中的 title、meta、
 canonical、alternate、图标与 JSON-LD，不一致即构建失败。开启 `used` 后用
-`node apps/web/scripts/check-critical-css.mjs <preview 地址>` 核对「只有关键样式」与「完整样式」的截图逐像素一致（只拦截首帧后加载器延后的样式表，项目自行插入的样式表两次都加载）
-（需先 `pnpm --filter @<scope>/web build` 并 `vite preview`）。客户端加载 `template.config.ts` 时由构建期解析好的 JSON 代替，
+`node apps/web/scripts/check-critical-css.mjs` 核对「只有关键样式」与「完整样式」的截图逐像素一致（只拦截首帧后加载器延后的样式表，项目自行插入的样式表两次都加载）
+（需先 `pnpm --filter @<scope>/web build`；Cloudflare 项目由脚本自己启动前置与主 Worker，也可把已在运行的地址作第一个参数；自托管项目没有前置，先启动站点再给地址）。客户端加载 `template.config.ts` 时由构建期解析好的 JSON 代替，
 zod 与配置校验不进入浏览器；首页水合闭包（静态闭包加上水合入口立即 `import()` 的路由树分包）中出现 zod schema 实现时，
 首页包检查在设置了 `homeScriptGzipBudget` 时判失败，未设置时只警告，并按 sourcemap 列出引用 zod 的源文件。
 路由树分包随每个页面的水合加载，因此：路由 `validateSearch` 用 `apps/web/src/features/routing/search.ts` 而不是 zod；
@@ -200,7 +226,10 @@ server function 的 schema 写在 `.validator()` / `.inputValidator()` 调用内
 
 ```ts
 export default defineTemplateConfig({
-  app: { name: 'headbopcreator', url: 'https://headbopcreator.com', supportEmail: 'contact@headbopcreator.com' },
+  app: {
+    name: 'headbopcreator', url: 'https://headbopcreator.com', supportEmail: 'contact@headbopcreator.com',
+    sameAs: [],                  // 官方社媒、GitHub 等主页的完整 https 网址，写进 Organization 结构化数据；空数组不输出
+  },
   i18n: {
     locales: ['en', 'zh'],
     defaultLocale: 'en',

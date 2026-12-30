@@ -8,7 +8,7 @@ import {
   resumeSubscription,
 } from '@headbopcreator/billing'
 import type { Database } from '@headbopcreator/db'
-import { AppError } from '@headbopcreator/shared'
+import { AppError, isPublicAppError } from '@headbopcreator/shared'
 import { log } from '@headbopcreator/shared/log'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest, setResponseStatus } from '@tanstack/react-start/server'
@@ -73,7 +73,7 @@ async function safe<T>(readOnly: boolean, action: () => Promise<T>) {
       log.error('billing.action_failed', { error })
     return {
       ok: false as const,
-      error: error instanceof AppError ? error.code : 'BILLING_UNAVAILABLE',
+      error: isPublicAppError(error) ? error.code : 'BILLING_UNAVAILABLE',
     }
   }
 }

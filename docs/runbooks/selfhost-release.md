@@ -39,7 +39,7 @@ python3 /tmp/releases/<full-main-sha>/release/bundle.py compose-config \
 
 新版完整运行清单为基础/backup/object-storage/replica Compose、代理与外部 S3 override、
 restore/drill与自包含宿主恢复器、三个附加无真值env示例、deploy/init/health入口、初始化防火墙
-脚本、运行时挂载的 `object-storage-init.mjs` 与 `Caddyfile.object-storage`、无真值示例和
+脚本、定价页检查的规则 `pricing-html.mjs`（取自 `scripts/deploy/`）、运行时挂载的 `object-storage-init.mjs` 与 `Caddyfile.object-storage`、无真值示例和
 服务器校验器及README/OPERATIONS。Dockerfile、build.sh、业务源码和镜像内部的备份实现不复制。新增运行文件
 时需审阅更新 `RUNTIME_FILES`；不能改成递归复制整个 deploy 目录。
 

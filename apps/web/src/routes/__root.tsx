@@ -31,8 +31,8 @@ export const Route = createRootRoute({
     documentLang: getDocumentLang(location.pathname),
   }),
   loader: async () => {
-    // 公开页不查数据库：公告只读共享缓存里的公开副本（admin/public-announcement.ts），
-    // 站点地址与统计配置只读环境变量。
+    // 公开页（含每次都由服务端渲染的定价页）不为公告查数据库：公告只读共享缓存里的公开副本
+    // （admin/public-announcement.ts），站点地址与统计配置只读环境变量。
     // 根加载数据会进入公开页的 HTML（分享页带共享缓存头），这里不放任何会话相关的内容：
     // 模拟登录横幅在水合后自行读取（impersonation-banner.tsx）。
     const [announcement, appUrl, { plausible, pvuv }] = await Promise.all([

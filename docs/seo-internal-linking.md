@@ -66,7 +66,7 @@ parent 成环时构建失败并给出页面地址；主词重复只警告。
 
 ## 3. 链接图检查
 
-`apps/web/scripts/check-links.mjs` 启动 `vite preview` 运行生产构建产物，以站点地图全部地址加各语言首页为种子按 HTTP 抓取，
+`apps/web/scripts/check-links.mjs` 在本机启动生产构建产物的前置与主 Worker 并从前置访问（自托管项目没有前置，先启动站点再用 `--base-url` 给地址），以站点地图全部地址加各语言首页为种子按 HTTP 抓取，
 只解析 `<a href>`（按钮、`onclick`、脚本跳转不计入）。站点地图就是可索引集合；回退页、带查询参数的地址、应用区与 noindex 页
 不是检查对象，也不能成为正文链接的目标（回退页除外：它的 canonical 指向可索引页）。
 
@@ -88,6 +88,7 @@ parent 成环时构建失败并给出页面地址；主词重复只警告。
 | 失败 | `orphan` | 可索引页没有站内入链（站点地图不计） |
 | 失败 | `dead-link` | 站内链接目标返回 4xx/5xx，或可索引页自身不可访问 |
 | 失败 | `link-to-noindex` | 正文或区块链接到不可索引页（`nav`、`action` 除外） |
+| 失败 | `private-indexable` | 站点地图里有以私有路径开头的地址（`features/seo/private-paths.ts`），`robots.txt` 会禁止抓取；构建时也会报错 |
 | 失败 | `banned-anchor` | 锚文本是禁用词（默认「点击这里」「了解更多」「查看详情」「here」「click here」「read more」「learn more」，忽略大小写与首尾箭头） |
 | 失败 | `image-link-alt` | 只含图片的链接缺少非空 `alt` |
 | 失败 | `sister-nofollow`、`sister-in-nav`、`sister-mirror` | 姊妹站链接缺 `rel="nofollow"`、出现在导航层、指向相同路径的镜像页 |
@@ -187,7 +188,7 @@ pnpm --filter @headbopcreator/web check:links --json test-results/evidence/links
 ```
 
 - 报告列出页面数、链接数、各规则命中数与每条规则最多 `--limit` 条明细（默认 20），以及耗时。
-- `--base-url <地址>` 检查已在运行的服务，不启动 preview。
+- `--base-url <地址>` 检查已在运行的服务，不自己启动；自托管项目每次都要给。
 - `--accept-language-samples <n>` 设置除各语言首页外做 Accept-Language 对比的抽样页数（默认 3，`0` 只测语言首页）。
 - CI 在 `build` job 的 `pnpm build` 之后运行（`docs/ci.md` §3），复用同一份生产构建产物，不需要数据库。
 - 模板自身为 `enforce`。衍生项目未配置时为 `report`：同步后构建不失败，先按报告补 `pages.project.ts` 声明、修正孤岛与死链，
@@ -226,9 +227,9 @@ seo: {
 - **回退页 canonical 不跨站**：`sourceLocale` 与页面语言属于同一站点时才按回退页处理（canonical 指向原语言、不进站点地图）。
   原语言在另一站点时按普通页面处理——canonical 指向本页、进入本站站点地图，`articleData` 的 `inLanguage` 仍标注内容的真实语言。
   判断函数是 `metadata.ts` 的 `fallbackSourceLocale()`／`sameSiteLocales()`，项目自有代码判断回退页时也用它们。
-- **链接图分站检查**：声明了 `previewHost` 的站点各自成图。检查脚本以 `<previewHost>:<preview 端口>` 作 Host 请求头访问
-  preview（等价于 `curl --resolve`），不依赖 DNS 解析 `*.localhost`；种子为该站点的站点地图与其语言首页，
+- **链接图分站检查**：声明了 `previewHost` 的站点各自成图。检查脚本以 `<previewHost>:<本机站点端口>` 作 Host 请求头访问
+  本机站点（等价于 `curl --resolve`），不依赖 DNS 解析 `*.localhost`；种子为该站点的站点地图与其语言首页，
   指向其他站点主机的链接不跟随、不并入本图（需要约束时把正式域名写进 `sisterDomains`）。报告与 `--json` 中的明细
   以主机名开头（如 `second.localhost/zh-hant`）。总览保留整次检查的统计，并按主机名列出各站点的页面数、链接数、
-  最大点击深度和各规则命中数。JSON 对应的字段为 `sites`。没有任何站点声明 `previewHost` 时仍按单站点检查整个 preview。
-- `previewHost` 是 preview 中区分站点用的主机名（不含协议与端口），由项目的 Host 路由决定；生产域名写在 `hosts`。
+  最大点击深度和各规则命中数。JSON 对应的字段为 `sites`。没有任何站点声明 `previewHost` 时仍按单站点检查整个站点。
+- `previewHost` 是本机检查时区分站点用的主机名（不含协议与端口），由项目的 Host 路由决定；生产域名写在 `hosts`。

@@ -7,7 +7,6 @@ import { CHARACTERS } from '../src/features/headbop/characters/index.ts'
 import {
   CONTACT_EMAIL,
   CONTENT_UPDATED,
-  INDEXNOW_KEY,
   PAGES,
   type Section,
   SITE_NAME,
@@ -19,24 +18,15 @@ import { BACKGROUNDS, STYLES } from '../src/features/headbop/engine.ts'
 import { exampleSound, exampleTags } from '../src/features/headbop/examples.ts'
 import { EXAMPLES } from '../src/features/headbop/examples-list.ts'
 import { fullPages } from '../src/features/headbop/full-pages.ts'
+import { INDEXNOW_KEY } from '../src/features/headbop/indexnow-key.ts'
 import { PRESETS } from '../src/features/headbop/presets.ts'
+import { NAMED_CRAWLERS } from '../src/features/seo/named-crawlers.ts'
 import { PRIVATE_PATHS } from '../src/features/seo/private-paths.ts'
 
 const url = (path: string) => `${SITE_URL}${path}`
 
-const AI_CRAWLERS = [
-  'GPTBot',
-  'OAI-SearchBot',
-  'ChatGPT-User',
-  'ClaudeBot',
-  'Claude-SearchBot',
-  'PerplexityBot',
-  'Google-Extended',
-  'Applebot-Extended',
-  'Bingbot',
-  'Bytespider',
-  'CCBot',
-]
+/** 模板点名的爬虫（上线检查 check:geo 按它核对）之外，本站另外点名的两个 */
+const AI_CRAWLERS = [...NAMED_CRAWLERS, 'Applebot-Extended', 'Bytespider']
 
 // 抓取器只认最匹配自己的那一组，AI 抓取器各自一组时也要带上禁止抓取的路径
 const robotsGroup = (agent: string) => [

@@ -1,16 +1,19 @@
 import { templateConfig } from '../../server/template-config.ts'
-import type { PricingCatalog } from '../marketing/pricing-data.ts'
+import { displayedPrices, type PricingCatalog } from '../marketing/pricing-data.ts'
 import type { SeoPage } from './metadata.ts'
 import { absoluteUrl, fallbackSourceLocale, localizedPath, ogImagePath } from './metadata.ts'
 
 const context = 'https://schema.org'
 export function organizationData(appUrl: string) {
+  const { name, sameAs } = templateConfig.app
   return {
     '@context': context,
     '@type': 'Organization',
     '@id': absoluteUrl(appUrl, '/#organization'),
-    name: templateConfig.app.name,
+    name,
     url: appUrl,
+    // 官方社媒、GitHub 等主页（template.config.ts 的 app.sameAs）；没填就不输出
+    ...(sameAs.length > 0 ? { sameAs } : {}),
   }
 }
 export function websiteData(appUrl: string) {
@@ -51,10 +54,10 @@ export function articleData(
   }
 }
 
-/** 金额转换与定价页一致：套餐目录中的整数以最小货币单位保存。 */
+/** 只输出定价页上能看到的价格（displayedPrices）；套餐目录中的整数以最小货币单位保存。 */
 export function pricingData(catalog: PricingCatalog, appUrl: string, locale: string) {
   return catalog.plans.flatMap((plan) => {
-    const prices = catalog.prices.filter((price) => price.planId === plan.id)
+    const prices = displayedPrices(catalog, plan)
     if (prices.length === 0) return []
     return [
       {

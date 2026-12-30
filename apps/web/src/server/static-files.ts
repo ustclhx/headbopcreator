@@ -1,11 +1,11 @@
-import { INDEXNOW_KEY } from '../features/headbop/content.ts'
-
 /**
  * 只放静态文件的路径（`*` 匹配任意字符）：文件存在时由 Cloudflare 静态层直接返回，不存在时返回不缓存的 404、不渲染页面。
  * `.html`、`.txt`、`.xml` 与带转义的地址会先经过 Worker（wrangler.jsonc 的 run_worker_first），内容与缓存不变。
  * 写解码后的路径，中文等字符照写，不写 `%E4` 这类编码。
- * 项目自有的静态目录或文件加在这里；要先过项目闸门（project-gate.ts）的改为写进 wrangler.jsonc 的 run_worker_first。
+ * 项目自有的静态目录或文件加在这里；要先过项目闸门（front/project.ts）的改为写进 wrangler.jsonc 的 run_worker_first。
  * 两边都没登记的文件由 scripts/check-static-routing.ts 在构建时拦下。只写静态文件：命中的地址不会再进路由。
+ * 根目录的 robots.txt、llms.txt、llms-full.txt、sitemap.xml 与 IndexNow 密钥文件不登记：登记的不过项目闸门，www 上的就不再跳到主域；
+ * 它们由 run_worker_first 的 `/*.txt`、`/*.xml` 归属，前置先过闸门再返回文件，缓存与类型仍按 public/_headers。
  */
 export const STATIC_FILES: readonly string[] = [
   '/assets/*',
@@ -15,11 +15,6 @@ export const STATIC_FILES: readonly string[] = [
   '/examples/*.png',
   '/examples/*.gif',
   '/gif-maker/*',
-  '/robots.txt',
-  '/llms.txt',
-  '/llms-full.txt',
-  '/sitemap.xml',
-  `/${INDEXNOW_KEY}.txt`,
 ]
 
 /** 与 Workers 静态路由相同的匹配：`*` 匹配任意字符，其余逐字比较整个路径 */

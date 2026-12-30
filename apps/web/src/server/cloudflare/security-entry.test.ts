@@ -6,7 +6,6 @@ const mocks = vi.hoisted(() => ({
   checkEnv: vi.fn(),
   start: vi.fn(),
   capture: vi.fn(),
-  projectGate: vi.fn(),
   meta: { requestId: 'server-generated-request-id', clientIp: '198.51.100.1' },
 }))
 vi.mock('@tanstack/react-start/server', () => ({
@@ -21,7 +20,6 @@ vi.mock('../../server/cloudflare/env.ts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   checkEnv: mocks.checkEnv,
 }))
-vi.mock('../project-gate.ts', () => ({ staticFirst: true, gateProjectRequest: mocks.projectGate }))
 vi.mock('../../server/cloudflare/sentry.ts', () => ({
   instrumentWeb: (handler: unknown) => handler,
   captureServerError: mocks.capture,
@@ -128,8 +126,7 @@ describe.each(['cloudflare', 'node'] as const)('%s 入口的请求日志与 X-Ro
     CACHE: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
     EMAIL_QUEUE: { send: vi.fn() },
     HYPERDRIVE: { connectionString: 'postgres://u:p@localhost:5432/db' },
-    RL_AI: { limit: vi.fn() },
-    RL_AUTH: { limit: vi.fn() },
+    RATE_LIMITER: { idFromName: vi.fn(), idFromString: vi.fn(), get: vi.fn() },
   } as unknown as Cloudflare.Env
   const call = (path: string) => {
     const request = new Request(`https://example.test${path}`)
@@ -142,7 +139,7 @@ describe.each(['cloudflare', 'node'] as const)('%s 入口的请求日志与 X-Ro
         )
   }
   it('请求日志只记录 IndexNow 密钥文件模板', async () => {
-    // 当前文件由静态层直接返回，用其他同形文件覆盖进入应用的请求。
+    // 当前文件由前置返回，用其他同形文件覆盖进入应用的请求。
     const info = vi.spyOn(log, 'info')
     try {
       mocks.start.mockResolvedValue(new Response(null, { status: 404 }))
@@ -173,72 +170,27 @@ describe.each(['cloudflare', 'node'] as const)('%s 入口的请求日志与 X-Ro
   })
 })
 
-describe('Cloudflare 入口的项目闸门', () => {
-  it('环境校验失败时钩子仍先执行，其响应按静态响应补安全头', async () => {
-    mocks.checkEnv.mockReturnValue(new Response('Internal Server Error', { status: 500 }))
-    mocks.projectGate.mockReturnValue(Response.redirect('https://example.test/about', 301))
-    const response = await cloudflare.fetch(
-      new Request('https://example.test/zh/about') as Parameters<typeof cloudflare.fetch>[0],
+describe('Cloudflare 主 Worker 的请求编号', () => {
+  const given = '0198c0de-0000-7000-8000-000000000001'
+  const call = (headers: Record<string, string>) => {
+    mocks.checkEnv.mockReturnValue(new Response(null, { status: 204 }))
+    return cloudflare.fetch(
+      new Request('https://example.test/login', { headers }) as Parameters<
+        typeof cloudflare.fetch
+      >[0],
       {} as Cloudflare.Env,
       {} as ExecutionContext,
     )
-    expect(response.status).toBe(301)
-    expect(response.headers.get('location')).toBe('https://example.test/about')
-    expect(mocks.projectGate).toHaveBeenCalledWith(
-      expect.any(Request),
-      expect.objectContaining({ envValid: false }),
-    )
-    assertHeaders(response, true)
-    expect(mocks.start).not.toHaveBeenCalled()
-  })
-})
-
-describe('Cloudflare 入口的爬虫上报', () => {
-  const crawlerRequest = () =>
-    new Request('https://example.test/', {
-      headers: { 'user-agent': 'Mozilla/5.0 (compatible; GPTBot/1.3)' },
-    }) as Parameters<typeof cloudflare.fetch>[0]
-  const env = { PVUV_SITE: 'wtm9aiLj', PVUV_INGEST_TOKEN: 'ingest-token' } as Cloudflare.Env
-
+  }
   it.each([
-    ['500', () => Promise.resolve(new Response('boom', { status: 500 }))],
-    ['超时', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
-  ])('上报 %s 时页面照常 200，上报只在 waitUntil 里', async (_label, reply) => {
-    const send = vi.spyOn(globalThis, 'fetch').mockImplementation(reply)
-    mocks.checkEnv.mockReturnValue(new Response('Internal Server Error', { status: 500 }))
-    mocks.projectGate.mockReturnValue(new Response('<html></html>', { status: 200 }))
-    const pending: Promise<unknown>[] = []
-    const response = await cloudflare.fetch(crawlerRequest(), env, {
-      waitUntil: (promise: Promise<unknown>) => {
-        pending.push(promise)
-      },
-    } as unknown as ExecutionContext)
-    expect(response.status).toBe(200)
-    expect(pending).toHaveLength(1)
-    await expect(Promise.all(pending)).resolves.toBeDefined()
-    expect(send).toHaveBeenCalledWith(
-      'https://api.pvuv.ai/v1/sites/wtm9aiLj/crawler_hits',
-      expect.objectContaining({ method: 'POST' }),
-    )
-    send.mockRestore()
-  })
-
-  it('未配置令牌时不上报', async () => {
-    const send = vi.spyOn(globalThis, 'fetch')
-    mocks.projectGate.mockReturnValue(new Response('<html></html>', { status: 200 }))
-    const pending: Promise<unknown>[] = []
-    const response = await cloudflare.fetch(
-      crawlerRequest(),
-      { PVUV_SITE: 'wtm9aiLj' } as Cloudflare.Env,
-      {
-        waitUntil: (promise: Promise<unknown>) => {
-          pending.push(promise)
-        },
-      } as unknown as ExecutionContext,
-    )
-    expect(response.status).toBe(200)
-    expect(pending).toHaveLength(0)
-    expect(send).not.toHaveBeenCalled()
-    send.mockRestore()
+    ['经前置转来时沿用', { 'x-front-version': 'version=sha', 'x-request-id': given }, given],
+    ['没有经过前置时自己生成', { 'x-request-id': given }, mocks.meta.requestId],
+    [
+      '编号格式不对时自己生成',
+      { 'x-front-version': 'version=sha', 'x-request-id': 'forged' },
+      mocks.meta.requestId,
+    ],
+  ])('%s', async (_, headers, expected) => {
+    expect((await call(headers)).headers.get('x-request-id')).toBe(expected)
   })
 })

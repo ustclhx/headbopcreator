@@ -28,7 +28,7 @@ plugins/<id>/
 | `routes` | `dir` 指定文件路由目录。`mount: ''` 挂到根，非空前缀省略首尾斜杠。例如挂到根时，`routes/app/$slug/example.tsx` 使用 `/app/$slug/example`。 |
 | `entries` | 按扩展点填写 `web`、`worker`、`jobs`、`webNode`、`jobsNode` 的文件路径。 |
 | `signInReturnPaths` | 登录后可以回到的公开页地址前缀，例如 `['/gallery/']`。不带语言前缀，已启用语言自动处理。访客在插件的公开页点了要登录的操作、登录后应回到原页时声明；`/app/` 下的页面本来就能回到，不用写。以 `/` 开头并以 `/` 结尾，不含通配和参数，须对应本插件 `routes` 里的页面，顶层地址不能与核心相同（如 `/api/`、`/admin/`、`/login/`，不分大小写）；与其他插件共用目录时，只声明本插件独占的范围，例如 `/resources/guides/`，不能写成盖住其他启用插件页面的 `/resources/`。写错时生成与 `pnpm check` 报错并说明怎么改。生成器只把启用插件的前缀写进 `plugins.sign-in*.gen.ts`，停用后产物里没有这段地址。 |
-| `bindings` | 用 `web`、`jobs` 分别声明绑定。`kind` 支持 `ai`、`durable_object`、`hyperdrive`、`kv`、`queue`、`r2`、`rate_limit`、`service`、`workflow`。每项填写 `name` 和 `kind`，Durable Object 与 Workflow 还要填导出的 `className`。可降级的绑定可设 `optional: true`。 |
+| `bindings` | 用 `web`、`jobs` 分别声明绑定。`kind` 支持 `ai`、`durable_object`、`hyperdrive`、`kv`、`queue`、`r2`、`service`、`workflow`。每项填写 `name` 和 `kind`，Durable Object 与 Workflow 还要填导出的 `className`。可降级的绑定可设 `optional: true`。 |
 | `secrets` | 声明所需的密钥名称。实际值按环境配置。 |
 | `messages` | 文案目录，例如 `messages`。目录内使用 `<locale>/<feature>.json`。 |
 | `adminMessages` | 后台文案目录，取值固定为 `'messages-admin'`（清单校验，其他值报错；有该目录却没声明时 `pnpm check` 报错）。目录内固定 `en/`、`zh/` 两种语言，与站点开放的语言无关。插件后台页面（`routes/admin/**` 及其引用的模块）从 `@web/paraglide-admin/messages.js` 导入，不用站点文案；`adminNav`、`adminSections`、`adminPending` 的 `label` 写不带参数的后台文案键（字符串，类型检查核对键存在且无参数），由服务端按后台语言取字；`web.ts` 会进公开页的脚本，不导入后台文案（`check-admin-copy` 报错）。 |
@@ -41,7 +41,7 @@ plugins/<id>/
 | 入口 | 扩展点 |
 |---|---|
 | `web` | `appNav` 增加应用区导航（侧栏与顶栏布局共用），同 id 依模板、插件、项目的次序覆盖。`adminNav` 向后台栏目追加页内标签（`section` 只收核心栏目与已登记的插件栏目，写错或写旧分组名时类型检查报错，`pnpm check` 的插件检查报出对应新栏目），栏目内按 `order` 排序，详情页地址不在列表地址之下时用 `matches` 登记路径前缀；`adminSections` 声明插件自己的栏目（`id`、`label`、侧栏位置 `order`），id 先在 web.ts 里用 `declare module '@web/features/plugins/contract.ts' { interface AdminPluginSections { <id>: true } }` 登记，不能与核心栏目或其他插件的栏目同名；栏目里没有标签时不显示。`matches` 与核心后台页面、其他标签的地址或 matches 相同时，`pnpm check` 的插件检查报出是哪个插件的哪条 matches 与谁冲突（运行时该条不生效）。可选 `count` 在后台布局加载时读取，大于 0 时在标签旁显示数量，栏目显示其下各标签数量之和（读取失败不显示）；`count` 要读的模块经 `import()` 加载。`adminPending` 向后台概况「待处理」加项（`id`、`label`、`to`、可选 `visible`、`scope`；`order` 定位置：退款待审 10、投诉待处理 20、作品待审核 30、待本人确认 40），`count(db)` 只在服务端调用，用 `createServerOnlyFn` 包裹并按需 `import()`；缺省 `scope` 为 `'deployment'`（全署共用），声明 `scope: 'site'` 时须同时提供 `countUnassigned(db, knownSites)` 以确保多站批量概况中各站与未归属合计对平。`toolRenderers` 注册对话工具卡片，项目可覆盖。`sitemaps` 声明插件提供的站点地图根路径，由 `robots.txt` 输出完整网址。具名导出 `adminMcpTools` 注册管理员工具。 |
-| `worker` | `fetch(request, env, ctx)` 在网关与 TanStack Start 之前运行。返回 `Response` 即结束，返回 `undefined` 继续请求链。它晚于预渲染静态资源与环境校验，静态页命中时不会调用；必须早于静态页生效的项目规则写在[项目闸门](02-project-structure.md#项目自有扩展文件)。 |
+| `worker` | `fetch(request, env, ctx)` 在网关与 TanStack Start 之前运行。返回 `Response` 即结束，返回 `undefined` 继续请求链。它在主 Worker 的环境校验之后，静态页由前置 Worker 返回时不会调用；必须早于静态页生效的项目规则写在[项目闸门](02-project-structure.md#项目自有扩展文件)。 |
 | `jobs` | `queues` 按基础队列名注册处理器，Cloudflare 同时匹配 `-production` 与（带预发时）`-staging` 后缀。`crons` 使用已有 `heartbeat`、`ten-minute`、`daily` 分组，每个任务必须声明 `safety`：会删除、销毁积分、外部写或群发时写明每轮上限、顺序与时间防护并登记到 [批量任务登记表](bulk-jobs.md)，否则写 `{ kind: 'none', reason }`。`holdSweepers` 按预扣来源注册清理器。 |
 | `webNode` | Node Web 的 `fetch(request)`，采用同样的请求链约定。 |
 | `jobsNode` | 共用 jobs 的队列、Cron 与清理器。`registerWorkflows` 装配 Node 持久任务，可以返回内部 HTTP 路由与停机时停止接收的回调。 |
@@ -94,7 +94,7 @@ Cloudflare 使用声明了 `cloudflare` 的插件。`pnpm build:node` 只打包�
 
 Studio 用 `signInReturnPaths` 声明画廊 `/gallery/`，做同款与举报登录后回到原来的作品。它的 Web 入口通过 `sitemaps` 将 `/sitemap-gallery.xml` 加入 `robots.txt`，通过 `adminMcpTools` 提供 `studio.works.list` 与 `studio.works.moderate`。Cloudflare 与 Node 共用作品和审核业务逻辑，分别接入各自的公开媒体请求链。[插件清单](../plugins/studio/plugin.ts) · [Web 入口](../plugins/studio/src/web/web.ts)
 
-`admin-mcp` 使用 `packages/db` 的 `admin_api_token` 表，启用时应用数据库迁移。Cloudflare web 各环境需配置 `RL_ADMIN_MCP` 限流绑定，默认每分钟 120 次，额度按各环境的绑定配置。Node 用 `plugins['admin-mcp'].rateLimitPerMinute` 调整额度。令牌有效期上限由 `plugins['admin-mcp'].maxTokenDays` 设置，默认 365 天。停用并重新部署后，管理页和 MCP 端点返回 404。[插件清单](../plugins/admin-mcp/plugin.ts)
+`admin-mcp` 使用 `packages/db` 的 `admin_api_token` 表，启用时应用数据库迁移。每个令牌默认每分钟 120 次，两种部署目标都用 `plugins['admin-mcp'].rateLimitPerMinute` 调整。令牌有效期上限由 `plugins['admin-mcp'].maxTokenDays` 设置，默认 365 天。停用并重新部署后，管理页和 MCP 端点返回 404。[插件清单](../plugins/admin-mcp/plugin.ts)
 
 新增或改动 MCP 工具能力时，同一 PR 更新工具的英文 `description`、`params` 中每个输入参数的说明，以及[管理员 MCP 工具表](./admin-mcp.md#工具与权限)中的工具名、scope 和参数。无参数的工具声明 `params: {}`。
 

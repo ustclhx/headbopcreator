@@ -34,11 +34,7 @@ export const webEnvSchema = envSchema.omit({ PAYMENT_MODE: true }).extend({
   PVUV_INGEST_TOKEN: z.string().optional(),
   EMAIL_QUEUE: bindingWith<Cloudflare.Env['EMAIL_QUEUE']>('send'),
   CACHE: bindingWith<Cloudflare.Env['CACHE']>('get', 'put', 'delete'),
-  RL_AUTH: bindingWith<Cloudflare.Env['RL_AUTH']>('limit'),
-  RL_AI: bindingWith<Cloudflare.Env['RL_AI']>('limit'),
-  RL_API: templateConfig.features.publicApi
-    ? bindingWith<Cloudflare.Env['RL_API']>('limit')
-    : bindingWith<Cloudflare.Env['RL_API']>('limit').optional(),
+  RATE_LIMITER: bindingWith<Cloudflare.Env['RATE_LIMITER']>('idFromName', 'idFromString', 'get'),
 })
 
 /**

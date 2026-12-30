@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { CREDIT_PACKS } from '@headbopcreator/billing'
 import { expect, test } from '@playwright/test'
 import templateConfig from '../../../template.config.ts'
-import { INDEXNOW_KEY } from '../src/features/headbop/content.ts'
+import { INDEXNOW_KEY } from '../src/features/headbop/indexnow-key.ts'
 import { fixtureDb, hydrated, loginOtp, message, register, simulateClientIp } from './fixtures.ts'
 import { localePath, otherLocales } from './locales.ts'
+import { routePricing, SUBSCRIPTION_CATALOG } from './pricing-catalog.ts'
 import { stubTurnstile } from './turnstile.ts'
 
 test('默认公开页面 head 不加载 PostHog 或 Cloudflare beacon，保留首屏主题脚本', async ({
@@ -16,7 +17,9 @@ test('默认公开页面 head 不加载 PostHog 或 Cloudflare beacon，保留�
   })
   // 带前缀的地址只取实际启用的语言（关多语言时其他前缀返回 404）
   const prefixed = otherLocales.slice(0, 1).map((locale) => localePath(locale, '/pricing'))
-  for (const pathname of ['/', '/pricing', ...prefixed, '/legal/privacy']) {
+  // 关闭计费的项目没有定价页
+  const pricing = templateConfig.billing.enabled ? ['/pricing', ...prefixed] : []
+  for (const pathname of ['/', ...pricing, '/legal/privacy']) {
     const response = await page.goto(pathname)
     expect(response?.status()).toBe(200)
     await expect(page.locator('head script[src*="posthog"]')).toHaveCount(0)
@@ -107,7 +110,10 @@ test('答案页结论置顶并输出 FAQ 结构化数据，进入站点地图', 
 })
 
 test('定价页有站点导航，CTA 未登录经登录页；首页 CTA 到注册；404 有回导航', async ({ page }) => {
-  await page.goto('/pricing')
+  // 固定的有订阅目录：购买入口必须出现，不取决于本地库里有什么
+  await routePricing(page, () => SUBSCRIPTION_CATALOG)
+  // 关闭计费的项目没有定价页，直接看首页
+  await page.goto(templateConfig.billing.enabled ? '/pricing' : '/')
   await expect(page.locator('header nav')).toBeVisible()
   await expect(page.locator('footer')).toBeVisible()
   // 定价页的购买入口是 /buy?plan=<积分包>（features/headbop/buy.ts）；离线 suite 没有支付密钥不渲染购买链接，

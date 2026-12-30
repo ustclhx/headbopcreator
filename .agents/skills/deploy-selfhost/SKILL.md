@@ -7,6 +7,8 @@ description: 为本 SaaS 模板准备或部署自托管环境，沿主机接入/
 
 先在项目根完整阅读 `deploy/selfhost/README.md`、`deploy/selfhost/OPERATIONS.md` 与 `docs/runbooks/selfhost-{init,release,deploy,proxy}.md`；涉及备份恢复再读 `selfhost-backup.md`、`selfhost-backup-retention.md`、`selfhost-replica.md`、`selfhost-restore.md`。技能输入可提供 `--host <明确user@host>`、`--dir </srv或/opt绝对路径>`、`--sha <完整40位SHA>`、`--domain <主机名>`、`--admin-email <邮箱>`；不是新建 shell CLI，最终使用现有脚本参数。邮箱只走受限配置，不进入报告。
 
+自托管的访客经反向代理直接到 `web` 服务，没有 Cloudflare 上的前置 Worker：`apps/web/wrangler.front.jsonc`、运行位置与 `apps/web/src/front/project.ts` 的钩子都不生效，跳转、按域名选页、爬虫上报等规则写在反向代理或自己的入口里。
+
 ## 1. 默认只读预检
 
 新站首次部署：准备新环境之前，先按 [docs/runbooks/launch-gate.md](../../../docs/runbooks/launch-gate.md) 确认本地 Demo 已验收，再往下做。
@@ -60,9 +62,9 @@ python3 deploy/selfhost/release/bundle.py build --source . --sha <full-main-sha>
 ## 3. 获授权后初始化与配置
 
 1. 明确空白目标主机才运行同bundle `sudo bash ./init-server.sh --dir <dir>`。脚本不部署、不生成真实secret、不签发证书；重复执行验证托管版本/hash/权限，不覆盖配置。已有数据/容器/防火墙/监听冲突即停止；中断后不删state重试，交操作员审阅。
-2. 目标目录0700、`.env`0600：从同bundle example填写APP_URL/domain、公开ID与file secret路径；根据 `secrets.example` 用独立单文件secret、0600与精确UID/ACL（PG/backup999，应用1000，代理10001）。已发布bundle实际装配的可选secret通过 Node env支持的 `_FILE` 与受审Compose挂载；基础Compose不包含所有可选集成。读 `packages/config/src/node-schema.ts` 与 `compose.yaml` 核对每项，不能认为填写.env即可加载。现有基础bundle未装配 SMTP、支付/AI 和 BOOTSTRAP_ADMIN_EMAILS；deploy.py 只接受bundle固定白名单内的Compose文件，任意本机override会被拒绝。需要这些集成时停在配置缺口，交发布负责人在项目源码完成显式env/secret装配、必要的受审白名单扩展与验证，发布新SHA集合/bundle后再继续；不能修改已发布bundle或绕过门。
+2. 目标目录0700、`.env`0600：从同bundle example填写APP_URL/domain、公开ID与file secret路径；根据 `secrets.example` 用独立单文件secret、0600与精确UID/ACL（PG/backup999，应用1000，代理10001）。已发布bundle实际装配的可选secret通过 Node env支持的 `_FILE` 与受审Compose挂载；基础Compose不包含所有可选集成。读 `packages/config/src/node-schema.ts` 与 `compose.yaml` 核对每项，不能认为填写.env即可加载。现有基础bundle未装配 SMTP、支付/AI；deploy.py 只接受bundle固定白名单内的Compose文件，任意本机override会被拒绝。需要这些集成时停在配置缺口，交发布负责人在项目源码完成显式env/secret装配、必要的受审白名单扩展与验证，发布新SHA集合/bundle后再继续；不能修改已发布bundle或绕过门。
 3. PG app/migrator URL均verify-full；CA/私钥按服务隔离，PG不接受非TLS TCP。只读账号不分给应用。Valkey不跨公网暴露。外部代理使用 `compose.proxy.yaml`、专用ingress和精确TRUSTED_PROXY_CIDRS，覆盖不可信转发头，不接data网络。
-4. 外部应用S3或可选object-storage/backup/replica明确列入清单才加载对应Compose/env；核对S3 HTTPS、应用域CORS、容量与独立身份，不把备份secret给web/jobs。BOOTSTRAP_ADMIN_EMAILS需要发布材料明确装配为web受限配置；它不在当前Node `_FILE` 允许列表，不能臆造同名 `_FILE`。未装配时管理员验收阻塞，不能用改库替代。已验证未封禁账号才提升，移除不自动撤权。
+4. 外部应用S3或可选object-storage/backup/replica明确列入清单才加载对应Compose/env；核对S3 HTTPS、应用域CORS、容量与独立身份，不把备份secret给web/jobs。BOOTSTRAP_ADMIN_EMAILS 与应急用的 ADMIN_STEP_UP_RESCUE 由基础Compose只传给web，在 `.env` 填写，留空等同没设置，改后重新创建web容器；它们不在当前Node `_FILE` 允许列表，不能臆造同名 `_FILE`。旧bundle的Compose没有这两行时先发布新版本，不能用改库替代。已验证未封禁账号才提升，移除不自动撤权。
 
 ### 外部应用 S3/R2
 

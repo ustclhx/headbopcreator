@@ -1,13 +1,10 @@
 import { env } from 'cloudflare:workers'
 import { createDb } from '@headbopcreator/db'
-import {
-  createCloudflareBackgroundTasks,
-  createCloudflareRateLimiter,
-} from '@headbopcreator/platform/cloudflare'
+import { createCloudflareBackgroundTasks } from '@headbopcreator/platform/cloudflare'
 import { registerAiChatSuite } from './fixtures/ai-chat.suite.ts'
 
 registerAiChatSuite(createDb(env.HYPERDRIVE), {
-  rateLimiter: createCloudflareRateLimiter({ RL_AI: { limit: async () => ({ success: true }) } }),
+  rateLimiter: { limit: async () => ({ success: true }) },
   background: () => {
     const promises: Promise<unknown>[] = []
     return {

@@ -1,6 +1,6 @@
 import { plausibleSite, pvuvSite } from '@headbopcreator/config'
 import { AppError, toErrorResponse } from '@headbopcreator/shared'
-import { log, withLogContext } from '@headbopcreator/shared/log'
+import { log, redactConsoleErrors, withLogContext } from '@headbopcreator/shared/log'
 import { createStartHandler } from '@tanstack/react-start/server'
 import { gateAdminRequest } from './features/admin/gate.ts'
 import {
@@ -12,7 +12,7 @@ import { gateLocaleRequest } from './features/i18n/gate.ts'
 import { localizeRequest } from './features/i18n/request.server.ts'
 import { runPluginFetch } from './features/plugins/extensions.ts'
 import { requestLogPath } from './features/seo/indexnow-key.ts'
-import { markNoindex } from './features/seo/private-paths.ts'
+import { isPrivateRoute, localizedPrivatePaths } from './features/seo/private-paths.ts'
 import { requestWebRuntime } from './node/request-runtime.ts'
 import nodePlugins from './plugins.node-server.gen.ts'
 import { withSecurityNonce } from './security-context.server.ts'
@@ -26,10 +26,15 @@ import { guardServerFnPath } from './server/server-fn-guard.ts'
 import { isStaticFile, missingStaticFile } from './server/static-files.ts'
 import { templateConfig } from './server/template-config.ts'
 
+// 框架与第三方库直接写到控制台的异常也按结构化日志的规则脱敏
+redactConsoleErrors()
+
 // Router 已把 loader 错误转换为匹配状态，需在 SSR 响应前沿用 CF 的采集点。
 const startHandler = guardServerFnPath(
   createStartHandler((context) => renderPage(context, captureServerError)),
 )
+
+const PRIVATE_ROUTES = localizedPrivatePaths(templateConfig.i18n)
 
 export default {
   async fetch(request: Request): Promise<Response> {
@@ -78,17 +83,17 @@ export default {
           }),
       ),
     )
+    const { protocol, pathname } = new URL(request.url)
     const headers = withSecurityHeaders(response.headers, {
-      https: new URL(request.url).protocol === 'https:',
+      https: protocol === 'https:',
+      noindex: isPrivateRoute(pathname, PRIVATE_ROUTES),
       nonce,
-      sentryDsn: process.env.SENTRY_DSN,
       analyticsOrigin: plausibleSite(templateConfig.features.analytics, process.env)?.origin,
       clarity: Boolean(templateConfig.analytics.clarityProjectId.trim()),
       pvuv: pvuvSite(templateConfig.features.analytics, process.env) !== null,
       storageOrigin: process.env.S3_ENDPOINT,
     })
     headers.set('x-request-id', runtime.requestMeta.requestId)
-    markNoindex(headers, new URL(request.url).pathname)
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,

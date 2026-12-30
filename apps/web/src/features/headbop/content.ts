@@ -842,6 +842,3 @@ export function sitePage(path: string): SitePage {
   if (!page) throw new Error(`Unknown site page: ${path}`)
   return page
 }
-
-/** IndexNow 密钥：协议要求公开，静态文件 /<key>.txt 的内容等于它 */
-export const INDEXNOW_KEY = '3c05bc8e357d3ac7b3f3a467a5385718'

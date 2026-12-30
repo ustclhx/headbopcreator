@@ -95,7 +95,7 @@ CLI 参数，键排序、列表去重保序，不包含输出目录）和 `migra
 用已生成副本再次生成时，会重新记录当前源状态，不继承旧记录。
 同一源与参数的生成文件列表、内容和权限保持一致；普通文件为 0644、可执行文件和目录为 0755。
 Hyperdrive / KV 的部署 ID 使用可识别的占位值，AI Gateway / R2 账号标识保持为空，由部署资源解析补齐。
-生成器根据项目名分配限流号段，在 web 与 jobs 的顶层与各环境配置中为每个限流绑定分配不同的 ID。
+限流的计数 Worker（`apps/web/wrangler.limiter.jsonc`）随项目改名，与主 Worker 的绑定保持一致；随发布自动创建，不用填 ID。
 Queue 名会同步到 jobs 消费者与测试。
 FILES 桶按项目改名，R2_FILES_BUCKET 与绑定保持一致；文本模式也保留文件清理 Cron 所需的 FILES 桶。
 清单按 AI、支付、OAuth 与 Turnstile 开关列出资源与密钥，并按启用的插件列出所需绑定与密钥。
@@ -147,7 +147,7 @@ AI 关闭且积分模块可按需保留。仅清空支付 Provider 列表时 bil
 
 1. 为 web 配置可选 `BOOTSTRAP_ADMIN_EMAILS`：线上使用 Worker secret（在 apps/web 执行
    `pnpm exec wrangler secret put BOOTSTRAP_ADMIN_EMAILS --env production`，通过 stdin 录入）；
-   本地填 `apps/web/.dev.vars`。逗号分隔，去除两侧空白并忽略大小写；模板保持空值。
+   自托管填部署目录的 `.env`；本地填 `apps/web/.dev.vars`。逗号分隔，去除两侧空白并忽略大小写；模板保持空值。
 2. 用名单账号登录。邮箱必须已验证且账号未封禁；用 Google 登录且Google 返回 `email_verified=true`，且邮箱是 `@gmail.com` / `@googlemail.com`，或 ID token 的 `hd`（Workspace 托管域）与邮箱域名一致时可直接提升；
    其他账号（邮箱密码、GitHub、非 Gmail 且没有匹配托管域的 Google 账号）先在「个人资料与安全」页完成验证（站点须已接通实际发信），再访问后台。已有账号重新登录也会检查并提升。
 3. 在 `/admin/models` 创建模型，然后到 `/admin/billing/plans` 为用户生效套餐（新用户通常为 free）
@@ -165,7 +165,7 @@ AI 关闭且积分模块可按需保留。仅清空支付 Provider 列表时 bil
 
 ## Cloudflare 部署
 
-新项目线上只有正式环境。顺序是：本地演示验收通过（[上线卡点](runbooks/launch-gate.md) §0）→ 首次创建正式资源 →
+新项目线上只有正式环境。顺序是：三份独立 Demo 方案合并定稿 → 交项目协调者排期，按定稿开发本地 Demo → 本地演示验收通过（都见[上线卡点](runbooks/launch-gate.md) §0）→ 首次创建正式资源 →
 在 `RELEASE_PHASE=testing` 下首次正式发布 → 按「正式环境首次上线核对」逐条核对 → 改为 `live`。
 
 1. 在项目根目录先运行只读计划。将目标账号的 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID` 提供给当前进程。
@@ -180,9 +180,12 @@ AI 关闭且积分模块可按需保留。仅清空支付 Provider 列表时 bil
 
 2. 按 [production-neon](runbooks/production-neon.md) 建库、受限角色与两个 Hyperdrive 配置（§2–§3a）。核对计划后，
    由维护者在本机用有写权限的令牌运行 `pnpm deploy:resources --env production --apply --allow-production`
-   创建缺失的 KV、R2 桶和队列；提供 `HYPERDRIVE_APP_URL` 并加 `--create-hyperdrive` 时一并创建 Hyperdrive。
+   创建缺失的 KV、R2 桶和队列；启用了第三方登录的，先在 `apps/web` 目录用 `wrangler secret put <名称> --env production`
+   录入它的密钥，命令在创建前会核对名称，缺了就停下。提供 `HYPERDRIVE_APP_URL` 并加 `--create-hyperdrive` 时一并创建 Hyperdrive。
    正式发布流水线只查找、不创建，缺资源会在构建前失败。
-   在 `env.production` 填写 `APP_URL`、自定义域名的 `routes`，以及所选功能需要的 `TURNSTILE_SITE_KEY` 和 `AI_GATEWAY_ID`。
+   在 `apps/web/wrangler.jsonc` 的 `env.production` 填写 `APP_URL`、所选功能需要的 `TURNSTILE_SITE_KEY` 和 `AI_GATEWAY_ID`，
+   以及主 Worker 的运行位置 `placement`：按数据库所在地区从 `scripts/deploy/placement-regions.json` 取，表里没有该地区时先按 [主 Worker 的运行位置](07-infrastructure.md) 实测，占位值不改会在发布前停下。
+   自定义域名的 `routes` 填在 `apps/web/wrangler.front.jsonc` 的 `env.production`。
    [Hyperdrive](https://developers.cloudflare.com/hyperdrive/get-started/) ·
    [Hyperdrive 创建权限](https://developers.cloudflare.com/api/resources/hyperdrive/subresources/configs/methods/create/) ·
    [自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) ·
@@ -191,8 +194,8 @@ AI 关闭且积分模块可按需保留。仅清空支付 Provider 列表时 bil
 
 3. 在 GitHub `production` environment 配置项目的部署和迁移凭据（`PROJECT_SETUP.md` 列出名称），流水线令牌只需读取资源。
    上线前定好生产主域：核对 `apps/web/wrangler.jsonc` 生产段 `vars.APP_URL` 是 `https://<生产主域>`（生成时按 `--domain` 写入，
-   主域不同就改）；把生产段 `routes` 的 `configure-production-domain.invalid` 改为生产主域并保留 `custom_domain: true`
-   （需要 www 跳转时可再加对应的裸域或 www 一条）；把 `.github/workflows/deploy-production.yml` 的 `PRODUCTION_URL` 改为同一个
+   主域不同就改）；把 `apps/web/wrangler.front.jsonc` 生产段 `routes` 的 `configure-production-domain.invalid` 改为生产主域并保留 `custom_domain: true`
+   （裸域、www 或其他自有域名可以各加一条；`apps/web/wrangler.jsonc` 不写 `routes`）；把 `.github/workflows/deploy-production.yml` 的 `PRODUCTION_URL` 改为同一个
    `https://<生产主域>`。两处地址都要逐字写成 `https://<小写主机名>`，不带末尾斜杠、端口、路径、问号、井号或末尾点；`routes` 的域名同样小写、
    不带末尾点。生产发布第一步（`scripts/production/check-production-domain.mjs`）会检查，不合格会在迁移前失败并给出应写成的样子。
    按 `PROJECT_SETUP.md` 分别配置 web 和 jobs 的 Worker secrets、`SENTRY_DSN` 与发件设置。
@@ -207,10 +210,6 @@ AI 关闭且积分模块可按需保留。仅清空支付 Provider 列表时 bil
    「正式环境首次上线核对」逐条核对，全部通过后改为 `live`。发布与回滚见 [production-neon §7](runbooks/production-neon.md#7-发布与回滚)
    与 [基础设施文档](07-infrastructure.md) §5。
 
-限流 ID 使用 `10000–999999` 中以项目名哈希选出的连续 100 个整数。
-同一 Cloudflare 账号内的项目仍可能选中同一号段。部署前可按 `PROJECT_SETUP.md` 登记并核对各项目的号段。
-[Cloudflare Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)（2026-11-26 核对）
-
 上线前按 [成本基线](runbooks/production-neon.md#4-项目设置与预算) 配置：Neon 0.25–1 CU、production reduced Cron、扫描路径 WAF 规则，且不做高频健康轮询。
 
 
@@ -222,7 +221,17 @@ AI 关闭且积分模块可按需保留。仅清空支付 Provider 列表时 bil
 
 自动接入不可用时，按清单在 GSC 验证网域、在 Bing 从 GSC 导入或手工验证，再核对两边都收到了本站的 `/sitemap.xml`。Plausible 和 pvuv 也有后台操作指引。 [增长接入手册](runbooks/growth-provision.md) · [Google 网域验证](https://support.google.com/webmasters/answer/9008080?hl=en) · [Bing 添加与验证](https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b)（2026-12-02 核对）
 
-新站放开收录或对外发布前，按[新站上线卡点](runbooks/launch-gate.md)逐条核对（先做本地 Demo、验收通过后再上生产）。
+新站放开收录或对外发布前，按[新站上线卡点](runbooks/launch-gate.md)逐条核对（先由三个模型各出一份 Demo 方案并经主人定稿，交项目协调者排期后再按定稿做本地 Demo，验收通过后才上生产）。
+
+### 更新日志页
+
+长期变现站与后续新首站必须有公开的 `/changelog`，让访客和 AI 看到产品一直在更新。模板不默认带这一页，用现有内容和 `new-static-page` 技能加：
+
+1. 在 `apps/web/content-collections.ts` 照 `legal` 的写法加一个 `changelog` 集合，每种语言一份 `apps/web/content/changelog/<语言>/index.mdx`，写明标题、描述和 `updatedAt`；按日期倒序，一次更新一小节。
+2. 按 `new-static-page` 技能加 `/changelog` 页面：在 `apps/web/src/features/seo/pages.project.ts` 登记（`titleMain`、`parent: '/'`、`lastmod` 取 `updatedAt`），它就会进站点地图和 `llms.txt`；把 `/changelog` 加进 `apps/web/src/features/marketing/prerender.ts` 的预渲染范围，页脚放一个链接。
+3. 只写真实发生过、用户感觉得到的更新，写清日期和变化；没有更新就不写，不补编历史。
+
+同时在 `template.config.ts` 的 `app.sameAs` 填官方社媒、GitHub 等主页的完整网址，见[上线卡点 §1](runbooks/launch-gate.md#1-爬虫与搜索全链路)。
 
 ## 采纳模板更新
 
@@ -246,10 +255,25 @@ node /tmp/template/scripts/template-sync.mjs sync --project . --to template-v0.3
 同步过程：
 
 1. 用基准提交和目标提交各自的生成器，按记录的参数各生成一份副本。已记录的插件选择也参与重建，未启用插件的源码照常合并。支持格式化的生成器也会格式化同步参照。旧版基准保留当时的生成结果，因此首次同步到支持格式化的版本会带入格式调整，可能与项目同一行的修改重叠。
-2. 在同步分支上逐个文件做三方合并。迁移目录、`.template-base.json`、`PROJECT_SETUP.md`、`pnpm-lock.yaml` 和项目自有的 `docs/growth-sources.md` 不参与合并。项目自有扩展只在首次生成或由模板新增时交付，生成时同步改名，之后由项目自行维护。模板删除的文件不会从项目中删除，只在报告中列出。
+2. 在同步分支上逐个文件做三方合并。迁移目录、`.template-base.json`、`PROJECT_SETUP.md`、`pnpm-lock.yaml` 和项目自有的 `docs/growth-sources.md` 不参与合并。项目自有扩展只在首次生成或由模板新增时交付，生成时同步改名，之后由项目自行维护。模板删除的文件不会从项目中删除，只在报告中列出（没改过的旧闸门除外，见下文）。
 3. 模板新增的迁移追加到项目迁移序列末尾，见 [迁移约定](02-project-structure.md#4-编码约定)。模板改动或删除了已发布的迁移时，同步停止。
 4. 任一 `package.json` 有变化时，先 `pnpm install --no-frozen-lockfile` 重新解析锁文件，再用 `--frozen-lockfile` 确认；随后检查 `drizzle-kit generate` 无变化，再运行 `pnpm typecheck` 和 `pnpm test`。工具以 CI 模式、清除数据库连接串运行测试，只验单元测试。同步后要在本地跑集成测试时，按[本地集成测试数据库](02-project-structure.md#5-本地集成测试数据库)为同步目录准备空的隔离库。
 5. 全部通过后，在同步分支上提交基准记录的更新。工具不会推送，也不会合并。
+
+**首次同步到带前置 Worker 的版本**（Cloudflare 项目，`scripts/template-sync/front.mjs`）：合并前先把项目写在主 Worker（`apps/web/wrangler.jsonc`）各环境的 `routes`
+连注释搬到前置（`apps/web/wrangler.front.jsonc`），主配置里不再保留；前置绑定改成项目实际的主 Worker 名称，`account_id` 一并带上。主 Worker 的 `workers_dev`、`preview_urls` 一律改为 `false`，原来开着的会写进报告；`placement` 写过的保留。以后的同步按普通合并保留前置里项目写的值。写入中途失败时停在同步分支、不还原任何文件，原分支不变；按打印的步骤恢复后重跑。
+
+只自动搬一种写法：`env.staging`、`env.production` 的 `routes`，每条都是 `{ "pattern": "<主机名>", "custom_domain": true }`。下面几种在建同步分支之前一次列全并停下，不改任何文件，按提示改好、提交后重跑：
+
+- 顶层写了 `routes`，或任何一层写了 `route`；
+- `routes` 里有普通路由（带路径、通配符、`zone_name` 等）；
+- 有 staging、production 以外的环境，或缺少模板带的环境；
+- 项目已有自己的 `apps/web/wrangler.front.jsonc`；
+- 搬完核对不符，例如 `AUTH_NEAR_DB` 绑定与 `placement` 的地区并存（在该环境写 `"placement": { "mode": "off" }`，保留绑定，提交后重跑）。
+
+没有真实域名的环境（如预发还在用 `workers.dev`）保留占位值，报告的「注意」会列出，切换前要填。
+项目已有自己的 `apps/web/src/front/project.ts` 时内容不变。旧闸门 `apps/web/src/server/project-gate.ts` 没改过的自动删除，这是删除文件的唯一例外；改过的列为冲突「需人工迁移」：
+把规则搬到 `apps/web/src/front/project.ts`、删除旧文件并提交后重跑。
 
 如果旧项目的自有扩展仍引用模板作用域，例如 `fonts.project.ts` 中的字体类型导入，
 同步会保留该文件，需在项目里将引用改为自己的作用域。

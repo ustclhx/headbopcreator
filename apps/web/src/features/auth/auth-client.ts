@@ -8,7 +8,6 @@ import {
   twoFactorClient,
 } from 'better-auth/client/plugins'
 import { forgetSignedIn } from '../i18n/home-locale.ts'
-import { hasControlChar, signInDestination } from './sign-in-destination.ts'
 
 /**
  * 浏览器端的 Better Auth 客户端（接口挂在同源的 /api/auth/*）。
@@ -84,21 +83,6 @@ export function renewSession(now = Date.now()): void {
       }
     })
     .catch(() => {})
-}
-
-/** 回到应用区、帐户页或插件公开页时接回登录页地址末尾的片段（#…）；片段不放进 redirect 查询参数 */
-export function signInCallbackURL() {
-  const destination = signInDestination(window.location.search)
-  const hash = window.location.hash ?? ''
-  if (
-    hash.length > 1 &&
-    hash.startsWith('#') &&
-    !hasControlChar(hash) &&
-    !destination.startsWith('/accept-invitation?') &&
-    !destination.includes('#')
-  )
-    return `${destination}${hash}`
-  return destination
 }
 
 /**
