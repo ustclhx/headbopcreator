@@ -174,13 +174,16 @@ test('站内进入时读取失败：读屏能听到失败提示，键盘重试�
   let online = false
   await page.clock.install()
   await routePricing(page, () => (online ? catalogOf(kind) : undefined))
-  await page.goto(localePath(locale, '/blog'))
+  await page.goto(localePath(locale, '/'))
   await hydrated(page)
-  await page.evaluate(() => Object.assign(window, { sameDocument: true }))
-  await page
-    .locator(`a[href="${localePath(locale, '/pricing')}"]:visible`)
-    .first()
-    .click()
+  // 页头的定价链接在有的项目里是普通链接、点击即整页打开，博客也可能关闭；站内进入由路由切换地址，不依赖项目的链接写法
+  await page.evaluate(
+    (path) => {
+      Object.assign(window, { sameDocument: true })
+      window.history.pushState({}, '', path)
+    },
+    localePath(locale, '/pricing'),
+  )
   const status = page.locator('[data-pricing-state] > [role="status"]')
   await expect(status).toHaveText(message('pricing_page_loading', locale))
   // 状态区从加载到失败是同一个元素，只换文字，读屏才会播报

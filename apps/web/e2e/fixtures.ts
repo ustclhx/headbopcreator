@@ -402,10 +402,10 @@ export async function register(page: Page, email: string, name = 'Workspace Owne
 }
 export async function login(page: Page, email: string, path = '/login') {
   if (!templateConfig.auth.emailPassword) {
-    // 登录页不会把已登录的人送走：按登录页的 redirect 参数（没有时进应用区）直接打开目标页
+    // 登录页不会把已登录的人送走：按登录页的 redirect 参数（没有时进应用区）和页内位置直接打开目标页
     await sessionWithoutForm(page, 'sign-in', email, '')
-    const target = new URL(path, 'http://localhost').searchParams.get('redirect') ?? '/app'
-    await page.goto(target)
+    const { searchParams, hash } = new URL(path, 'http://localhost')
+    await page.goto(`${searchParams.get('redirect') ?? '/app'}${hash}`)
     await expect(page).not.toHaveURL(/\/login(?:\?|$)/)
     return
   }
