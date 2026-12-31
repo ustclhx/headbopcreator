@@ -42,7 +42,7 @@ function AccountPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-semibold text-heading-lg">{ACCOUNT_COPY.heading}</h1>
         <Button asChild variant="ghost" size="sm">
-          <Link to="/app">{m.marketing_not_found_home()}</Link>
+          <Link to="/">{m.marketing_not_found_home()}</Link>
         </Button>
       </div>
       <ProfileSection user={user} />
