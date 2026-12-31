@@ -8,7 +8,7 @@ const trackPvuvEvent = vi.hoisted(() => vi.fn())
 const sendVerificationEmail = vi.hoisted(() => vi.fn())
 const accountAuthClient = vi.hoisted(() => vi.fn(() => ({ sendVerificationEmail })))
 vi.mock('../../analytics/track.ts', () => ({ trackPvuvEvent, preparePvuvEvents: () => {} }))
-vi.mock('./create.functions.ts', () => ({ getHeadbopCreate: vi.fn(async () => ({})) }))
+vi.mock('./create.functions.ts', () => ({ getHeadbopCreate: vi.fn() }))
 vi.mock('../../auth/auth-client.ts', () => ({ accountAuthClient }))
 vi.mock('./photo-prepare.ts', () => ({ preparePhotoForUpload: async (photo: File) => photo }))
 vi.mock('../../referral/share-earn.tsx', () => ({ ShareEarn: () => null }))
@@ -82,6 +82,7 @@ async function generate(view: ReturnType<typeof open>) {
 }
 
 beforeEach(() => {
+  vi.mocked(getHeadbopCreate).mockResolvedValue({ ...PAGE, credits: 0, bonusPending: true })
   URL.createObjectURL = () => 'blob:photo'
   URL.revokeObjectURL = () => {}
 })
@@ -168,23 +169,38 @@ describe('/create 漏斗事件', () => {
     expect(trackPvuvEvent.mock.calls.map(([name]) => name)).not.toContain('paywall_view')
   })
 
-  it('服务端答复余额不足：记余额不足而不是失败，同一次打开只记一次', () => {
-    const funnel = createFunnel()
-    for (const code of ['INSUFFICIENT_CREDITS', 'CREDIT_DEBT'])
-      funnel.fail('video', 'submit', new AiRequestError(code, SECRET, 402), false)
-    expect(trackPvuvEvent.mock.calls).toEqual([
-      ['paywall_view', { mode: 'video', reason: 'insufficient_credits' }],
-    ])
-  })
+  it.each([
+    ['INSUFFICIENT_CREDITS', false, 'insufficient_credits', 2],
+    ['CREDIT_DEBT', true, 'unverified', 1],
+  ])(
+    '服务端答复 %s：重读余额后换掉生成按钮，按读到的状态只记一次',
+    async (code, bonusPending, reason, links) => {
+      network({ submit: refuse(402, code) })
+      // 本页打开后，另一标签页把积分花掉了
+      vi.mocked(getHeadbopCreate).mockResolvedValue({ ...PAGE, credits: 1, bonusPending })
+      const view = open(20, false, !bonusPending)
+      await generate(view)
+      await waitFor(() => expect(trackPvuvEvent).toHaveBeenCalledTimes(3))
+      expect(view.container.querySelectorAll('a[href="/pricing"]')).toHaveLength(links)
+      expect(view.container.querySelectorAll('button[aria-busy]')).toHaveLength(
+        bonusPending ? 1 : 0,
+      )
+      expect(screen.queryByRole('alert')).toBeNull()
+      fireEvent.click(view.video)
+      expect(trackPvuvEvent.mock.calls).toEqual([
+        ...START,
+        ['paywall_view', { mode: 'avatar', reason }],
+      ])
+    },
+  )
 
   it('验证邮箱就能领赠送积分时：余额不足记 unverified，不显示第二个购买链接', () => {
     const view = open(0, false, true)
     fireEvent.click(view.video)
     expect(view.container.querySelectorAll('a[href="/pricing"]')).toHaveLength(1)
-    const funnel = createFunnel()
-    funnel.fail('avatar', 'submit', new AiRequestError('INSUFFICIENT_CREDITS', SECRET, 402), true)
-    const paywall = ['paywall_view', { mode: 'avatar', reason: 'unverified' }]
-    expect(trackPvuvEvent.mock.calls).toEqual([paywall, paywall])
+    expect(trackPvuvEvent.mock.calls).toEqual([
+      ['paywall_view', { mode: 'avatar', reason: 'unverified' }],
+    ])
   })
 
   it('余额够用时不打断生成：照常显示生成按钮，不记余额不足', () => {
@@ -196,7 +212,7 @@ describe('/create 漏斗事件', () => {
 
   it('浏览器断网时等恢复联网再发，只发一次', () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    createFunnel().fail('avatar', 'submit', new AiNetworkError(), false)
+    createFunnel().fail('avatar', 'submit', new AiNetworkError())
     expect(trackPvuvEvent).not.toHaveBeenCalled()
     online.mockReturnValue(true)
     window.dispatchEvent(new Event('online'))
@@ -241,14 +257,13 @@ describe('/create 验证邮箱领积分', () => {
     expect(status()).not.toContain('Failed to fetch')
   })
 
-  it('已在别的标签页验证过：重读余额，提示换成生成按钮', async () => {
-    vi.mocked(getHeadbopCreate).mockResolvedValueOnce({ ...PAGE, credits: 10 })
-    sendVerificationEmail.mockResolvedValue({ error: { code: 'EMAIL_ALREADY_VERIFIED' } })
+  it('已在别处验证过：点按钮只刷新页面，不发信', async () => {
+    vi.mocked(getHeadbopCreate).mockResolvedValue({ ...PAGE, credits: 10 })
     const view = open(0, false, true)
     send(view)
     await waitFor(() => expect(view.container.querySelector('p')?.textContent).toContain('10'))
     expect(status()).toBeUndefined()
-    expect(sendVerificationEmail).toHaveBeenCalledTimes(1)
+    expect(sendVerificationEmail).not.toHaveBeenCalled()
   })
 
   it('验证链接失效后回到本页：说明原因，仍可重新发送', () => {

@@ -22,7 +22,7 @@ import {
   uploadImage,
 } from './client.ts'
 import { getHeadbopCreate } from './create.functions.ts'
-import { createFunnel } from './create-funnel.ts'
+import { createFunnel, isPaywallError } from './create-funnel.ts'
 import {
   AI_CONSENT,
   AI_MODES,
@@ -106,6 +106,18 @@ function CreatePageOpen({ page, initialMode, verifyError }: Props) {
   const [credits, setCredits] = useState(page.credits)
   const [bonusPending, setBonusPending] = useState(page.bonusPending)
   const poller = useRef<{ stop: () => void } | null>(null)
+  // 服务端以余额不足拒收时的模式：重读到余额后才知道该提示购买还是验证邮箱，届时再记事件
+  const refused = useRef<AiMode | null>(null)
+  function applyBalance(balance: Page) {
+    setCredits(balance.credits)
+    setBonusPending(balance.bonusPending)
+    const mode = refused.current
+    if (!mode) return
+    refused.current = null
+    funnel.paywall(mode, balance.bonusPending)
+    // 按钮位置已换成购买或验证的提示，不再重复报「积分不足」
+    if (balance.credits < AI_MODES[mode].credits) setError(null)
+  }
   // 后一轮已预扣时，不用上一轮迟到的余额覆盖它。读取失败时保留本地估算。
   const refreshCredits = useSettledRead(
     async () => {
@@ -114,12 +126,18 @@ function CreatePageOpen({ page, initialMode, verifyError }: Props) {
       return { source, balance }
     },
     ({ source, balance }) => {
-      if (source === poller.current && balance.workspaceId === page.workspaceId) {
-        setCredits(balance.credits)
-        setBonusPending(balance.bonusPending)
-      }
+      if (source === poller.current && balance.workspaceId === page.workspaceId)
+        applyBalance(balance)
     },
   )
+  /** 发验证邮件前重读：可能已在别的设备上验证过，或积分已经够用 */
+  async function stillNeedsVerification() {
+    const balance = await getHeadbopCreate({ data: {} })
+    // 别的标签页换了账号：不动本页状态，照常发送，由服务端拒绝并说明
+    if (balance.workspaceId !== page.workspaceId) return true
+    applyBalance(balance)
+    return balance.bonusPending && balance.credits < config.credits
+  }
   // 已上传的照片不重复上传；提交闸防连点，结果不确定时保留请求键，重试时服务端返回同一个任务
   const uploaded = useRef<{ file: File; id: string } | null>(null)
   const [gate] = useState(createSubmitGate)
@@ -208,7 +226,10 @@ function CreatePageOpen({ page, initialMode, verifyError }: Props) {
       })
     } catch (err) {
       setBusy(false)
-      funnel.fail(mode, stage, err, bonusPending)
+      if (isPaywallError(err)) {
+        refused.current = mode
+        refreshCredits()
+      } else funnel.fail(mode, stage, err)
       if (err instanceof AiRequestError)
         // 照片审核的拦截原因由服务端写好（含未扣积分）
         setError(err.code === 'PHOTO_BLOCKED' && err.message ? err.message : errorText(err.code))
@@ -338,7 +359,7 @@ function CreatePageOpen({ page, initialMode, verifyError }: Props) {
               email={page.email}
               mode={mode}
               linkFailed={verifyError !== undefined}
-              onAlreadyVerified={refreshCredits}
+              stillNeeded={stillNeedsVerification}
             />
           ) : lowCredits ? (
             <p>

@@ -12,6 +12,7 @@ export const getHeadbopCreate = createServerFn({ method: 'GET' })
     const { db, user, workspace } = context
     const [balance, bonusPending] = await Promise.all([
       getCreditBalance(db, workspace.id),
+      // user 由 withSession 每次查库得到，不是会话缓存：别的设备上刚验证过，这里马上读得到。
       // 赠送发到个人空间，在别的空间里验证邮箱也不会让这里的余额变多
       templateConfig.credits.enabled &&
         workspace.id === user.id &&

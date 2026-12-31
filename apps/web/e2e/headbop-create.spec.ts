@@ -81,3 +81,33 @@ test('邮箱未验证的新账号：发验证邮件，点开链接回到 /create
   await expect(balance).toContainText(creditsText(bonus))
   await expect(status).toHaveCount(0)
 })
+
+test('在手机上验证后，电脑上的旧页面再点发送：只刷新余额，不再发信', async ({ page, browser }) => {
+  const bonus = templateConfig.billing.signupBonusCredits
+  test.skip(bonus === 0, 'billing.signupBonusCredits 为 0，无注册赠送')
+  const email = `create-device-${randomUUID()}@example.com`
+  await simulateClientIp(page)
+  await register(page, email)
+  let sends = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/auth/send-verification-email')) sends += 1
+  })
+  await page.goto('/create')
+  await hydrated(page)
+  const send = page.locator('main button[aria-busy="false"]')
+  const status = page.locator('main button[aria-busy] + [role=status]')
+  await send.click()
+  await expect(status).toContainText(email)
+  const phone = await browser.newContext()
+  try {
+    const opened = await phone.newPage()
+    await opened.goto(await emailLink(email))
+    await expect(opened.locator('main h1 + p')).toContainText(creditsText(bonus))
+  } finally {
+    await phone.close()
+  }
+  await send.click()
+  await expect(page.locator('main h1 + p')).toContainText(creditsText(bonus))
+  await expect(status).toHaveCount(0)
+  expect(sends).toBe(1)
+})

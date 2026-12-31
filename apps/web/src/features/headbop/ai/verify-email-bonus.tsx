@@ -19,15 +19,15 @@ export function VerifyEmailBonus({
   email,
   mode,
   linkFailed,
-  onAlreadyVerified,
+  stillNeeded,
 }: {
   /** 页面加载时的用户：另一标签页换了账号时服务端拒绝（@headbopcreator/auth/account-user） */
   userId: string
   email: string
   mode: AiMode
   linkFailed: boolean
-  /** 已在别的标签页验证过：重读余额，本提示随之消失 */
-  onAlreadyVerified: () => void
+  /** 重读服务端状态；返回 false 时页面已更新、本提示随之消失，不发信（发信接口的会话有缓存，拦不住已验证的账号） */
+  stillNeeded: () => Promise<boolean>
 }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(linkFailed ? LINK_FAILED : '')
@@ -38,12 +38,12 @@ export function VerifyEmailBonus({
     setBusy(true)
     setMessage('')
     try {
+      if (!(await stillNeeded())) return
       const { error } = await accountAuthClient(userId).sendVerificationEmail({
         email,
         callbackURL: loginHref(locale, `/create?mode=${mode}`),
       })
       if (!mounted.current) return
-      if (error?.code === 'EMAIL_ALREADY_VERIFIED') return onAlreadyVerified()
       setMessage(
         error
           ? (knownErrorMessage(error.code, locale) ?? SEND_FAILED)

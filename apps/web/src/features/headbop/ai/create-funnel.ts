@@ -35,6 +35,11 @@ export function generateFailReason(error: unknown): GenerateFailReason {
   return error instanceof Error && error.message.startsWith('AI_') ? 'server_error' : 'unknown'
 }
 
+/** 服务端以余额不足拒收：页面重读余额后按结果记 paywall，不算生成失败 */
+export function isPaywallError(error: unknown): boolean {
+  return error instanceof AiRequestError && PAYWALL_CODES.has(error.code)
+}
+
 /** 断网时统计请求同样发不出去（f.js 只在 4 秒后重试一次），等恢复联网再发，否则断网的失败永远看不到 */
 function whenOnline(send: () => void) {
   if (navigator.onLine === false) window.addEventListener('online', send, { once: true })
@@ -55,14 +60,7 @@ export function createFunnel() {
   }
   return {
     paywall,
-    fail(
-      mode: AiMode,
-      stage: CreateFunnelEvents['generate_fail']['stage'],
-      error: unknown,
-      bonusPending: boolean,
-    ) {
-      if (error instanceof AiRequestError && PAYWALL_CODES.has(error.code))
-        return paywall(mode, bonusPending)
+    fail(mode: AiMode, stage: CreateFunnelEvents['generate_fail']['stage'], error: unknown) {
       const reason = generateFailReason(error)
       whenOnline(() => trackPvuvEvent('generate_fail', { mode, stage, reason }))
     },
