@@ -52,7 +52,7 @@ export interface CreateFunnelEvents {
     reason: GenerateFailReason
   }
   task_created: { mode: 'avatar' | 'video' }
-  paywall_view: { mode: 'avatar' | 'video'; reason: 'insufficient_credits' }
+  paywall_view: { mode: 'avatar' | 'video'; reason: 'insufficient_credits' | 'unverified' }
   buy_click: { from: 'create_balance' | 'create_paywall' } | { from: 'pricing'; plan: string }
 }
 

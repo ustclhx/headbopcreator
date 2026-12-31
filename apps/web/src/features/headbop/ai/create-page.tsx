@@ -22,7 +22,7 @@ import {
   uploadImage,
 } from './client.ts'
 import { getHeadbopCreate } from './create.functions.ts'
-import { createFunnel } from './create-funnel.ts'
+import { createFunnel, isPaywallError } from './create-funnel.ts'
 import {
   AI_CONSENT,
   AI_MODES,
@@ -34,6 +34,7 @@ import {
 } from './models.ts'
 import { preparePhotoForUpload } from './photo-prepare.ts'
 import { createSubmitGate } from './submit-gate.ts'
+import { VerifyEmailBonus } from './verify-email-bonus.tsx'
 
 type Page = Awaited<ReturnType<typeof getHeadbopCreate>>
 
@@ -67,7 +68,15 @@ function downloadHref(url: string) {
   return `${url}${url.includes('?') ? '&' : '?'}download=1`
 }
 
-export function HeadbopCreatePage({ page, initialMode }: { page: Page; initialMode: AiMode }) {
+type Props = {
+  page: Page
+  initialMode: AiMode
+  /** 验证邮件里的链接无效或过期时，回到本页带的错误 */
+  verifyError?: string | undefined
+}
+
+export function HeadbopCreatePage(props: Props) {
+  const { page } = props
   if (!AI_OPEN)
     return (
       <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 py-8 sm:py-12">
@@ -81,10 +90,10 @@ export function HeadbopCreatePage({ page, initialMode }: { page: Page; initialMo
         </a>
       </div>
     )
-  return <CreatePageOpen page={page} initialMode={initialMode} />
+  return <CreatePageOpen {...props} />
 }
 
-function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode }) {
+function CreatePageOpen({ page, initialMode, verifyError }: Props) {
   const [mode, setMode] = useState<AiMode>(initialMode)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -95,7 +104,20 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
   const [error, setError] = useState<string | null>(null)
   const [task, setTask] = useState<AiTask | null>(null)
   const [credits, setCredits] = useState(page.credits)
+  const [bonusPending, setBonusPending] = useState(page.bonusPending)
   const poller = useRef<{ stop: () => void } | null>(null)
+  // 服务端以余额不足拒收时的模式：重读到余额后才知道该提示购买还是验证邮箱，届时再记事件
+  const refused = useRef<AiMode | null>(null)
+  function applyBalance(balance: Page) {
+    setCredits(balance.credits)
+    setBonusPending(balance.bonusPending)
+    const mode = refused.current
+    if (!mode) return
+    refused.current = null
+    funnel.paywall(mode, balance.bonusPending)
+    // 按钮位置已换成购买或验证的提示，不再重复报「积分不足」
+    if (balance.credits < AI_MODES[mode].credits) setError(null)
+  }
   // 后一轮已预扣时，不用上一轮迟到的余额覆盖它。读取失败时保留本地估算。
   const refreshCredits = useSettledRead(
     async () => {
@@ -105,9 +127,17 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
     },
     ({ source, balance }) => {
       if (source === poller.current && balance.workspaceId === page.workspaceId)
-        setCredits(balance.credits)
+        applyBalance(balance)
     },
   )
+  /** 发验证邮件前重读：可能已在别的设备上验证过，或积分已经够用 */
+  async function stillNeedsVerification() {
+    const balance = await getHeadbopCreate({ data: {} })
+    // 别的标签页换了账号：不动本页状态，照常发送，由服务端拒绝并说明
+    if (balance.workspaceId !== page.workspaceId) return true
+    applyBalance(balance)
+    return balance.bonusPending && balance.credits < config.credits
+  }
   // 已上传的照片不重复上传；提交闸防连点，结果不确定时保留请求键，重试时服务端返回同一个任务
   const uploaded = useRef<{ file: File; id: string } | null>(null)
   const [gate] = useState(createSubmitGate)
@@ -196,7 +226,10 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
       })
     } catch (err) {
       setBusy(false)
-      funnel.fail(mode, stage, err)
+      if (isPaywallError(err)) {
+        refused.current = mode
+        refreshCredits()
+      } else funnel.fail(mode, stage, err)
       if (err instanceof AiRequestError)
         // 照片审核的拦截原因由服务端写好（含未扣积分）
         setError(err.code === 'PHOTO_BLOCKED' && err.message ? err.message : errorText(err.code))
@@ -210,8 +243,8 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
   // 生成中先扣掉的积分失败会退回，等结束后仍不够才算余额不足
   const paywalled = lowCredits && !running && !page.readOnly
   useEffect(() => {
-    if (paywalled) funnel.paywall(mode)
-  }, [paywalled, mode, funnel])
+    if (paywalled) funnel.paywall(mode, bonusPending)
+  }, [paywalled, mode, bonusPending, funnel])
 
   function useAvatarForVideo() {
     if (!output) return
@@ -320,6 +353,14 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
 
           {page.readOnly ? (
             <p role="status">This account is read-only.</p>
+          ) : lowCredits && bonusPending ? (
+            <VerifyEmailBonus
+              userId={page.userId}
+              email={page.email}
+              mode={mode}
+              linkFailed={verifyError !== undefined}
+              stillNeeded={stillNeedsVerification}
+            />
           ) : lowCredits ? (
             <p>
               Not enough credits.{' '}

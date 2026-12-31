@@ -246,7 +246,7 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 | `generate_start` | 浏览器 | `/create` 发出提交请求；结果由随后的 `task_created`、`generate_fail` 或 `paywall_view` 说明 | `mode` |
 | `generate_fail` | 浏览器 | `/create` 上传失败、提交被拒，或没收到答复 | `mode`；`stage`：`upload` / `submit`；`reason`：见下表 |
 | `task_created` | 浏览器 | `/create` 收到服务端建好的任务 | `mode` |
-| `paywall_view` | 浏览器 | `/create` 显示余额不足，或服务端以余额不足拒收。每次打开页面只记一次；生成途中预扣的积分不算 | `mode`；`reason`：`insufficient_credits` |
+| `paywall_view` | 浏览器 | `/create` 因余额不够显示购买或验证邮箱的提示，或服务端以余额不足拒收。每次打开页面只记一次；生成途中预扣的积分不算 | `mode`；`reason`：`unverified`（邮箱未验证，验证后就能领到注册赠送积分，页面显示验证邮箱的提示）/ `insufficient_credits`（其余余额不足） |
 | `buy_click` | 浏览器 | 点击 `/create` 的两处购买链接，或 `/pricing` 某一档的 Buy | `from`：`create_balance`（顶部余额旁）/ `create_paywall`（按钮位置）/ `pricing`；`plan`（套餐键，只有 `pricing` 带） |
 | `checkout_fail` | web | 结账会话没建成（`checkoutCustomer`，`/buy` 与账单页共用），或 `/buy` 在结账之前失败（`reportBuyFail`） | `reason`：`price_unavailable` / `catalog_unavailable` / `provider_unavailable` / `account_restricted` / `session_failed`；`plan`（库里有这一档才带） |
 
@@ -260,7 +260,7 @@ pvuv 的浏览器脚本看不到不执行脚本的 AI 助手和搜索引擎爬�
 | `rate_limited` / `storage_full` / `read_only` / `terms_outdated` / `signed_out` / `ai_unavailable` | 限流 / 存储已满 / 账号只读 / 条款已更新 / 登录失效 / AI 关闭 |
 | `server_error` / `rejected` / `unknown` | 服务端出错 / 其他拒收 / 浏览器内的其他错误 |
 
-`/create` 的事件不含任务的最终结果，成功与失败看数据库的任务记录。`/pricing` 与 `/create` 都会发 `paywall_view`，按 `reason` 区分：只有余额不足带 `reason`。点击用 `buy_click` 而不是 `checkout_start`，后者在 pvuv 里只表示结账会话已建好。
+`/create` 的事件不含任务的最终结果，成功与失败看数据库的任务记录。`/pricing` 与 `/create` 都会发 `paywall_view`，按 `reason` 区分：只有 `/create` 的带 `reason`。点击用 `buy_click` 而不是 `checkout_start`，后者在 pvuv 里只表示结账会话已建好。
 
 浏览器事件经 `trackPvuvEvent`（`apps/web/src/features/analytics/track.ts`）进 `f.js` 的队列，门禁与页面统计相同：未配置 pvuv（本地、测试与 staging）、DNT / GPC、应用区（`/account`、`/app` 等）与敏感页都不发，所以个人页上的分享与「Copy invite link」不计入。登录的管理员、测试账号、封禁账号与管理员模拟登录在公开页也不发：第一次要发时向服务端问一次排除标记（`exclusion.functions.ts`，判定与服务端事件相同），只有明确没有登录才按访客；查询出错或断网时这次不发，下一次事件再查。`/create` 与 `/pricing` 打开时就先问好（`preparePvuvEvents`），否则点购买后整页跳走，事件等不到查询结果。
 

@@ -573,6 +573,13 @@ test('/create 余额不足到点购买：余额不足只记一次，两处点击
   test.setTimeout(240_000)
   const { reports, waitForReport } = await interceptPvuv(page)
   const account = await countedAccount(page)
+  // 邮箱未验证时页面提示验证领积分，不显示购买；这里测真正要付费的账号
+  const sql = fixtureDb()
+  try {
+    await sql`update "user" set email_verified=true where id=${account.userId}`
+  } finally {
+    await sql.end()
+  }
   // 点击后整页跳走，事件在 pagehide 时用 sendBeacon 发出，Playwright 拦不到：
   // 在页面里截下改写后的正文存进本站 localStorage，跳转后再读
   await page.addInitScript(() => {

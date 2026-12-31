@@ -20,6 +20,8 @@ export type SignupBonusResult =
 export { normalizeSignupEmail }
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
+/** 只读判断既在发放事务里用，也供页面直接查 */
+type Reader = Pick<Tx, 'select'>
 
 /** 与删号同一把账号锁、同一顺序：领取资格不会与删号并发交错。 */
 export async function lockOwner(tx: Tx, userId: string) {
@@ -53,7 +55,7 @@ export async function personalAccount(tx: Tx, userId: string) {
 }
 
 /** 后台「注册赠送黑名单」里的域名：注册赠送、分享奖励与邀请奖励都不发。 */
-export async function bonusEmailBlacklisted(tx: Tx, email: string) {
+export async function bonusEmailBlacklisted(tx: Reader, email: string) {
   const [persisted] = await tx
     .select({ value: setting.value })
     .from(setting)
@@ -72,6 +74,26 @@ async function sha256Hex(text: string) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+async function signupBonusClaimed(db: Reader, sourceRef: string) {
+  const [claimed] = await db
+    .select({ id: creditGrant.id })
+    .from(creditGrant)
+    .where(and(eq(creditGrant.source, 'signup'), eq(creditGrant.sourceRef, sourceRef)))
+  return claimed !== undefined
+}
+
+/** 验证邮箱后能否领到注册赠送：只用于页面提示，不加锁；真正发放仍由 grantSignupBonus 判断。 */
+export async function signupBonusPending(input: {
+  db: Reader
+  user: { email: string; emailVerified: boolean }
+  config: Pick<TemplateConfig['billing'], 'signupBonusCredits'>
+}): Promise<boolean> {
+  const { db, user, config } = input
+  if (config.signupBonusCredits <= 0 || user.emailVerified) return false
+  if (await bonusEmailBlacklisted(db, user.email)) return false
+  return !(await signupBonusClaimed(db, await emailDigest(user.email)))
+}
+
 /** No session/cookie email or verified flag is accepted. The database owns eligibility. */
 export async function grantSignupBonus(input: {
   db: Database
@@ -85,15 +107,10 @@ export async function grantSignupBonus(input: {
     await lockOwner(tx, userId)
     const { account, personal } = await personalAccount(tx, userId)
     if (!account.emailVerified) return { status: 'unverified' }
-    const normalized = normalizeSignupEmail(account.email)
     if (await bonusEmailBlacklisted(tx, account.email)) return { status: 'blacklisted' }
-    const sourceRef = await sha256Hex(normalized)
+    const sourceRef = await emailDigest(account.email)
     await lockWorkspaceCredits(tx, personal.id)
-    const [claimed] = await tx
-      .select({ id: creditGrant.id })
-      .from(creditGrant)
-      .where(and(eq(creditGrant.source, 'signup'), eq(creditGrant.sourceRef, sourceRef)))
-    if (claimed) return { status: 'already_claimed' }
+    if (await signupBonusClaimed(tx, sourceRef)) return { status: 'already_claimed' }
     try {
       await grant(
         db,
