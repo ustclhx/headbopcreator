@@ -181,9 +181,9 @@
       "observability": { "enabled": true, "head_sampling_rate": 1, "traces": { "enabled": false } },
       "workers_dev": false,
       "preview_urls": false,
-      // 首次切换先不设运行位置，核对正常后再单独发布一次写上地区（openspec adopt-front-worker）。
+      // 主程序固定在生产库旁边运行，静态页仍由前置在访客附近返回。
       // 地区按生产库所在地从 scripts/deploy/placement-regions.json 取，发布前由 deploy-web.mjs check 只读核对。
-      "placement": { "mode": "off" },
+      "placement": { "region": "aws:us-east-1" },
 
       "ai": { "binding": "AI" },
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
