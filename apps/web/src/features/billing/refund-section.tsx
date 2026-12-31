@@ -19,7 +19,7 @@ import { usePageLocale } from '../i18n/page-locale.ts'
 import { formatPrice } from '../marketing/sections/pricing.tsx'
 import { holdReloadDuring } from '../routing/chunk-reload.ts'
 import { providerName } from './billing-sections.tsx'
-import { formatBillingDate } from './format.ts'
+import { useBillingFormat } from './format.ts'
 import { type getCustomerRefunds, requestCustomerRefund } from './refund.functions.ts'
 
 export function RefundSection({
@@ -44,6 +44,7 @@ export function RefundSection({
   const router = useRouter()
   const pageLocale = usePageLocale()
   const mounted = useMountedRef()
+  const format = useBillingFormat()
   useEffect(() => setReady(true), [])
   if (!page) return null
   const eligible = page.payments.filter((p) => !pendingPayments.includes(p.id))
@@ -109,7 +110,7 @@ export function RefundSection({
               <SelectContent>
                 {payments.map((p, index) => (
                   <SelectItem key={p.id} index={index} value={p.id}>
-                    {providerName(p.provider)} · {formatBillingDate(p.paidAt)} ·{' '}
+                    {providerName(p.provider)} · {format.date(p.paidAt)} ·{' '}
                     {formatPrice(p.remainingRefundable, p.currency, getLocale(), { exact: true })}
                   </SelectItem>
                 ))}

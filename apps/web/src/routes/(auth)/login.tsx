@@ -22,6 +22,7 @@ import { useTurnstile } from '../../features/auth/turnstile.tsx'
 import { TwoFactorSignIn } from '../../features/auth/two-factor-sign-in.tsx'
 import { useAuthRequest } from '../../features/auth/use-auth-request.ts'
 import { useVisitorHints } from '../../features/auth/visitor-hints.ts'
+import { markSignInPending } from '../../features/i18n/home-locale.ts'
 import { inviteSignInData } from '../../features/referral/ref-link.ts'
 import { compactSearch, optionalString } from '../../features/routing/search.ts'
 import { withBrand } from '../../features/seo/page-title.ts'
@@ -594,6 +595,7 @@ function OAuthButton({
       ...inviteSignInData(),
     })
     if (data?.url) {
+      markSignInPending()
       window.location.assign(data.url)
       return
     }

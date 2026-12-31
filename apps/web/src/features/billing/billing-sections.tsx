@@ -16,9 +16,9 @@ import { useAppShellBarAvailable } from '../app-shell/bar.tsx'
 import type { DailyCreditsCheck } from '../credits/daily.server.ts'
 import { BillingCard } from './billing-skeleton.tsx'
 import { billingPackExpiry } from './expiry-copy.ts'
-import { formatBillingDate } from './format.ts'
+import { type BillingFormat, useBillingFormat } from './format.ts'
 
-export { BillingCard, formatBillingDate }
+export { BillingCard }
 
 /** 账单页积分摘要，字段与 `getCreditSummary` 一致 */
 export interface BillingCreditSummary {
@@ -247,13 +247,14 @@ export interface BalanceSubscription {
 }
 
 /** 订阅积分卡右上角：取消中显示结束日，月付显示下次重置日，年付按月发放不显示续费日 */
-export function subscriptionCreditsNote(sub: BalanceSubscription | null): string | null {
+export function subscriptionCreditsNote(
+  sub: BalanceSubscription | null,
+  format: BillingFormat,
+): string | null {
   if (!sub) return null
-  if (sub.ending) return m.billing_page_sub_ends({ date: formatBillingDate(sub.periodEnd) })
+  if (sub.ending) return m.billing_page_sub_ends({ date: format.date(sub.periodEnd) })
   if (sub.interval === 'year') return m.billing_page_sub_monthly_grant()
-  return sub.periodEnd
-    ? m.billing_page_sub_resets({ date: formatBillingDate(sub.periodEnd) })
-    : null
+  return sub.periodEnd ? m.billing_page_sub_resets({ date: format.date(sub.periodEnd) }) : null
 }
 
 /** 余额：订阅、积分包、免费积分三张卡片只渲染有数据来源的分区 */
@@ -283,7 +284,7 @@ export function CreditBalance({
   // 多个付费周期重叠时本期剩余可能超过单个套餐额度，此时不显示分母与进度
   const ratio = planCredits && planCredits > 0 && current <= planCredits ? planCredits : null
   const percent = ratio ? Math.round((current / ratio) * 100) : 0
-  const note = subscriptionCreditsNote(subscription)
+  const note = subscriptionCreditsNote(subscription, useBillingFormat())
   const showSignup = freeRows.signup || summary.free.signup > 0
   const showDaily = freeRows.daily || summary.free.daily > 0
   const dailyNotice = dailyNoticeState(daily, summary.free.daily)

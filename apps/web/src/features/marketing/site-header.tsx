@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { m } from '../../paraglide/messages.js'
 import { signInDestination } from '../auth/sign-in-destination.ts'
 import { CharacterFace } from '../headbop/PresetThumb.tsx'
-import { signedInHint } from '../i18n/home-locale.ts'
+import { signedInHint, signInPending } from '../i18n/home-locale.ts'
 import { ThemeCycleButton } from '../theme/theme-cycle-button.tsx'
 import { ThemeToggle } from '../theme/theme-toggle.tsx'
 import { site } from './site.ts'
@@ -65,13 +65,21 @@ function signInHref(path: string): string {
 /**
  * 页头右侧的账户入口。公开页是预渲染静态页：服务端与首屏一律渲染 Sign in 链接（爬虫与不执行脚本的检查也能看到），
  * 挂载后才读浏览器里的登录标记（home-locale.ts，不请求会话、不查库），已登录时换成 Account，避免水合不一致。
+ * 标记之后变化（/create 挂载时写入、另一标签页登录或退出）时跟着更新；刚从第三方登录回来时先确认一次。
  */
 function AccountEntry() {
   const path = useRouterState({
     select: (state) => `${state.location.pathname}${state.location.searchStr}`,
   })
   const [signedIn, setSignedIn] = useState(false)
-  useEffect(() => setSignedIn(signedInHint()), [])
+  useEffect(() => {
+    const update = () => setSignedIn(signedInHint())
+    update()
+    window.addEventListener('storage', update)
+    if (signInPending())
+      void import('../auth/confirm-sign-in.ts').then((it) => it.confirmSignIn()).catch(() => {})
+    return () => window.removeEventListener('storage', update)
+  }, [])
   return (
     <Button asChild size="sm" variant={signedIn ? 'outline' : 'default'} className="shrink-0">
       {signedIn ? (

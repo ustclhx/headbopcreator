@@ -1,4 +1,5 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Button } from '@headbopcreator/ui'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { usePageAccount } from '../../features/auth/page-account.ts'
 import { SignupBonusSection } from '../../features/billing/signup-section.tsx'
 import { DeletionSection } from '../../features/deletion/deletion-section.tsx'
@@ -14,6 +15,7 @@ import {
   TwoFactorSection,
 } from '../../features/settings/account-sections.tsx'
 import { ACCOUNT_COPY } from '../../features/settings/copy.ts'
+import { m } from '../../paraglide/messages.js'
 import { templateConfig } from '../../server/template-config.ts'
 
 // 用户设置页（tasks.md 5.2）：不在 /app/$slug 下，属于用户本人而非某个空间
@@ -37,7 +39,12 @@ function AccountPage() {
   usePageAccount(user.id)
   return (
     <main className="mx-auto grid max-w-2xl gap-6 px-4 py-12">
-      <h1 className="font-semibold text-heading-lg">{ACCOUNT_COPY.heading}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-semibold text-heading-lg">{ACCOUNT_COPY.heading}</h1>
+        <Button asChild variant="ghost" size="sm">
+          <Link to="/app">{m.marketing_not_found_home()}</Link>
+        </Button>
+      </div>
       <ProfileSection user={user} />
       <PreferencesSection user={user} locales={account.locales} />
       <EmailVerificationSection user={user} callbackError={error} />

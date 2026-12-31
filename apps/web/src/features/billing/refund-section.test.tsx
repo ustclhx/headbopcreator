@@ -4,7 +4,10 @@ import { m } from '../../paraglide/messages.js'
 import { templateConfig } from '../../server/template-config.ts'
 import { RefundSection } from './refund-section.tsx'
 
-vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ invalidate: async () => {} }) }))
+vi.mock('@tanstack/react-router', () => ({
+  useHydrated: () => false,
+  useRouter: () => ({ invalidate: async () => {} }),
+}))
 vi.mock('./refund.functions.ts', () => ({ requestCustomerRefund: vi.fn() }))
 
 const payment = {

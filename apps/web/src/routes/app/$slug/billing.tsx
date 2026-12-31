@@ -29,7 +29,6 @@ import {
   defaultProvider,
   entitlementPlanName,
   FreePlanCard,
-  formatBillingDate,
   formatCredits,
   PackOption,
   paymentStatusLabel,
@@ -44,6 +43,7 @@ import {
   getCustomerBilling,
   manageCustomerSubscription,
 } from '../../../features/billing/customer.functions.ts'
+import { useBillingFormat } from '../../../features/billing/format.ts'
 import { getCustomerRefunds } from '../../../features/billing/refund.functions.ts'
 import { RefundSection } from '../../../features/billing/refund-section.tsx'
 import { usePageLocale } from '../../../features/i18n/page-locale.ts'
@@ -90,6 +90,7 @@ function BillingFailed() {
 }
 
 function BillingPage() {
+  const format = useBillingFormat()
   const page = Route.useLoaderData()
   const { dailyCredits } = workspaceRoute.useLoaderData()
   const { slug } = Route.useParams()
@@ -363,10 +364,10 @@ function BillingPage() {
                         providerName(sub.provider),
                         ending
                           ? m.billing_page_access_ends({
-                              date: formatBillingDate(sub.currentPeriodEnd),
+                              date: format.date(sub.currentPeriodEnd),
                             })
                           : m.billing_page_next_billing({
-                              date: formatBillingDate(sub.currentPeriodEnd),
+                              date: format.date(sub.currentPeriodEnd),
                             }),
                         !ending &&
                           plan &&
@@ -453,7 +454,7 @@ function BillingPage() {
                   />
                   <span>
                     {m.billing_page_switch_confirm({
-                      date: formatBillingDate(replacement.currentPeriodEnd),
+                      date: format.date(replacement.currentPeriodEnd),
                     })}
                   </span>
                 </Label>
@@ -461,7 +462,7 @@ function BillingPage() {
               {intervalChange && renewing && (
                 <p className="text-muted-foreground">
                   {m.billing_change_interval_notice({
-                    date: formatBillingDate(renewing.currentPeriodEnd),
+                    date: format.date(renewing.currentPeriodEnd),
                   })}
                 </p>
               )}
@@ -560,7 +561,7 @@ function BillingPage() {
               <tbody>
                 {page.payments.map((payment) => (
                   <tr key={payment.id} className="border-b last:border-b-0">
-                    <td className="px-3 py-2">{formatBillingDate(payment.paidAt)}</td>
+                    <td className="px-3 py-2">{format.date(payment.paidAt)}</td>
                     <td className="px-3 py-2">{providerName(payment.provider)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {money(payment.amount, payment.currency)}
@@ -582,7 +583,7 @@ function BillingPage() {
           <h3 className="font-medium">{m.billing_page_refund_requests()}</h3>
           {page.refunds.map((refund) => (
             <p key={refund.id}>
-              {formatBillingDate(refund.createdAt)} · {refundStatusLabel(refund.status)}
+              {format.date(refund.createdAt)} · {refundStatusLabel(refund.status)}
             </p>
           ))}
           {page.refunds.length === 0 && (
