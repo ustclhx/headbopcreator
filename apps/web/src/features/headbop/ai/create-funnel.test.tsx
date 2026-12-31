@@ -5,17 +5,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // 每个阶段各发一次、属性只有约定的有限取值：真实的 client.ts 与提交闸，只替换网络与统计出口
 const trackPvuvEvent = vi.hoisted(() => vi.fn())
+const sendVerificationEmail = vi.hoisted(() => vi.fn())
+const accountAuthClient = vi.hoisted(() => vi.fn(() => ({ sendVerificationEmail })))
 vi.mock('../../analytics/track.ts', () => ({ trackPvuvEvent, preparePvuvEvents: () => {} }))
 vi.mock('./create.functions.ts', () => ({ getHeadbopCreate: vi.fn(async () => ({})) }))
+vi.mock('../../auth/auth-client.ts', () => ({ accountAuthClient }))
 vi.mock('./photo-prepare.ts', () => ({ preparePhotoForUpload: async (photo: File) => photo }))
 vi.mock('../../referral/share-earn.tsx', () => ({ ShareEarn: () => null }))
 
+import { m } from '../../../paraglide/messages.js'
 import { AiNetworkError, AiRequestError } from './client.ts'
+import { getHeadbopCreate } from './create.functions.ts'
 import { createFunnel, generateFailReason } from './create-funnel.ts'
 import { HeadbopCreatePage } from './create-page.tsx'
 
 const WORKSPACE = '019a8e4b-2148-783b-b862-d90198c277ea'
 const SECRET = 'person@example.com-selfie.png'
+const PAGE = {
+  userId: WORKSPACE,
+  email: 'person@example.com',
+  workspaceId: WORKSPACE,
+  workspaceSlug: 'me',
+  readOnly: false,
+  credits: 20,
+  bonusPending: false,
+}
 type Reply = () => Promise<Response>
 const ok =
   (body: unknown): Reply =>
@@ -43,11 +57,12 @@ function network(replies: { submit?: Reply; put?: Reply }) {
   )
 }
 
-function open(credits = 20, readOnly = false) {
+function open(credits = 20, readOnly = false, bonusPending = false, verifyError?: string) {
   const view = render(
     <HeadbopCreatePage
-      page={{ workspaceId: WORKSPACE, workspaceSlug: 'me', readOnly, credits }}
+      page={{ ...PAGE, readOnly, credits, bonusPending }}
       initialMode="avatar"
+      verifyError={verifyError}
     />,
   )
   const modes = view.container.querySelectorAll<HTMLButtonElement>('fieldset button')
@@ -73,6 +88,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   trackPvuvEvent.mockReset()
+  sendVerificationEmail.mockReset()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -155,15 +171,32 @@ describe('/create 漏斗事件', () => {
   it('服务端答复余额不足：记余额不足而不是失败，同一次打开只记一次', () => {
     const funnel = createFunnel()
     for (const code of ['INSUFFICIENT_CREDITS', 'CREDIT_DEBT'])
-      funnel.fail('video', 'submit', new AiRequestError(code, SECRET, 402))
+      funnel.fail('video', 'submit', new AiRequestError(code, SECRET, 402), false)
     expect(trackPvuvEvent.mock.calls).toEqual([
       ['paywall_view', { mode: 'video', reason: 'insufficient_credits' }],
     ])
   })
 
+  it('验证邮箱就能领赠送积分时：余额不足记 unverified，不显示第二个购买链接', () => {
+    const view = open(0, false, true)
+    fireEvent.click(view.video)
+    expect(view.container.querySelectorAll('a[href="/pricing"]')).toHaveLength(1)
+    const funnel = createFunnel()
+    funnel.fail('avatar', 'submit', new AiRequestError('INSUFFICIENT_CREDITS', SECRET, 402), true)
+    const paywall = ['paywall_view', { mode: 'avatar', reason: 'unverified' }]
+    expect(trackPvuvEvent.mock.calls).toEqual([paywall, paywall])
+  })
+
+  it('余额够用时不打断生成：照常显示生成按钮，不记余额不足', () => {
+    const view = open(20, false, true)
+    expect(view.container.querySelector('input[type=file]')).not.toBeNull()
+    expect(generateButton(view.container).disabled).toBe(true)
+    expect(trackPvuvEvent).not.toHaveBeenCalled()
+  })
+
   it('浏览器断网时等恢复联网再发，只发一次', () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    createFunnel().fail('avatar', 'submit', new AiNetworkError())
+    createFunnel().fail('avatar', 'submit', new AiNetworkError(), false)
     expect(trackPvuvEvent).not.toHaveBeenCalled()
     online.mockReturnValue(true)
     window.dispatchEvent(new Event('online'))
@@ -176,5 +209,51 @@ describe('/create 漏斗事件', () => {
     expect(generateFailReason(new AiRequestError(SECRET, SECRET, 500))).toBe('server_error')
     expect(generateFailReason(new AiRequestError(SECRET, SECRET, 401))).toBe('signed_out')
     expect(generateFailReason(new Error(SECRET))).toBe('unknown')
+  })
+})
+
+describe('/create 验证邮箱领积分', () => {
+  const status = () => document.querySelector('button[aria-busy] + [role=status]')?.textContent
+  const send = (view: ReturnType<typeof open>) => fireEvent.click(generateButton(view.container))
+
+  it('用页面加载时的账号发验证邮件，验证后回到所选模式；成功后写明发到哪个邮箱', async () => {
+    sendVerificationEmail.mockResolvedValue({ error: null })
+    const view = open(0, false, true)
+    fireEvent.click(view.video)
+    send(view)
+    await waitFor(() => expect(status()).toContain(PAGE.email))
+    expect(accountAuthClient).toHaveBeenCalledWith(PAGE.userId)
+    expect(sendVerificationEmail.mock.calls).toEqual([
+      [{ email: PAGE.email, callbackURL: '/create?mode=video' }],
+    ])
+  })
+
+  it('发送失败可以重试：限流显示对应提示，断网显示自己的提示', async () => {
+    const view = open(0, false, true)
+    sendVerificationEmail.mockResolvedValueOnce({ error: { code: 'RATE_LIMITED' } })
+    send(view)
+    await waitFor(() => expect(status()).toBe(m.account_errors_rate_limited()))
+    sendVerificationEmail.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await waitFor(() => expect(generateButton(view.container).disabled).toBe(false))
+    send(view)
+    await waitFor(() => expect(generateButton(view.container).disabled).toBe(false))
+    expect(status()).toBeTruthy()
+    expect(status()).not.toContain('Failed to fetch')
+  })
+
+  it('已在别的标签页验证过：重读余额，提示换成生成按钮', async () => {
+    vi.mocked(getHeadbopCreate).mockResolvedValueOnce({ ...PAGE, credits: 10 })
+    sendVerificationEmail.mockResolvedValue({ error: { code: 'EMAIL_ALREADY_VERIFIED' } })
+    const view = open(0, false, true)
+    send(view)
+    await waitFor(() => expect(view.container.querySelector('p')?.textContent).toContain('10'))
+    expect(status()).toBeUndefined()
+    expect(sendVerificationEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('验证链接失效后回到本页：说明原因，仍可重新发送', () => {
+    const view = open(0, false, true, 'TOKEN_EXPIRED')
+    expect(status()).toBeTruthy()
+    expect(generateButton(view.container).disabled).toBe(false)
   })
 })

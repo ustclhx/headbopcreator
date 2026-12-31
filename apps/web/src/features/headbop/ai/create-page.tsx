@@ -34,6 +34,7 @@ import {
 } from './models.ts'
 import { preparePhotoForUpload } from './photo-prepare.ts'
 import { createSubmitGate } from './submit-gate.ts'
+import { VerifyEmailBonus } from './verify-email-bonus.tsx'
 
 type Page = Awaited<ReturnType<typeof getHeadbopCreate>>
 
@@ -67,7 +68,15 @@ function downloadHref(url: string) {
   return `${url}${url.includes('?') ? '&' : '?'}download=1`
 }
 
-export function HeadbopCreatePage({ page, initialMode }: { page: Page; initialMode: AiMode }) {
+type Props = {
+  page: Page
+  initialMode: AiMode
+  /** 验证邮件里的链接无效或过期时，回到本页带的错误 */
+  verifyError?: string | undefined
+}
+
+export function HeadbopCreatePage(props: Props) {
+  const { page } = props
   if (!AI_OPEN)
     return (
       <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 py-8 sm:py-12">
@@ -81,10 +90,10 @@ export function HeadbopCreatePage({ page, initialMode }: { page: Page; initialMo
         </a>
       </div>
     )
-  return <CreatePageOpen page={page} initialMode={initialMode} />
+  return <CreatePageOpen {...props} />
 }
 
-function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode }) {
+function CreatePageOpen({ page, initialMode, verifyError }: Props) {
   const [mode, setMode] = useState<AiMode>(initialMode)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -95,6 +104,7 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
   const [error, setError] = useState<string | null>(null)
   const [task, setTask] = useState<AiTask | null>(null)
   const [credits, setCredits] = useState(page.credits)
+  const [bonusPending, setBonusPending] = useState(page.bonusPending)
   const poller = useRef<{ stop: () => void } | null>(null)
   // 后一轮已预扣时，不用上一轮迟到的余额覆盖它。读取失败时保留本地估算。
   const refreshCredits = useSettledRead(
@@ -104,8 +114,10 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
       return { source, balance }
     },
     ({ source, balance }) => {
-      if (source === poller.current && balance.workspaceId === page.workspaceId)
+      if (source === poller.current && balance.workspaceId === page.workspaceId) {
         setCredits(balance.credits)
+        setBonusPending(balance.bonusPending)
+      }
     },
   )
   // 已上传的照片不重复上传；提交闸防连点，结果不确定时保留请求键，重试时服务端返回同一个任务
@@ -196,7 +208,7 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
       })
     } catch (err) {
       setBusy(false)
-      funnel.fail(mode, stage, err)
+      funnel.fail(mode, stage, err, bonusPending)
       if (err instanceof AiRequestError)
         // 照片审核的拦截原因由服务端写好（含未扣积分）
         setError(err.code === 'PHOTO_BLOCKED' && err.message ? err.message : errorText(err.code))
@@ -210,8 +222,8 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
   // 生成中先扣掉的积分失败会退回，等结束后仍不够才算余额不足
   const paywalled = lowCredits && !running && !page.readOnly
   useEffect(() => {
-    if (paywalled) funnel.paywall(mode)
-  }, [paywalled, mode, funnel])
+    if (paywalled) funnel.paywall(mode, bonusPending)
+  }, [paywalled, mode, bonusPending, funnel])
 
   function useAvatarForVideo() {
     if (!output) return
@@ -320,6 +332,14 @@ function CreatePageOpen({ page, initialMode }: { page: Page; initialMode: AiMode
 
           {page.readOnly ? (
             <p role="status">This account is read-only.</p>
+          ) : lowCredits && bonusPending ? (
+            <VerifyEmailBonus
+              userId={page.userId}
+              email={page.email}
+              mode={mode}
+              linkFailed={verifyError !== undefined}
+              onAlreadyVerified={refreshCredits}
+            />
           ) : lowCredits ? (
             <p>
               Not enough credits.{' '}

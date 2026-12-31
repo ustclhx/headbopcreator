@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { getCreditBalance, grant } from '@headbopcreator/credits'
 import { expect, test } from '@playwright/test'
+import templateConfig from '../../../template.config.ts'
 import { creditsText } from '../src/features/headbop/ai/models.ts'
 import { actionDb, actor } from './billing-actions-helper.ts'
-import { hydrated, register, simulateClientIp } from './fixtures.ts'
+import { emailLink, hydrated, register, simulateClientIp } from './fixtures.ts'
 
 test('创作失败后重读余额，包含页面打开后到账的积分', async ({ page }) => {
   const db = actionDb()
@@ -52,4 +53,31 @@ test('创作失败后重读余额，包含页面打开后到账的积分', async
   } finally {
     await db.$client.end()
   }
+})
+
+test('邮箱未验证的新账号：发验证邮件，点开链接回到 /create 就有赠送积分', async ({ page }) => {
+  const bonus = templateConfig.billing.signupBonusCredits
+  test.skip(bonus === 0, 'billing.signupBonusCredits 为 0，无注册赠送')
+  const email = `create-verify-${randomUUID()}@example.com`
+  await simulateClientIp(page)
+  await register(page, email)
+  await page.goto('/create?mode=video')
+  await hydrated(page)
+  const balance = page.locator('main h1 + p')
+  const buyLinks = page.locator('main a[href="/pricing"]')
+  await expect(balance).toContainText(creditsText(0))
+  await expect(buyLinks).toHaveCount(1)
+  // 链接失效回到本页时说明原因
+  const status = page.locator('main button[aria-busy] + [role=status]')
+  await page.goto('/api/auth/verify-email?token=bad&callbackURL=%2Fcreate%3Fmode%3Dvideo')
+  await expect(page).toHaveURL(/\/create\?mode=video&error=INVALID_TOKEN$/)
+  await hydrated(page)
+  await expect(status).not.toBeEmpty()
+
+  await page.locator('main button[aria-busy="false"]').click()
+  await expect(status).toContainText(email)
+  await page.goto(await emailLink(email))
+  await expect(page).toHaveURL(/\/create\?mode=video$/)
+  await expect(balance).toContainText(creditsText(bonus))
+  await expect(status).toHaveCount(0)
 })

@@ -10,7 +10,11 @@ import {
 import { newId } from '@headbopcreator/shared'
 import { eq, inArray } from 'drizzle-orm'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
-import { grantSignupBonus, SIGNUP_BONUS_DOMAIN_BLACKLIST_KEY } from './signup.ts'
+import {
+  grantSignupBonus,
+  SIGNUP_BONUS_DOMAIN_BLACKLIST_KEY,
+  signupBonusPending,
+} from './signup.ts'
 
 const url = process.env.BILLING_TEST_DATABASE_URL
 if (!url) throw new Error('Missing isolated billing test database')
@@ -124,6 +128,21 @@ describe('signup bonus on PostgreSQL', () => {
       await expect(claim(id)).rejects.toThrow('Invalid signup bonus domain blacklist')
     }
     expect(await db.select().from(creditGrant).where(eq(creditGrant.workspaceId, id))).toEqual([])
+  })
+  it('reports a pending bonus only when verifying the email would grant it', async () => {
+    const pending = (email: string, emailVerified = false, signupBonusCredits = 100) =>
+      signupBonusPending({ db, user: { email, emailVerified }, config: { signupBonusCredits } })
+    const local = newId().replaceAll('-', '')
+    const email = `${local}@gmail.com`
+    expect(await pending(email)).toBe(true)
+    expect(await pending(email, true)).toBe(false)
+    expect(await pending(email, false, 0)).toBe(false)
+    await blacklist(['gmail.com'])
+    expect(await pending(email)).toBe(false)
+    await blacklist([])
+    // 同一个人换 Gmail 别名重新注册：已领过，不再提示
+    expect((await claim(await account(email))).status).toBe('granted')
+    expect(await pending(`${local}+again@gmail.com`)).toBe(false)
   })
   it('requires personal ownership and supports disabled bonuses', async () => {
     const id = await account()

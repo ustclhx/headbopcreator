@@ -44,15 +44,25 @@ function whenOnline(send: () => void) {
 /** 每次打开页面一份：余额不足只记一次，切换模式或服务端再次拒绝都不重复 */
 export function createFunnel() {
   let paywalled = false
-  function paywall(mode: AiMode) {
+  /** bonusPending：验证邮箱就能领到赠送积分，与真正要付费的余额不足分开记 */
+  function paywall(mode: AiMode, bonusPending: boolean) {
     if (paywalled) return
     paywalled = true
-    trackPvuvEvent('paywall_view', { mode, reason: 'insufficient_credits' })
+    trackPvuvEvent('paywall_view', {
+      mode,
+      reason: bonusPending ? 'unverified' : 'insufficient_credits',
+    })
   }
   return {
     paywall,
-    fail(mode: AiMode, stage: CreateFunnelEvents['generate_fail']['stage'], error: unknown) {
-      if (error instanceof AiRequestError && PAYWALL_CODES.has(error.code)) return paywall(mode)
+    fail(
+      mode: AiMode,
+      stage: CreateFunnelEvents['generate_fail']['stage'],
+      error: unknown,
+      bonusPending: boolean,
+    ) {
+      if (error instanceof AiRequestError && PAYWALL_CODES.has(error.code))
+        return paywall(mode, bonusPending)
       const reason = generateFailReason(error)
       whenOnline(() => trackPvuvEvent('generate_fail', { mode, stage, reason }))
     },
