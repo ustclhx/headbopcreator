@@ -15,7 +15,7 @@ vi.mock('../auth/auth-client.ts', () => ({
 }))
 
 import { m } from '../../paraglide/messages.js'
-import { markSignedIn, markSignInPending } from '../i18n/home-locale.ts'
+import { markSignedIn, markSignInPending, signInPending } from '../i18n/home-locale.ts'
 import { useSignedInHint } from '../i18n/signed-in.ts'
 import { SiteHeader } from './site-header.tsx'
 
@@ -33,14 +33,17 @@ const account = () => screen.queryByRole('link', { name: m.marketing_nav_account
 const signIn = () => screen.queryByRole('link', { name: m.marketing_nav_sign_in() })
 
 // 测试环境不一定带 localStorage，用同接口的替身
-const store = new Map<string, string>()
-beforeEach(() => {
-  store.clear()
-  vi.stubGlobal('localStorage', {
+const storage = () => {
+  const store = new Map<string, string>()
+  return {
     getItem: (key: string) => store.get(key) ?? null,
     setItem: (key: string, value: string) => void store.set(key, value),
     removeItem: (key: string) => void store.delete(key),
-  })
+  }
+}
+beforeEach(() => {
+  vi.stubGlobal('localStorage', storage())
+  vi.stubGlobal('sessionStorage', storage())
 })
 afterEach(() => {
   cleanup()
@@ -65,11 +68,28 @@ describe('页头的账户入口', () => {
     await waitFor(() => expect(account()).not.toBeNull())
   })
 
+  it('登录期间在另一标签页打开公开页：不请求会话，也不影响发起登录的标签页', async () => {
+    getSession.mockResolvedValue({ data: null, error: null })
+    markSignInPending()
+    const signingIn = globalThis.sessionStorage
+    // 另一标签页：localStorage 共享，sessionStorage 各自独立
+    vi.stubGlobal('sessionStorage', storage())
+    await open(SiteHeader)
+    expect(signIn()).not.toBeNull()
+    expect(getSession).not.toHaveBeenCalled()
+    cleanup()
+    // 登录成功后回到原标签页
+    vi.stubGlobal('sessionStorage', signingIn)
+    getSession.mockResolvedValue({ data: { user: {} }, error: null })
+    await open(SiteHeader)
+    await waitFor(() => expect(account()).not.toBeNull())
+  })
+
   it('第三方登录没有完成：仍显示登录，且只确认一次', async () => {
     markSignInPending()
     getSession.mockResolvedValue({ data: null, error: null })
     await open(SiteHeader)
-    await waitFor(() => expect(store.size).toBe(0))
+    await waitFor(() => expect(signInPending()).toBe(false))
     cleanup()
     await open(SiteHeader)
     expect(signIn()).not.toBeNull()

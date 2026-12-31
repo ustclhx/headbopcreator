@@ -2,6 +2,7 @@ import { themeInitScript } from '@headbopcreator/ui'
 import {
   createRootRoute,
   type ErrorComponentProps,
+  isNotFound,
   Outlet,
   useRouterState,
 } from '@tanstack/react-router'
@@ -50,10 +51,12 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      // 没匹配到任何页面（只剩根路由）或页面报告不存在时是 404；其余页面用自己的标题覆盖
+      // 没匹配到任何页面（只剩根路由）或页面报告不存在时是 404；其余页面用自己的标题覆盖。
+      // 加载时抛出的 notFound 由根路由显示，此时各级状态仍是 success，只记在根的 error 里
       {
         title:
-          matches.length === 1 || matches.some((match) => match.status === 'notFound')
+          matches.length === 1 ||
+          matches.some((match) => match.status === 'notFound' || isNotFound(match.error))
             ? withBrand(m.marketing_not_found_title(), templateConfig.app.name)
             : templateConfig.app.name,
       },
