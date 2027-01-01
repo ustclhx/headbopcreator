@@ -6,6 +6,7 @@ import {
 } from '../../scripts/plugins/plugins.mjs'
 import templateConfig from '../../template.config.ts'
 import { i18nMessages } from './scripts/i18n-project.ts'
+import { examplePricingCatalog } from './scripts/pricing-snapshot.ts'
 import { publicReadFunctionIds } from './scripts/public-read-function-ids.ts'
 import { webAlias } from './scripts/web-alias.ts'
 import { APP_AREA_PREFIXES } from './src/features/i18n/app-area.ts'
@@ -25,6 +26,8 @@ export default defineConfig({
       adminMessageDirs: pluginAdminMessageDirs(plugins, 'node'),
     }),
   ],
+  // 与 unit 项目一致：引用真实路由树的用例会加载定价快照（构建时注入的常量）
+  define: { __PRICING_SNAPSHOT__: JSON.stringify(examplePricingCatalog()) },
   test: {
     environment: 'node',
     include: [
