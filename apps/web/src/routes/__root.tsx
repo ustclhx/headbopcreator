@@ -2,6 +2,7 @@ import { themeInitScript } from '@headbopcreator/ui'
 import {
   createRootRoute,
   type ErrorComponentProps,
+  isNotFound,
   Outlet,
   useRouterState,
 } from '@tanstack/react-router'
@@ -19,9 +20,11 @@ import { LanguageControls } from '../features/i18n/language-controls.tsx'
 import { ReferralCapture } from '../features/referral/referral-capture.tsx'
 import { privateMeta } from '../features/seo/metadata.ts'
 import { getAnalyticsSites, getSeoOrigin } from '../features/seo/origin.functions.ts'
+import { withBrand } from '../features/seo/page-title.ts'
 import { getHtmlAttributes } from '../features/theme/html-attributes.isomorphic.ts'
 import { RootDocument } from '../features/theme/root-document.tsx'
 import { SiteSettings } from '../features/theme/site-settings.tsx'
+import { m } from '../paraglide/messages.js'
 import { templateConfig } from '../server/template-config.ts'
 import appCss from '../styles/app.css?url'
 
@@ -48,7 +51,15 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'headbopcreator' },
+      // 没匹配到任何页面（只剩根路由）或页面报告不存在时是 404；其余页面用自己的标题覆盖。
+      // 加载时抛出的 notFound 由根路由显示，此时各级状态仍是 success，只记在根的 error 里
+      {
+        title:
+          matches.length === 1 ||
+          matches.some((match) => match.status === 'notFound' || isNotFound(match.error))
+            ? withBrand(m.marketing_not_found_title(), templateConfig.app.name)
+            : templateConfig.app.name,
+      },
       ...privateMeta(matches.at(-1)?.pathname ?? '/'),
     ],
     // 全局样式（Tailwind + @headbopcreator/ui 主题），SSR 输出的 <head> 中直接引用，避免首屏无样式闪烁

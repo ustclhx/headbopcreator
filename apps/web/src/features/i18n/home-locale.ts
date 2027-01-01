@@ -14,9 +14,15 @@ export const SIGNED_IN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-function storage(): Storage | null {
+/**
+ * 「待确认」标记：去第三方登录前写入，回到公开页时由页头向服务端确认一次。
+ * 放 sessionStorage：只属于发起登录的标签页（跳转回来仍在），别的标签页不会提前确认并清掉它，关闭标签页即消失。
+ */
+const SIGN_IN_PENDING_KEY = 'saas:sign-in-pending'
+
+function storage(kind: 'localStorage' | 'sessionStorage' = 'localStorage'): Storage | null {
   try {
-    return typeof window === 'undefined' ? null : window.localStorage
+    return typeof window === 'undefined' ? null : window[kind]
   } catch {
     return null
   }
@@ -39,9 +45,24 @@ function write(key: string, value: string | null, store = storage()): void {
   }
 }
 
-/** 已登录的页面（工作台、账号、后台）挂载时调用 */
+/** 已登录的页面（工作台、账号、后台）挂载时与登录成功时调用 */
 export function markSignedIn(now = Date.now(), store = storage()): void {
   write(SIGNED_IN_KEY, String(now + SIGNED_IN_TTL_MS), store)
+  // 浏览器只把 storage 事件发给其他标签页；页头的副作用先于页面执行，本页也要通知它重读
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('storage'))
+}
+
+/** 跳去第三方登录前调用：回来的公开页（如定价页）自己不知道登录有没有成功 */
+export function markSignInPending(): void {
+  write(SIGN_IN_PENDING_KEY, '1', storage('sessionStorage'))
+}
+
+export function signInPending(): boolean {
+  return read(SIGN_IN_PENDING_KEY, storage('sessionStorage')) !== null
+}
+
+export function clearSignInPending(): void {
+  write(SIGN_IN_PENDING_KEY, null, storage('sessionStorage'))
 }
 
 /** 客户端是否认为处于登录状态：信号存在且未过期 */

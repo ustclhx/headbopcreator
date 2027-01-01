@@ -73,7 +73,7 @@ function harness(config: Record<string, string> = {}, send = vi.fn(async (_m: un
         from: () => chain,
         innerJoin: () => chain,
         where: () => chain,
-        limit: async () => [{ plan: 'pack-100', amount: 900, currency: 'usd' }],
+        limit: async () => [{ plan: 'credits_100', amount: 900, currency: 'usd' }],
       }
       return chain
     },
@@ -436,7 +436,7 @@ describe('checkout_start', () => {
       event: {
         name: 'checkout_start',
         id: await pvuvEventId('checkout_start', idempotencyKey),
-        props: { plan: 'pack-100', amount: 900, currency: 'USD' },
+        props: { plan: 'credits_100', amount: 900, currency: 'USD' },
         ts: expect.any(Number),
       },
     }
@@ -463,7 +463,7 @@ describe('checkout_start', () => {
         event: {
           name: 'checkout_fail',
           id: await pvuvEventId('checkout_fail', idempotencyKey),
-          props: { reason, plan: 'pack-100' },
+          props: { reason, plan: 'credits_100' },
           ts: expect.any(Number),
         },
       }),
@@ -485,7 +485,10 @@ describe('checkout_start', () => {
     // 套餐键取自库里的行，不外发地址栏里的值
     expect(h.queued()).toMatchObject([
       {
-        event: { name: 'checkout_fail', props: { reason: 'price_unavailable', plan: 'pack-100' } },
+        event: {
+          name: 'checkout_fail',
+          props: { reason: 'price_unavailable', plan: 'credits_100' },
+        },
       },
     ])
     expect(JSON.stringify(h.queued())).not.toContain('anything-from-url')

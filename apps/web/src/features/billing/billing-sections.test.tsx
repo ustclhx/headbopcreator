@@ -12,9 +12,9 @@ import {
   dailyNoticeState,
   defaultProvider,
   entitlementPlanName,
-  formatBillingDate,
   subscriptionCreditsNote,
 } from './billing-sections.tsx'
+import { billingFormat } from './format.ts'
 
 beforeEach(() => overwriteGetLocale(() => baseLocale))
 afterEach(() => overwriteGetLocale(() => baseLocale))
@@ -124,15 +124,16 @@ describe('账单页分区（add-ui-design-system 8.7）', () => {
 
   it('订阅积分卡：月付显示重置日，取消中显示结束日，年付按月发放不显示续费日', () => {
     // 期望文案取自 m.*：衍生项目默认语言可能为 zh，不能写死英文
-    const date = formatBillingDate(monthly.periodEnd)
-    expect(subscriptionCreditsNote(monthly)).toBe(m.billing_page_sub_resets({ date }))
-    expect(subscriptionCreditsNote({ ...monthly, ending: true })).toBe(
+    const format = billingFormat('UTC')
+    const date = format.date(monthly.periodEnd)
+    expect(subscriptionCreditsNote(monthly, format)).toBe(m.billing_page_sub_resets({ date }))
+    expect(subscriptionCreditsNote({ ...monthly, ending: true }, format)).toBe(
       m.billing_page_sub_ends({ date }),
     )
-    expect(subscriptionCreditsNote({ ...monthly, interval: 'year' })).toBe(
+    expect(subscriptionCreditsNote({ ...monthly, interval: 'year' }, format)).toBe(
       m.billing_page_sub_monthly_grant(),
     )
-    expect(subscriptionCreditsNote(null)).toBeNull()
+    expect(subscriptionCreditsNote(null, format)).toBeNull()
   })
 
   it('余额只渲染有来源的分区卡片，未订阅时不显示进度与不结转说明', () => {

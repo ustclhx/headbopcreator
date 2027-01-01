@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { TopbarPageTitle } from '../../../features/app-shell/bar.tsx'
 import { getCustomerUsage } from '../../../features/billing/customer.functions.ts'
 import { batchExpiry } from '../../../features/billing/expiry-copy.ts'
-import { formatBillingDate, formatBillingDateTime } from '../../../features/billing/format.ts'
+import { useBillingFormat } from '../../../features/billing/format.ts'
 import {
   type CreditSource,
   type LedgerDetail,
@@ -58,6 +58,7 @@ const typeLabels: Record<string, () => string> = {
 }
 
 function UsagePage() {
+  const format = useBillingFormat()
   const initial = Route.useLoaderData()
   const { slug } = Route.useParams()
   const [page, setPage] = useState(initial)
@@ -123,7 +124,7 @@ function UsagePage() {
                     <td className="px-3 py-2">{batch.amount}</td>
                     <td className="px-3 py-2">{batch.remaining}</td>
                     <td className="px-3 py-2">{usageLabel(statusLabels, batch.status)}</td>
-                    <td className="px-3 py-2">{batchExpiry(batch.expiresAt, formatBillingDate)}</td>
+                    <td className="px-3 py-2">{batchExpiry(batch.expiresAt, format.date)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -153,9 +154,7 @@ function UsagePage() {
             <tbody>
               {page.ledger.items.map((item) => (
                 <tr key={item.id} className="border-b last:border-b-0">
-                  <td className="whitespace-nowrap px-3 py-2">
-                    {formatBillingDateTime(item.createdAt)}
-                  </td>
+                  <td className="whitespace-nowrap px-3 py-2">{format.dateTime(item.createdAt)}</td>
                   <td className="px-3 py-2">{usageLabel(typeLabels, item.type)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {item.delta > 0 ? '+' : ''}

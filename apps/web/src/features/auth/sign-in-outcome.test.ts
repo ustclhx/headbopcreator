@@ -150,7 +150,7 @@ describe('finishSignIn', () => {
     ['未知返回', {}, null, ['no-session']],
   ])('%s', (_name, data, destination, pending) => {
     const assign = vi.fn()
-    vi.stubGlobal('window', { location: { search: '', assign } })
+    vi.stubGlobal('window', { location: { search: '', assign }, dispatchEvent: vi.fn() })
     const onPending = vi.fn()
     finishSignIn(data, onPending)
     expect(assign.mock.calls.flat()).toEqual(destination === null ? [] : [destination])

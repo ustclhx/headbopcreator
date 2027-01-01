@@ -67,6 +67,10 @@ test('workspace creation, invitation entry and personal switching obey tenancy f
       await page.goto('/account')
       await expect(page).toHaveTitle(message('app_shell_account_settings'))
       await expect(page.getByRole('button', { name: 'Save profile' })).toBeEnabled()
+      // 从公开页页头进来的，要回的是站点首页，不是工作台
+      await expect(
+        page.getByRole('link', { name: message('marketing_not_found_home'), exact: true }),
+      ).toHaveAttribute('href', '/')
       await page.screenshot({ path: test.info().outputPath('tenancy-disabled.png') })
     } finally {
       await sql`delete from member where organization_id = ${id}`
